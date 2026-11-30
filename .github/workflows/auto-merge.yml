@@ -16,4 +16,5 @@ concurrency:
 
 jobs:
   auto-merge:
+    if: ${{ !startsWith(github.event.workflow_run.head_branch, 'renovate/') }}
     uses: SatoshiAndKin/compare-dex-routers/.github/workflows/auto-merge-reviewed-linux.yml@0eb83e84f8c57107466525de173b86184f42d69c
