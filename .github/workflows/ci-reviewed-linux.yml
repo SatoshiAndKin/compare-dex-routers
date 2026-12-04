@@ -9,8 +9,8 @@ permissions:
 jobs:
   apt-snapshot:
     runs-on:
-      group: ski-ci-public-linux
-      labels: ski-kvm-public-pr
+      group: ski-ci-public-tests
+      labels: ski-kvm-public-tests
     timeout-minutes: 5
     outputs:
       archive: ${{ steps.apt.outputs.archive }}
@@ -18,14 +18,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Verify the exact event revision
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - id: apt
         run: bash .github/scripts/debian-apt-snapshot.sh latest
 
   check:
     runs-on:
-      group: ski-ci-public-linux
-      labels: ski-kvm-public-pr
+      group: ski-ci-public-tests
+      labels: ski-kvm-public-tests
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
     defaults:
@@ -34,9 +37,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
           fetch-depth: 2
       - name: Trust the checked-out workspace inside the guest
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Verify the exact event revision
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: pnpm/action-setup@v6.1.1
       - uses: actions/setup-node@v7.1.0
         with:
@@ -75,10 +82,15 @@ jobs:
 
   validate-docs:
     runs-on:
-      group: ski-ci-public-linux
-      labels: ski-kvm-public-pr
+      group: ski-ci-public-tests
+      labels: ski-kvm-public-tests
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the exact event revision
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Validate AGENTS.md exists and is non-empty
         run: |
           test -f AGENTS.md || (echo "AGENTS.md missing" && exit 1)
@@ -94,10 +106,15 @@ jobs:
   security:
     needs: apt-snapshot
     runs-on:
-      group: ski-ci-public-linux
-      labels: ski-kvm-public-pr
+      group: ski-ci-public-tests
+      labels: ski-kvm-public-tests
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the exact event revision
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: pnpm/action-setup@v6.1.1
       - uses: actions/setup-node@v7.1.0
         with:
@@ -164,8 +181,8 @@ jobs:
     needs: apt-snapshot
     name: Docker (${{ matrix.package }})
     runs-on:
-      group: ski-ci-public-linux
-      labels: ski-kvm-public-pr
+      group: ski-ci-public-tests
+      labels: ski-kvm-public-tests
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -174,7 +191,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Verify the exact event revision
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: docker/setup-buildx-action@v4.4.1
       - name: Validate production image
         uses: docker/build-push-action@v7.4.0

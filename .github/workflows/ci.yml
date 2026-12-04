@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
     branches: [main]
   # The Spandex updater validates its pinned draft without waiting for PR workflow approval.
@@ -17,4 +17,4 @@ concurrency:
 
 jobs:
   linux:
-    uses: SatoshiAndKin/compare-dex-routers/.github/workflows/ci-reviewed-linux.yml@15cd029df48d1b0e954acdbca393b49a462d0f45
+    uses: ./.github/workflows/ci-reviewed-linux.yml
