@@ -391,9 +391,9 @@
   <div class="token-info">
     {#if currentToken}
       <InfoPopover label={type === "from" ? "Sell token details" : "Buy token details"}>
-        <strong
-          >{currentToken.symbol}{isNativeToken(currentToken.address) ? " · Native" : ""}</strong
-        >
+        <strong>
+          {currentToken.symbol}{isNativeToken(currentToken.address) ? " · Native" : ""}
+        </strong>
         <span class="selected-token-details">
           <span class="selected-token-address">{currentToken.address}</span>
           <button
@@ -421,9 +421,9 @@
                 <rect x="3" y="7" width="14" height="14" rx="3" />
               {/if}
             </svg>
-            <span class="copy-status" role="status"
-              >{copied ? "Copied" : copyFailed ? "Retry" : "Copy"}</span
-            >
+            <span class="copy-status" role="status">
+              {copied ? "Copied" : copyFailed ? "Retry" : "Copy"}
+            </span>
           </button>
         </span>
         <span class="token-detail-actions">
@@ -432,8 +432,10 @@
             class="change-token-button"
             aria-label={type === "from" ? "Clear from token" : "Clear to token"}
             onmousedown={handleClearMousedown}
-            onclick={clearToken}>Change token</button
+            onclick={clearToken}
           >
+            Change token
+          </button>
         </span>
         {#if copyFailed}<span class="copy-error" role="alert">
             Could not copy. Select and copy the full address.
@@ -483,9 +485,9 @@
         {/if}
         <div class="autocomplete-meta">
           <div class="autocomplete-title">
-            <span class="autocomplete-symbol"
-              >{token.symbol}{isNativeToken(token.address) ? " — Native" : ""}</span
-            >
+            <span class="autocomplete-symbol">
+              {token.symbol}{isNativeToken(token.address) ? " — Native" : ""}
+            </span>
             {#if token.name}
               <span class="autocomplete-name">{token.name}</span>
             {/if}
