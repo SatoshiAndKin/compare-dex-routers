@@ -217,9 +217,9 @@
             saveDefillamaThreshold();
           }}
         >
-          <label class="settings-section-title" for="defillama-warning-threshold"
-            >DeFiLlama warning threshold (%)</label
-          >
+          <label class="settings-section-title" for="defillama-warning-threshold">
+            DeFiLlama warning threshold (%)
+          </label>
           <p id="defillama-threshold-note" class="refresh-note">
             Minimum shortfall before gas that triggers a swap warning. Use 0 to warn on any
             shortfall.
@@ -277,9 +277,9 @@
           {#if coinbaseFeeSaved}<p role="status">Coinbase fee saved.</p>{/if}
         </form>
         <div class="settings-section">
-          <label class="settings-section-title" for="explorer-url"
-            >Block explorer for {chainName}</label
-          >
+          <label class="settings-section-title" for="explorer-url">
+            Block explorer for {chainName}
+          </label>
           <p class="refresh-note">
             Leave empty to use the chain default. Custom explorers use /tx/ links.
           </p>
@@ -301,8 +301,10 @@
               onclick={() => {
                 explorerUrl = "";
                 saveExplorer("");
-              }}>Use chain default</button
+              }}
             >
+              Use chain default
+            </button>
           </div>
           {#if explorerError}<p role="alert">{explorerError}</p>{/if}
           {#if explorerSaved}<p role="status">Explorer preference saved.</p>{/if}

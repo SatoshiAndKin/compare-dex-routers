@@ -93,9 +93,9 @@
             {#each blockedTokens as token (token.address)}
               <p>
                 {token.blockReason}
-                <a href={token.blockSourceUrl} target="_blank" rel="noreferrer"
-                  >{token.blockSource}</a
-                >
+                <a href={token.blockSourceUrl} target="_blank" rel="noreferrer">
+                  {token.blockSource}
+                </a>
                 <span class="trade-address">{token.address}</span>
               </p>
             {/each}
@@ -118,9 +118,9 @@
           </p>
         {/if}
         <div class="detail-row">
-          <span class="detail-label">Account</span><span class="trade-address"
-            >{data.quote.sender}</span
-          >
+          <span class="detail-label">Account</span><span class="trade-address">
+            {data.quote.sender}
+          </span>
         </div>
         <div class="trade-row">
           <span class="trade-label">

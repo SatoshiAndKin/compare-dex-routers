@@ -368,8 +368,10 @@
                   wrongSellNetwork ||
                   balanceStore.from.status !== "ready" ||
                   balanceStore.from.raw === 0n}
-                onclick={() => void useSellBalance(percent)}>{percent}%</button
+                onclick={() => void useSellBalance(percent)}
               >
+                {percent}%
+              </button>
             {/each}
           </div>
         </div>
@@ -377,9 +379,9 @@
     {/snippet}
     {#snippet buyBalance()}
       {#if walletStore.isConnected}
-        <span class="balance-display" aria-label="To token balance"
-          >{balanceLabel("to")} {formStore.toToken?.symbol ?? ""}</span
-        >
+        <span class="balance-display" aria-label="To token balance">
+          {`${balanceLabel("to")} ${formStore.toToken?.symbol ?? ""}`}
+        </span>
       {/if}
     {/snippet}
   </AmountFields>

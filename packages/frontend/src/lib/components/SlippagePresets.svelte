@@ -119,14 +119,14 @@
     {/if}
     {#if pendingHighSlippage !== null}
       <div class="slippage-warning" role="alert">
-        <span
-          >{pendingHighSlippage} bps ({(pendingHighSlippage / 100).toFixed(1)}%) is very high. Are
-          you sure?</span
-        >
+        <span>
+          {pendingHighSlippage} bps ({(pendingHighSlippage / 100).toFixed(1)}%) is very high. Are
+          you sure?
+        </span>
         <div class="slippage-warning-actions">
-          <button type="button" class="confirm-btn" onclick={confirmHighSlippage}
-            >Yes, use it</button
-          >
+          <button type="button" class="confirm-btn" onclick={confirmHighSlippage}>
+            Yes, use it
+          </button>
           <button type="button" class="cancel-btn" onclick={cancelHighSlippage}>Cancel</button>
         </div>
       </div>

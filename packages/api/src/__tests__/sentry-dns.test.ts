@@ -101,21 +101,30 @@ it("the actual SDK process exits when neither DNS family answers", async () => {
   let stderr = "";
   child.stdout.on("data", (data: Buffer) => (stdout += data.toString()));
   child.stderr.on("data", (data: Buffer) => (stderr += data.toString()));
-  const deadline = setTimeout(() => child.kill("SIGKILL"), 6_000);
+  const exited = new Promise<{ code: number | null; signal: string | null }>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code, signal) => resolve({ code, signal }));
+  });
+  const startupDeadline = setTimeout(() => child.kill("SIGKILL"), 10_000);
+  let shutdownDeadline: ReturnType<typeof setTimeout> | undefined;
+  socket.on("message", () => {
+    if (questions.size !== 2 || shutdownDeadline) return;
+    // Node and SDK startup can be slow on the shared runner. Bound the exit
+    // time once the fixture has seen both unanswered DNS queries.
+    clearTimeout(startupDeadline);
+    shutdownDeadline = setTimeout(() => child.kill("SIGKILL"), 6_000);
+  });
   try {
-    const exit = await new Promise<{ code: number | null; signal: string | null }>(
-      (resolve, reject) => {
-        child.once("error", reject);
-        child.once("exit", (code, signal) => resolve({ code, signal }));
-      }
-    );
+    const exit = await exited;
     expect(exit, stderr).toEqual({ code: 0, signal: null });
     expect(stdout).toContain("SDK close returned");
     expect([...questions].sort((a, b) => a - b)).toEqual([1, 28]);
   } finally {
-    clearTimeout(deadline);
+    clearTimeout(startupDeadline);
+    clearTimeout(shutdownDeadline);
     resolver.cancel();
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await exited.catch(() => {});
     await new Promise<void>((resolve) => socket.close(resolve));
   }
-}, 10_000);
+}, 20_000);
