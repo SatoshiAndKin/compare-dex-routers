@@ -36,8 +36,10 @@
         class="connected-address"
         role="status"
         aria-label="Connected wallet address"
-        title="Connected wallet address">{walletStore.address}</span
+        title="Connected wallet address"
       >
+        {walletStore.address}
+      </span>
     </div>
     <button
       type="button"

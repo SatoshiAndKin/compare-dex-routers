@@ -247,9 +247,12 @@
 
 {#snippet winnerStar()}
   {@const label = comparison?.winner === "tie" ? "Tied quoted price" : "Better quoted price"}
-  <span role="img" aria-label={comparison?.provisional ? `Potential ${label.toLowerCase()}` : label}
-    >⭐</span
+  <span
+    role="img"
+    aria-label={comparison?.provisional ? `Potential ${label.toLowerCase()}` : label}
   >
+    ⭐
+  </span>
 {/snippet}
 
 {#snippet amounts(
@@ -266,16 +269,18 @@
   <div class="amounts">
     <div>
       <span class="amount-label">Sell</span>
-      <strong
-        ><span>{input}</span> <TokenSymbol {chainId} address={from} symbol={inputSymbol} /></strong
-      >
+      <strong>
+        <span>{input}</span>
+        <TokenSymbol {chainId} address={from} symbol={inputSymbol} />
+      </strong>
       {#if params?.mode === "targetOut"}<div class="price-difference">{difference}</div>{/if}
     </div>
     <div>
       <span class="amount-label">Buy</span>
-      <strong
-        ><span>{output}</span> <TokenSymbol {chainId} address={to} symbol={outputSymbol} /></strong
-      >
+      <strong>
+        <span>{output}</span>
+        <TokenSymbol {chainId} address={to} symbol={outputSymbol} />
+      </strong>
       {#if params?.mode === "exactIn"}<div class="price-difference">{difference}</div>{/if}
     </div>
   </div>
@@ -299,19 +304,19 @@
           {@render dexRefresh?.()}
           <InfoPopover label="About DEX prices">
             <strong>DEX comparison includes gas</strong>
-            <span
-              >The ranking includes estimated swap gas and required approvals when available. Quotes
-              without gas can still lead at their quoted price.</span
-            >
+            <span>
+              The ranking includes estimated swap gas and required approvals when available. Quotes
+              without gas can still lead at their quoted price.
+            </span>
             <span>The swap recommendation gives priority to simulated routes.</span>
             {#if bestDex}
-              <span
-                >1 {bestDex.to_symbol} = {formatQuoteRate(
+              <span>
+                1 {bestDex.to_symbol} = {formatQuoteRate(
                   bestDex.input_amount,
                   bestDex.output_amount
                 )}
-                {bestDex.from_symbol}</span
-              >
+                {bestDex.from_symbol}
+              </span>
             {/if}
           </InfoPopover>
         </header>
@@ -328,18 +333,18 @@
           )}
           <div role="group" aria-label="DEX average trade price" class="quote-rates">
             <span class="row-label">Rate</span>
-            <span
-              >1 {bestDex.from_symbol} = {formatQuoteRate(
+            <span>
+              1 {bestDex.from_symbol} = {formatQuoteRate(
                 bestDex.output_amount,
                 bestDex.input_amount
               )}
-              {bestDex.to_symbol}</span
-            >
+              {bestDex.to_symbol}
+            </span>
           </div>
           <div class="venue-row">
-            <span class="row-label"
-              >{adjustedDexAmount === null ? "Potential best" : "Best price"}</span
-            ><span>{bestDex.provider}</span>
+            <span class="row-label">
+              {adjustedDexAmount === null ? "Potential best" : "Best price"}
+            </span><span>{bestDex.provider}</span>
           </div>
           <div class="venue-row">
             <span class="row-label">{targetOut ? "Cost with gas" : "Value after gas"}</span>
@@ -355,9 +360,9 @@
           <p class="venue-status">{stale ? "Previous DEX quotes" : "No matching DEX price"}</p>
         {/if}
         <div class="dex-actions">
-          {#if bestDex && dex}<a class="trade-link" href="#selected-dex-route" onclick={reviewDex}
-              >Review DEX route ↓</a
-            >{/if}
+          {#if bestDex && dex}<a class="trade-link" href="#selected-dex-route" onclick={reviewDex}>
+              Review DEX route ↓
+            </a>{/if}
           {@render dexStatus?.()}
         </div>
       </section>
@@ -392,8 +397,10 @@
               <a
                 href="https://help.coinbase.com/en/pro/managing-my-account/account-information/transitioning-to-advanced-trade"
                 target="_blank"
-                rel="noopener noreferrer">About Advanced in the Coinbase app ↗</a
+                rel="noopener noreferrer"
               >
+                About Advanced in the Coinbase app ↗
+              </a>
               {#if result}
                 <span>
                   {result.fee_percent === null
@@ -401,26 +408,25 @@
                     : `Includes an assumed ${result.fee_percent}% fee (${result.fee_amount} ${result.fee_symbol}).`}
                 </span>
                 {#if result.limit_only}
-                  <span
-                    >This market accepts limit orders only. The estimate assumes a limit price that
-                    takes available liquidity.</span
-                  >
+                  <span>
+                    This market accepts limit orders only. The estimate assumes a limit price that
+                    takes available liquidity.
+                  </span>
                 {/if}
-                <span
-                  >{result.product_id} · Order book
-                  <time datetime={result.as_of}>{new Date(result.as_of).toLocaleTimeString()}</time
-                  ></span
-                >
-                {#if rate && inverseRate}<span
-                    >{params.mode === "targetOut"
+                <span>
+                  {result.product_id} · Order book
+                  <time datetime={result.as_of}>{new Date(result.as_of).toLocaleTimeString()}</time>
+                </span>
+                {#if rate && inverseRate}<span>
+                    {params.mode === "targetOut"
                       ? `1 ${result.input_symbol} = ${rate} ${result.output_symbol}`
-                      : `1 ${result.output_symbol} = ${inverseRate} ${result.input_symbol}`}</span
-                  >{/if}
+                      : `1 ${result.output_symbol} = ${inverseRate} ${result.input_symbol}`}
+                  </span>{/if}
               {/if}
-              <span
-                >Assumes funds are already on Coinbase. Excludes deposits, withdrawals, network
-                costs, and wrapping.</span
-              >
+              <span>
+                Assumes funds are already on Coinbase. Excludes deposits, withdrawals, network
+                costs, and wrapping.
+              </span>
             </InfoPopover>
           </header>
           <div aria-busy={loading}>
@@ -438,11 +444,11 @@
               {#if rate}
                 <div role="group" aria-label="Coinbase average trade price" class="quote-rates">
                   <span class="row-label">Rate</span>
-                  <span
-                    >{params.mode === "targetOut" && inverseRate
+                  <span>
+                    {params.mode === "targetOut" && inverseRate
                       ? `1 ${result.output_symbol} = ${inverseRate} ${result.input_symbol}`
-                      : `1 ${result.input_symbol} = ${rate} ${result.output_symbol}`}</span
-                  >
+                      : `1 ${result.input_symbol} = ${rate} ${result.output_symbol}`}
+                  </span>
                 </div>
               {/if}
             {/if}
@@ -466,8 +472,10 @@
                 class="trade-link"
                 href={result.trade_url}
                 target="_blank"
-                rel="noopener noreferrer">Open Coinbase Advanced ↗</a
+                rel="noopener noreferrer"
               >
+                Open Coinbase Advanced ↗
+              </a>
               <button
                 class="coinbase-fee"
                 type="button"
