@@ -17,13 +17,15 @@ for (const base of ["http://127.0.0.1:3120", "http://127.0.0.1:5180/api"]) {
     await page.goto(url);
     await expect(page.locator(".swagger-ui .info .title")).toContainText("Compare DEX Routers");
     const health = page.locator("#operations-default-getHealth");
-    await health.locator(".opblock-summary").click();
-    await health.getByRole("button", { name: "Try it out" }).click();
-    const response = page.waitForResponse(`${base}/health`);
+    await health.locator("button.opblock-summary-control").press("Enter");
+    await health.getByRole("button", { name: "Try it out" }).press("Enter");
     const execute = health.getByRole("button", { name: "Execute", exact: true });
     await expect(execute).toBeEnabled();
-    await execute.press("Enter");
-    expect((await response).status()).toBe(200);
+    const [response] = await Promise.all([
+      page.waitForResponse(`${base}/health`),
+      execute.press("Enter"),
+    ]);
+    expect(response.status()).toBe(200);
   });
 }
 
