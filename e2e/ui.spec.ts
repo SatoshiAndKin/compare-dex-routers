@@ -183,7 +183,9 @@ for (const injected of [false, true]) {
     await page.route("**/test-host", (route) =>
       route.fulfill({
         contentType: "text/html",
-        body: '<iframe title="Trade app" src="/"></iframe>',
+        body: `<!doctype html>
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <iframe title="Trade app" src="/"></iframe>`,
       })
     );
     await page.goto("/test-host");
