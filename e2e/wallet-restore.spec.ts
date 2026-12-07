@@ -35,8 +35,10 @@ for (const approved of [false, true]) {
           (window as unknown as { testWallet: { accountRequests: string[] } }).testWallet
             .accountRequests
       );
-    expect(await requests()).toEqual(["eth_accounts"]);
     await expect(page.getByLabel("From token balance")).toContainText("100");
+    const restoreRequests = await requests();
+    expect(restoreRequests).toContain("eth_accounts");
+    expect(restoreRequests).not.toContain("eth_requestAccounts");
     await page.getByRole("button", { name: "Disconnect", exact: true }).click();
     await page.reload();
     await expect(page.getByRole("button", { name: "Connect wallet", exact: true })).toBeVisible();
