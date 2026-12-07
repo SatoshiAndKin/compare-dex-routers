@@ -356,6 +356,8 @@ test("counts down to the scheduled Coinbase refresh and updates the price in pla
   await fixture(page);
   await mockCoinbase(page);
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
+  // The form schedules its debounce after the mocked config and token metadata arrive.
+  await expect(page.getByRole("button", { name: "Comparing…", exact: true })).toBeVisible();
   await page.clock.runFor(1_000);
   const panel = page.getByRole("region", { name: "Coinbase Advanced estimate" });
   const refresh = panel.getByRole("button", { name: "Refresh estimate" });
