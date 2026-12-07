@@ -3,20 +3,29 @@ import { docsAssets, docsAssetUrl } from "../packages/api/src/docs-assets.js";
 
 for (const base of ["http://127.0.0.1:3120", "http://127.0.0.1:5180/api"]) {
   test(`Swagger sends requests to ${base}`, async ({ page }) => {
-    await page.goto(`${base}/docs`);
+    const url = `${base}/docs`;
+    const document = await page.request.get(url);
+    expect(document.ok()).toBe(true);
+    const html = await document.text();
+    expect(html).toContain(
+      `src="${docsAssetUrl(docsAssets.js.file)}" integrity="${docsAssets.js.integrity}"`
+    );
+    expect(html).toContain(
+      `href="${docsAssetUrl(docsAssets.css.file)}" integrity="${docsAssets.css.integrity}"`
+    );
+
+    await page.goto(url);
     await expect(page.locator(".swagger-ui .info .title")).toContainText("Compare DEX Routers");
     const health = page.locator("#operations-default-getHealth");
-    await health.locator(".opblock-summary").click();
-    await health.getByRole("button", { name: "Try it out" }).click();
-    const response = page.waitForResponse(`${base}/health`);
-    await health.getByRole("button", { name: "Execute", exact: true }).click();
-    expect((await response).status()).toBe(200);
-    expect(await page.locator('script[src*="swagger-ui-bundle"]').getAttribute("integrity")).toBe(
-      docsAssets.js.integrity
-    );
-    expect(await page.locator('link[href*="swagger-ui.css"]').getAttribute("integrity")).toBe(
-      docsAssets.css.integrity
-    );
+    await health.locator("button.opblock-summary-control").press("Enter");
+    await health.getByRole("button", { name: "Try it out" }).press("Enter");
+    const execute = health.getByRole("button", { name: "Execute", exact: true });
+    await expect(execute).toBeEnabled();
+    const [response] = await Promise.all([
+      page.waitForResponse(`${base}/health`),
+      execute.press("Enter"),
+    ]);
+    expect(response.status()).toBe(200);
   });
 }
 

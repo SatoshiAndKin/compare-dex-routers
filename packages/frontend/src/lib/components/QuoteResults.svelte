@@ -104,15 +104,16 @@
           </div>{/if}
         {#if comparisonStore.recommendation && (comparisonStore.activeProvider !== comparisonStore.recommendation || comparisonStore.routeChoiceRequired)}
           <div class="route-choice">
-            <span
-              >{recommendedVerified ? "Recommended" : "Best quoted price"}: {comparisonStore.recommendation}</span
-            >
+            <span>
+              {recommendedVerified ? "Recommended" : "Best quoted price"}: {comparisonStore.recommendation}
+            </span>
             <button
               type="button"
               disabled={transactionStore.busy || comparisonStore.isLoading}
               onclick={() => selectProvider(comparisonStore.recommendation!)}
-              >{recommendedVerified ? "Use recommended route" : "Show best quoted price"}</button
             >
+              {recommendedVerified ? "Use recommended route" : "Show best quoted price"}
+            </button>
           </div>
         {/if}
         {#if comparisonStore.workflowProvider}
@@ -121,16 +122,18 @@
             <button
               type="button"
               disabled={transactionStore.busy}
-              onclick={() => transactionStore.cancelSwap()}>Cancel route workflow</button
+              onclick={() => transactionStore.cancelSwap()}
             >
+              Cancel route workflow
+            </button>
           </div>
         {/if}
         <details class="provider-list">
           <summary class="disclosure-summary">
-            <span
-              >Provider results and failures ({comparisonStore.quotes.length +
-                comparisonStore.failures.length})</span
-            >
+            <span>
+              Provider results and failures ({comparisonStore.quotes.length +
+                comparisonStore.failures.length})
+            </span>
             <DisclosureChevron />
           </summary>
           {#each [true, false] as verified}
@@ -155,8 +158,8 @@
                 {quote.from_symbol} → {quote.output_amount}
                 {quote.to_symbol}
                 {#if surplusLabel}<small id={`${providerListId}-${quote.provider}`}>
-                    · {surplusLabel}</small
-                  >{/if}
+                    · {surplusLabel}
+                  </small>{/if}
                 <QuoteSimulation {quote} />
                 <QuoteCosts {quote} basis={comparisonStore.recommendationBasis} />
               </button>
