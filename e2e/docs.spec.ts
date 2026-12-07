@@ -20,7 +20,9 @@ for (const base of ["http://127.0.0.1:3120", "http://127.0.0.1:5180/api"]) {
     await health.locator(".opblock-summary").click();
     await health.getByRole("button", { name: "Try it out" }).click();
     const response = page.waitForResponse(`${base}/health`);
-    await health.getByRole("button", { name: "Execute", exact: true }).click();
+    const execute = health.getByRole("button", { name: "Execute", exact: true });
+    await expect(execute).toBeEnabled();
+    await execute.press("Enter");
     expect((await response).status()).toBe(200);
   });
 }
