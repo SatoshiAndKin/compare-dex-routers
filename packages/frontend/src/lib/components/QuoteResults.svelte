@@ -80,6 +80,7 @@
               quote={comparisonStore.activeQuote}
               error={null}
               loading={false}
+              refreshing={comparisonStore.isLoading}
               isRecommended={comparisonStore.activeQuote.provider ===
                 comparisonStore.recommendation}
               gasPriceGwei={comparisonStore.gasPriceGwei}

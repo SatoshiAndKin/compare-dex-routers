@@ -3,17 +3,21 @@ import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
 import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
 
-for (const connected of [false, true]) {
-  test(`keeps ${connected ? "funded" : "preview"} quotes in place while refreshing`, async ({
-    page,
-  }) => {
+for (const wallet of ["preview", "approved", "needs approval"]) {
+  test(`keeps ${wallet} quotes in place while refreshing`, async ({ page }) => {
+    const connected = wallet !== "preview";
+    const approved = wallet === "approved";
+    const approve = page.locator(".approve-btn");
+    const swap = page.getByRole("button", { name: "Execute swap" });
     await fixture(page);
     if (connected) {
       await installWallet(page, 1, SENDER, async (method, params) => {
         if (method === "eth_call")
           return (params[0] as { data: string }).data.startsWith("0x70a08231")
-            ? "0x5f5e100"
-            : `0x${"f".repeat(64)}`;
+            ? "0x11e1a300"
+            : approved
+              ? `0x${"f".repeat(64)}`
+              : "0x0";
         if (method === "eth_getBalance") return "0x8ac7230489e80000";
         if (method === "eth_gasPrice") return "0x4a817c800";
         throw new Error(`Unexpected wallet method: ${method}`);
@@ -23,7 +27,7 @@ for (const connected of [false, true]) {
     if (connected) {
       await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
       await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
-      await expect(page.getByRole("button", { name: "Execute swap" })).toBeEnabled();
+      await expect(approved ? swap : approve).toBeEnabled();
     }
     const amount = page.locator("#receive-amount");
     await expect(amount).toHaveValue("99.95");
@@ -47,7 +51,18 @@ for (const connected of [false, true]) {
     await providers.locator("summary").click();
     await page.getByRole("button", { name: "Select curve" }).click();
     await expect(amount).toHaveValue("99.98");
-    if (connected) await expect(page.getByRole("button", { name: "Execute swap" })).toBeEnabled();
+    if (connected) {
+      await expect(approved ? swap : approve).toBeEnabled();
+      await expect(page.locator(".quote-refresh-spinner")).toHaveCount(0);
+    }
+    const buttonPositions = () =>
+      page.locator(".approve-btn, .swap-btn").evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const { x, y, width, height } = button.getBoundingClientRect();
+          return { x: x + window.scrollX, y: y + window.scrollY, width, height };
+        })
+      );
+    const beforeButtons = await buttonPositions();
     const card = page.locator(".quote-card");
     const position = () =>
       card.evaluate((element) => {
@@ -72,7 +87,14 @@ for (const connected of [false, true]) {
     await expect(providers).toHaveAttribute("open", "");
     await expect(page.getByRole("button", { name: "Select curve" })).toBeDisabled();
     if (connected) {
-      await expect(page.getByRole("button", { name: "Execute swap" })).toBeDisabled();
+      for (const button of [approve, swap]) {
+        await expect(button).toBeDisabled();
+        await expect(button).toHaveAttribute("aria-busy", "true");
+        const spinner = button.locator(".quote-refresh-spinner");
+        await expect(spinner).toBeVisible();
+        await expect(spinner).toHaveCSS("animation-name", "spin");
+      }
+      expect(await buttonPositions()).toEqual(beforeButtons);
       await expect(page.locator(".quote-card")).toContainText(
         "Simulation passed. Wallet checks required."
       );
@@ -80,6 +102,11 @@ for (const connected of [false, true]) {
     expect(await position()).toEqual(before);
     release.resolve(true);
     await expect(timer).toHaveText(/^\d+s$/);
+    await expect(page.locator(".quote-refresh-spinner")).toHaveCount(0);
+    if (connected) {
+      await expect(approved ? swap : approve).toBeEnabled();
+      await expect(approved ? approve : swap).toBeDisabled();
+    }
     await expect(page.getByText("Via 0x", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Select curve" })).toContainText("200 USDC");
     await expect(providers).toHaveAttribute("open", "");
