@@ -18,6 +18,7 @@
   import { transactionStore } from "../stores/transactionStore.svelte.js";
   import { canQuoteWallet } from "../quote-preview.js";
   import { exactAmount, isNativeToken } from "../native.js";
+  import { conversionTransaction, estimateConversionGas } from "../native-conversion.js";
   import {
     gasMargin,
     transactionFees,
@@ -37,6 +38,14 @@
   let timer: ReturnType<typeof setTimeout> | null = null;
   let generation = 0;
   let wasBusy = false;
+  const conversion = $derived(formStore.nativeConversion);
+  const actionLabel = $derived.by(() => {
+    if (!conversion) return comparisonStore.isLoading ? "Comparing…" : "Compare Quotes";
+    const action = conversion.unwrap ? "Unwrap" : "Wrap";
+    if (walletStore.isConnected && walletStore.chainId !== formStore.chainId)
+      return "Switch network";
+    return `${action} ${conversion.unwrap ? "W" : ""}${conversion.asset.symbol}`;
+  });
 
   function clearTimer(): void {
     if (timer !== null) clearTimeout(timer);
@@ -50,12 +59,13 @@
     const sender = walletStore.address ?? undefined;
     const slippageBps = formStore.slippageBps;
     const mode = formStore.mode;
-    if (!formStore.canSubmit || !from || !to || !amount) return null;
+    if (formStore.nativeConversion || !formStore.canSubmit || !from || !to || !amount) return null;
     return { chainId, from, to, amount, sender, slippageBps, mode };
   }
 
   $effect(() => {
     const params = currentParams();
+    const isConversion = Boolean(formStore.nativeConversion);
     const walletChain = walletStore.chainId;
     const provider = walletStore.provider;
     // Wallet state is part of the execution context even when the form chain stays fixed.
@@ -65,7 +75,7 @@
       generation++;
       clearTimer();
       transactionStore.invalidate();
-      comparisonStore.invalidate(true);
+      comparisonStore.invalidate(!isConversion);
       comparisonStore.isLoading = params !== null;
       autoRefreshStore.stop();
       if (params)
@@ -223,6 +233,7 @@
     )
       return;
     const epoch = generation;
+    const selectedConversion = conversion;
     const reserveGas = percent === 100 && isNativeToken(token.address);
     fillingBalance = true;
     balanceMessage = "";
@@ -242,37 +253,48 @@
       await checkWallet();
       let raw = await readBalance(provider, account, token.address);
       if (reserveGas) {
-        if (!formStore.toToken)
-          throw new Error("Select a receive token before estimating the gas reserve.");
         if (raw <= 0n) throw new Error("No native balance is available after reserving gas.");
-        const params: CompareParams = {
-          chainId,
-          from: token.address,
-          to: formStore.toToken.address,
-          amount: exactAmount(raw, token.decimals),
-          mode: "exactIn",
-          slippageBps: formStore.slippageBps,
-          sender: account,
-        };
-        const preview = await requestQuotes(params);
-        const providerName = comparisonStore.activeProvider ?? preview.recommendation;
-        const route = preview.quotes.find((quote) => quote.provider === providerName);
-        if (!route?.execution || !route.gas_used || BigInt(route.gas_used) <= 0n)
-          throw new Error(
-            "A route gas estimate is unavailable. Enter a native amount manually and leave gas in your wallet."
-          );
-        const fees = await transactionFees(
-          provider,
-          {
-            from: account,
-            chainId: hex(chainId),
-            to: route.execution.to,
-            data: route.execution.data,
-            value: hex(route.execution.value),
-          },
-          gasMargin(BigInt(route.gas_used))
-        );
-        raw = raw > fees.reserve ? raw - fees.reserve : 0n;
+        let reserve: bigint;
+        if (selectedConversion && !selectedConversion.unwrap) {
+          const probe = conversionTransaction(selectedConversion, account, 1n);
+          const gas = await estimateConversionGas(provider, probe);
+          // Use the full balance for the fee estimate so L2 data fees include the value bytes.
+          const tx = conversionTransaction(selectedConversion, account, raw);
+          reserve = (await transactionFees(provider, tx, gas, true)).reserve;
+        } else {
+          if (!formStore.toToken)
+            throw new Error("Select a receive token before estimating the gas reserve.");
+          const params: CompareParams = {
+            chainId,
+            from: token.address,
+            to: formStore.toToken.address,
+            amount: exactAmount(raw, token.decimals),
+            mode: "exactIn",
+            slippageBps: formStore.slippageBps,
+            sender: account,
+          };
+          const preview = await requestQuotes(params);
+          const providerName = comparisonStore.activeProvider ?? preview.recommendation;
+          const route = preview.quotes.find((quote) => quote.provider === providerName);
+          if (!route?.execution || !route.gas_used || BigInt(route.gas_used) <= 0n)
+            throw new Error(
+              "A route gas estimate is unavailable. Enter a native amount manually and leave gas in your wallet."
+            );
+          reserve = (
+            await transactionFees(
+              provider,
+              {
+                from: account,
+                chainId: hex(chainId),
+                to: route.execution.to,
+                data: route.execution.data,
+                value: hex(route.execution.value),
+              },
+              gasMargin(BigInt(route.gas_used))
+            )
+          ).reserve;
+        }
+        raw = raw > reserve ? raw - reserve : 0n;
         if (raw === 0n) throw new Error("No native balance is available after reserving gas.");
       } else if (percent !== 100) {
         raw = (raw * BigInt(percent)) / 100n;
@@ -314,17 +336,36 @@
   async function handleSubmit(event: Event): Promise<void> {
     event.preventDefault();
     clearTimer();
+    if (conversion) {
+      const { chainId, fromToken, toToken, mode, sellAmount, receiveAmount } = formStore;
+      updateUrl({
+        chainId,
+        from: fromToken?.address,
+        to: toToken?.address,
+        mode,
+        amount: mode === "exactIn" ? sellAmount : receiveAmount,
+      });
+      preferencesStore.saveForChain(chainId);
+      await transactionStore.convertNative();
+      return;
+    }
     const params = currentParams();
     if (params) await runCompare(params, generation, true);
   }
 </script>
 
-<form id="compare-form" class="compare-form" aria-label="Swap" onsubmit={handleSubmit} novalidate>
-  <AmountFields>
+<form
+  id="compare-form"
+  class="compare-form"
+  aria-label={conversion ? (conversion.unwrap ? "Unwrap" : "Wrap") : "Swap"}
+  onsubmit={handleSubmit}
+  novalidate
+>
+  {#snippet slippage()}<SlippagePresets />{/snippet}
+  <AmountFields conversion={Boolean(conversion)} settings={conversion ? undefined : slippage}>
     {#snippet chain()}<ChainSelector />{/snippet}
     {#snippet sellToken()}<TokenInput type="from" />{/snippet}
     {#snippet buyToken()}<TokenInput type="to" />{/snippet}
-    {#snippet settings()}<SlippagePresets />{/snippet}
     {#snippet reverse(reverseTrade)}
       <button
         type="button"
@@ -387,14 +428,20 @@
   </AmountFields>
   {#if balanceMessage}<span class="balance-display" role="status">{balanceMessage}</span>{/if}
 
+  {#if conversion}
+    <span class="balance-display">Converts 1:1. Network fees apply.</span>
+  {/if}
   <div class="swap-actions">
     <button
       class="submit-btn"
       type="submit"
-      disabled={!formStore.canSubmit || comparisonStore.isLoading || transactionStore.busy}
-      aria-busy={comparisonStore.isLoading}
+      disabled={transactionStore.busy ||
+        (conversion
+          ? fillingBalance || !formStore.canSubmit || formStore.conversionAmount === null
+          : !formStore.canSubmit || comparisonStore.isLoading)}
+      aria-busy={conversion ? transactionStore.busy : comparisonStore.isLoading}
     >
-      {comparisonStore.isLoading ? "Comparing…" : "Compare Quotes"}
+      {actionLabel}
     </button>
     <div class="wallet-row">{@render wallet?.()}</div>
   </div>

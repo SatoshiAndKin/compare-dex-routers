@@ -181,7 +181,7 @@
     <CompareForm>
       {#snippet wallet()}<WalletButton onConnectClick={openWalletMenu} />{/snippet}
     </CompareForm>
-    <QuoteResults />
+    {#if !formStore.nativeConversion}<QuoteResults />{/if}
   </main>
 </div>
 

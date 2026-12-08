@@ -3,6 +3,9 @@
  * Uses Svelte 5 class-based runes pattern.
  */
 
+import { conversionAmount, nativeConversion } from "../native-conversion.js";
+import { configStore } from "./configStore.svelte.js";
+
 export interface TokenInfo {
   address: string;
   symbol: string;
@@ -21,6 +24,24 @@ class FormStore {
   mode = $state<"exactIn" | "targetOut">("exactIn");
   slippageBps = $state(50); // default 50 bps (0.5%)
   isLoading = $state(false);
+
+  get nativeConversion() {
+    return nativeConversion(
+      configStore.nativeAssets[String(this.chainId)],
+      this.fromToken?.address,
+      this.toToken?.address
+    );
+  }
+
+  get conversionAmount() {
+    const conversion = this.nativeConversion;
+    return conversion
+      ? conversionAmount(
+          this.mode === "exactIn" ? this.sellAmount : this.receiveAmount,
+          conversion.asset.decimals
+        )
+      : null;
+  }
 
   // Derived: is form ready to submit?
   get canSubmit(): boolean {
