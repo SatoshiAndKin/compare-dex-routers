@@ -93,6 +93,9 @@
   const rateLabel = $derived(
     quote && exchangeRate ? `1 ${quote.from_symbol} ≈ ${exchangeRate} ${quote.to_symbol}` : null
   );
+  const computedPlaceholder = $derived(
+    !conversion && comparisonStore.isLoading ? "Loading…" : "0.0"
+  );
   const showPreviousAmount = $derived(!conversion && !quote && Boolean(carriedAmount));
 
   // ---------------------------------------------------------------------------
@@ -218,7 +221,7 @@
           type="number"
           min="0"
           step="any"
-          placeholder="0.0"
+          placeholder={isExactIn ? "0.0" : computedPlaceholder}
           value={sellValue}
           readonly={!isExactIn}
           onfocus={handleSellFocus}
@@ -244,7 +247,7 @@
           type="number"
           min="0"
           step="any"
-          placeholder="0.0"
+          placeholder={isExactIn ? computedPlaceholder : "0.0"}
           value={receiveValue}
           readonly={isExactIn}
           onfocus={handleReceiveFocus}

@@ -90,6 +90,7 @@ test("keeps precise input and output together through metadata and quote loading
   if (!viewport) throw new Error("The responsive layout check requires a viewport");
   if (viewport.width < 600) await page.setViewportSize({ width: 320, height: viewport.height });
   const metadata = deferred<boolean>();
+  const quote = deferred<boolean>();
   await fixture(page, (comparison) => {
     for (const quote of comparison.quotes) {
       quote.from_symbol = sellSymbol;
@@ -115,6 +116,10 @@ test("keeps precise input and output together through metadata and quote loading
       json: tokens.find((token) => token.address.toLowerCase() === address?.toLowerCase()),
     });
   });
+  await page.route("**/api/quote?**", async (route) => {
+    await quote.promise;
+    await route.fallback();
+  });
   await page.goto(`/?chainId=1&from=${CRV}&to=${CRVUSD}&amount=${amount}&slippageBps=3`);
   const sell = page.locator("#sell-amount");
   const receive = page.locator("#receive-amount");
@@ -132,6 +137,11 @@ test("keeps precise input and output together through metadata and quote loading
       );
   const before = await positions();
   metadata.resolve(true);
+  await expect(receive).toHaveAttribute("placeholder", "Loading…");
+  await expect(receive).toHaveValue("");
+  await expect(sell).toHaveValue(amount);
+  expect(await positions()).toEqual(before);
+  quote.resolve(true);
   await expect(receive).toHaveValue(output);
   expect(await positions()).toEqual(before);
   const sellPanel = page.locator(".amount-group").nth(0);
