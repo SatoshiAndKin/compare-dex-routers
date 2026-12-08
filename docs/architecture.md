@@ -264,9 +264,12 @@ and replace results together. Account and trade changes invalidate both balance
 and quote work, including requests without a sender. Balance eligibility changes
 can refresh prices without releasing the chosen approval/swap provider.
 
-Before approval or confirmation, the browser explicitly refreshes wallet quotes
-and retains the selected provider. It refreshes again after an approval receipt.
-A preview or failed simulation cannot continue that workflow. After confirmation,
+Approval and swap pause periodic refresh and retain the selected provider. When a
+matching wallet quote is already loading, the action uses that request. Otherwise
+it starts a wallet request and replaces a pending preview if necessary. Swap review
+opens immediately and enables confirmation
+when the fresh quote arrives. Approval refreshes again after its receipt. A preview
+or failed simulation cannot continue that workflow. After confirmation,
 the wallet store rechecks actual balances, allowances, account, network, and fresh
 fees and estimates gas for the exact transaction. It sets a limit 20% above the
 larger of that estimate and simulated gas usage, then rechecks context before
