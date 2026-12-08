@@ -25,7 +25,10 @@ function sent() {
   return request.mock.calls.filter(([args]) => args.method === "eth_sendTransaction");
 }
 async function confirmation() {
-  await vi.waitFor(() => expect(transactions.swapConfirmation).not.toBeNull());
+  await vi.waitFor(() => {
+    expect(transactions.swapConfirmation).not.toBeNull();
+    expect(transactions.swapConfirmation?.refreshing).toBeFalsy();
+  });
 }
 
 beforeEach(() => {
@@ -406,6 +409,53 @@ describe("quote-bound wallet actions", () => {
     expect(sent()).toEqual([]);
     expect(walletStore.message).toContain("Approve token spending");
   });
+  it("cannot confirm early and can cancel while the quote is refreshing", async () => {
+    const response = deferred<{ data: ReturnType<typeof makeComparison>; response: Response }>();
+    get.mockReturnValueOnce(response.promise);
+    const pending = transactions.swap("0x", current());
+    expect(transactions.swapConfirmation?.refreshing).toBe(true);
+    transactions.confirmSwap();
+    expect(transactions.swapConfirmation?.refreshing).toBe(true);
+    transactions.cancelSwap();
+    expect(get.mock.calls[0]?.[1].signal.aborted).toBe(true);
+    response.resolve({ data: makeComparison(), response: new Response() });
+    await pending;
+    expect(transactions.swapConfirmation).toBeNull();
+    expect(transactions.busy).toBe(false);
+    expect(sent()).toEqual([]);
+  });
+
+  it("replaces a matching preview with a wallet quote when starting a swap", async () => {
+    const preview = deferred<{ data: ReturnType<typeof makeComparison>; response: Response }>();
+    get.mockReturnValueOnce(preview.promise);
+    const quote = current();
+    const refreshing = comparisonStore.compare(
+      {
+        chainId: 1,
+        from: FROM,
+        to: TO,
+        amount: "100",
+        slippageBps: 50,
+        mode: "exactIn",
+        sender: SENDER,
+      },
+      { read: () => null, decimals: 6 }
+    );
+
+    expect(transactions.canStartTrade(quote)).toBe(true);
+    const pending = transactions.swap("0x", quote);
+    expect(get.mock.calls[0]?.[1].params.query.sender).toBeUndefined();
+    expect(get.mock.calls[0]?.[1].signal.aborted).toBe(true);
+    expect(get.mock.calls[1]?.[1].params.query.sender).toBe(SENDER);
+
+    preview.resolve({ data: makeComparison(), response: new Response() });
+    await refreshing;
+    await confirmation();
+    transactions.cancelSwap();
+    await pending;
+    expect(sent()).toEqual([]);
+  });
+
   it("cancels without a wallet prompt", async () => {
     const pending = transactions.swap("spandex", current());
     await confirmation();

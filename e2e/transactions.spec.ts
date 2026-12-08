@@ -178,7 +178,7 @@ for (const side of ["from", "to"] as const) {
       await expect(page.getByRole("status", { name: "Quote loading status" })).toHaveText(
         "Refreshing…"
       );
-      await expect(swap).toBeDisabled();
+      await expect(swap).toBeEnabled();
       expect(await position()).toEqual(before);
     } finally {
       delayQuote = false;

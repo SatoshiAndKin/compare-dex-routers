@@ -113,6 +113,74 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
   });
 }
 
+for (const action of ["Approve", "Swap"] as const) {
+  test(`can start ${action} while an automatic wallet quote is refreshing`, async ({ page }) => {
+    await page.clock.install();
+    await fixture(page);
+    const quote = deferred<boolean>();
+    const wallet = deferred<boolean>();
+    let promptRequested = false;
+    let requests = 0;
+    await installWallet(page, 1, SENDER, async (method, params) => {
+      if (method === "eth_call")
+        return (params[0] as { data: string }).data.startsWith("0x70a08231")
+          ? "0x5f5e100"
+          : action === "Approve"
+            ? "0x0"
+            : `0x${"f".repeat(64)}`;
+      if (method === "eth_getBalance") return "0x8ac7230489e80000";
+      if (method === "eth_gasPrice") return "0x4a817c800";
+      if (method === "eth_estimateGas") return "0x1d4c0";
+      if (method === "eth_sendTransaction") {
+        promptRequested = true;
+        await wallet.promise;
+        throw Object.assign(new Error("Mock wallet canceled"), { code: 4001 });
+      }
+      throw new Error(`Unexpected wallet method: ${method}`);
+    });
+    await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
+    await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
+    await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
+    const actionButton = page.getByRole("button", {
+      name: action === "Approve" ? "Approve token spending" : "Execute swap",
+    });
+    await expect(actionButton).toBeEnabled();
+    await page.route("**/api/quote?**", async (route) => {
+      requests++;
+      await quote.promise;
+      await route.fallback();
+    });
+    const requested = page.waitForRequest((request) => request.url().includes("/api/quote?"));
+    await page.clock.runFor(15_000);
+    await requested;
+    await expect(actionButton).toBeEnabled();
+    await actionButton.click();
+    expect(promptRequested).toBe(false);
+
+    if (action === "Swap") {
+      const dialog = page.getByRole("dialog", { name: "Confirm Swap" });
+      const confirm = dialog.getByRole("button", { name: "Confirm Swap" });
+      await expect(dialog.getByRole("status")).toHaveText("Refreshing quote…");
+      await expect(confirm).toBeDisabled();
+      quote.resolve(true);
+      await expect(confirm).toBeEnabled();
+      await confirm.click();
+    } else {
+      const preparing = page.getByRole("button", { name: "Preparing…" });
+      await expect(preparing).toBeDisabled();
+      await expect(preparing.locator(".quote-refresh-spinner")).toBeVisible();
+      quote.resolve(true);
+    }
+    await expect(page.locator(".wallet-check")).toHaveText(
+      `Confirm ${action === "Approve" ? "approval" : "swap"} in your wallet.`
+    );
+    await expect.poll(() => promptRequested).toBe(true);
+    expect(requests).toBe(1);
+    wallet.resolve(true);
+    await expect(page.locator(".wallet-check")).not.toContainText("in your wallet");
+  });
+}
+
 for (const mode of ["exactIn", "targetOut"] as const) {
   test(`follows recommendation changes and shows ${mode} comparison costs`, async ({ page }) => {
     let recommendation = "curve";

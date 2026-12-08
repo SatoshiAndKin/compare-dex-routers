@@ -61,6 +61,7 @@ class ComparisonStore {
   expiresAt = $derived(this.updatedAt === null ? 0 : this.updatedAt + 30_000);
   private abortController: AbortController | null = null;
   private sequence = 0;
+  private refresh: { walletResult: Promise<void> | null; tokenSafetyFilter: boolean } | null = null;
 
   selectProvider(provider: string): void {
     this.releaseWorkflow();
@@ -75,6 +76,7 @@ class ComparisonStore {
 
   cancel(): void {
     this.params = null;
+    this.refresh = null;
     this.sequence++;
     this.abortController?.abort();
     this.abortController = null;
@@ -108,8 +110,42 @@ class ComparisonStore {
     return this.isCurrent(quote) && Date.now() < this.expiresAt;
   }
 
-  async compare(
+  hasMatchingRefresh(quote: Quote): boolean {
+    const params = this.params;
+    if (!this.isLoading || !this.refresh || !params?.sender || !quote.sender) return false;
+    return (
+      params.sender.toLowerCase() === quote.sender.toLowerCase() &&
+      params.chainId === quote.chainId &&
+      params.from.toLowerCase() === quote.from.toLowerCase() &&
+      params.to.toLowerCase() === quote.to.toLowerCase() &&
+      params.amount === quote.amount &&
+      params.slippageBps === quote.slippage_bps &&
+      params.mode === quote.mode &&
+      this.refresh.tokenSafetyFilter === preferencesStore.tokenSafetyFilter
+    );
+  }
+
+  pendingWalletRefresh(quote: Quote): Promise<void> | null {
+    return this.hasMatchingRefresh(quote) ? (this.refresh?.walletResult ?? null) : null;
+  }
+
+  compare(
     params: CompareParams,
+    balance?: { read: () => bigint | null; decimals: number }
+  ): Promise<void> {
+    const initial =
+      balance && !canQuoteWallet(params, balance.read(), balance.decimals)
+        ? { ...params, sender: undefined }
+        : params;
+    const tokenSafetyFilter = preferencesStore.tokenSafetyFilter;
+    const result = this.loadQuotes(params, initial, balance);
+    this.refresh = { walletResult: initial.sender ? result : null, tokenSafetyFilter };
+    return result;
+  }
+
+  private async loadQuotes(
+    params: CompareParams,
+    initial: CompareParams,
     balance?: { read: () => bigint | null; decimals: number }
   ): Promise<void> {
     this.cancel();
@@ -121,10 +157,6 @@ class ComparisonStore {
     const controller = new AbortController();
     this.abortController = controller;
     try {
-      const initial =
-        balance && !canQuoteWallet(params, balance.read(), balance.decimals)
-          ? { ...params, sender: undefined }
-          : params;
       let data = await requestQuotes(initial, controller.signal);
       if (sequence !== this.sequence || controller.signal.aborted) return;
       const raw = balance?.read() ?? null;
@@ -168,6 +200,7 @@ class ComparisonStore {
     } finally {
       if (sequence === this.sequence) {
         this.isLoading = false;
+        this.refresh = null;
         this.abortController = null;
       }
     }

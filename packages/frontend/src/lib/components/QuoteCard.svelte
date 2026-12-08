@@ -65,7 +65,7 @@
           token.address.toLowerCase() === to.toLowerCase())
     );
   });
-  const validContext = $derived(quote !== null && transactionStore.matches(quote));
+  const validContext = $derived(quote !== null && transactionStore.canStartTrade(quote));
   const walletCheck = $derived(quote ? transactionStore.getCheck(quote) : null);
   const approveStatus = $derived(quote ? transactionStore.getApproveStatus(quote) : "idle");
   const swapStatus = $derived(quote ? transactionStore.getSwapStatus(quote) : "idle");
@@ -73,6 +73,9 @@
   const approvePending = $derived(approveStatus === "pending");
   const swapPending = $derived(swapStatus === "pending");
   const approveConfirmed = $derived(approveStatus === "confirmed");
+  const approving = $derived(transactionStore.tradeProgress?.action === "approve");
+  const swapping = $derived(transactionStore.tradeProgress?.action === "swap");
+  const waitingForQuote = $derived(refreshing && !validContext);
 
   $effect(() => {
     const currentQuote = quote;
@@ -177,21 +180,21 @@
                     walletCheck?.status !== "approval" ||
                     approvePending ||
                     approveConfirmed}
-                  aria-label={approveConfirmed
-                    ? "Already approved"
-                    : approvePending
-                      ? "Approving..."
+                  aria-label={approving
+                    ? undefined
+                    : approveConfirmed
+                      ? "Already approved"
                       : "Approve token spending"}
-                  aria-busy={refreshing}
+                  aria-busy={approving || waitingForQuote}
                   onclick={handleApprove}
                 >
-                  {#if refreshing}
+                  {#if approving || waitingForQuote}
                     <span class="quote-refresh-spinner" aria-hidden="true"></span>
                   {/if}
-                  {#if approveConfirmed}
+                  {#if approving}
+                    {approvePending ? "Approving…" : "Preparing…"}
+                  {:else if approveConfirmed}
                     Approved ✓
-                  {:else if approvePending}
-                    Approving...
                   {:else}
                     Approve
                   {/if}
@@ -208,19 +211,15 @@
                     walletCheck?.status !== "ready" ||
                     (needsApproval && !approveConfirmed) ||
                     swapPending}
-                  aria-label={swapPending
-                    ? "Swap in progress..."
-                    : hasBlockedSelectedToken
-                      ? undefined
-                      : "Execute swap"}
-                  aria-busy={refreshing}
+                  aria-label={swapping || hasBlockedSelectedToken ? undefined : "Execute swap"}
+                  aria-busy={swapping || waitingForQuote}
                   onclick={handleSwap}
                 >
-                  {#if refreshing}
+                  {#if swapping || waitingForQuote}
                     <span class="quote-refresh-spinner" aria-hidden="true"></span>
                   {/if}
-                  {#if swapPending}
-                    Swapping...
+                  {#if swapping}
+                    {swapPending ? "Swapping…" : "Preparing…"}
                   {:else if hasBlockedSelectedToken}
                     Swap possibly malicious token
                   {:else}
@@ -243,7 +242,7 @@
             </div>
           {/if}
           {#if quote.execution}<p class="wallet-check" role="status">
-              {walletCheck?.message ?? ""}
+              {transactionStore.tradeProgress?.message ?? walletCheck?.message ?? ""}
             </p>
           {:else}<QuoteSimulation {quote} balanceOnly />{/if}
         </div>

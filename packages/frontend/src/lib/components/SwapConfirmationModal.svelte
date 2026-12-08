@@ -176,11 +176,16 @@
       </div>
 
       <div class="modal-footer">
+        <span class="quote-progress" role="status">
+          {data.refreshing ? "Refreshing quote…" : ""}
+        </span>
         <button type="button" class="btn-cancel" onclick={handleCancel}> Cancel </button>
         <button
           type="button"
           class="btn-confirm"
           class:price-override={hasWarning}
+          aria-busy={Boolean(data.refreshing)}
+          disabled={data.refreshing}
           onclick={handleConfirm}
         >
           {hasWarning ? "Swap Anyway" : "Confirm Swap"}
@@ -335,6 +340,16 @@
     word-break: break-all;
   }
 
+  .quote-progress {
+    margin-inline-end: auto;
+    font-size: 0.875rem;
+  }
+
+  .btn-confirm:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
   .modal-footer {
     display: flex;
     gap: 0.75rem;
@@ -374,7 +389,7 @@
     transition: background 0.1s;
   }
 
-  .btn-confirm:hover {
+  .btn-confirm:hover:not(:disabled) {
     background: var(--green-hover, #005500);
     border-color: var(--green-hover, #005500);
   }
@@ -385,7 +400,7 @@
     color: var(--text);
   }
 
-  .price-override:hover {
+  .price-override:hover:not(:disabled) {
     background: var(--bg-hover);
     border-color: var(--warning);
   }
