@@ -20,6 +20,7 @@
     quote?: Quote | null;
     error?: string | null;
     loading?: boolean;
+    refreshing?: boolean;
     isRecommended?: boolean;
     gasPriceGwei?: string | null;
     recommendationBasis?: QuoteResponse["recommendation_basis"];
@@ -33,6 +34,7 @@
     quote = null,
     error = null,
     loading = false,
+    refreshing = false,
     isRecommended = false,
     gasPriceGwei = null,
     recommendationBasis = "none",
@@ -180,8 +182,12 @@
                     : approvePending
                       ? "Approving..."
                       : "Approve token spending"}
+                  aria-busy={refreshing}
                   onclick={handleApprove}
                 >
+                  {#if refreshing}
+                    <span class="quote-refresh-spinner" aria-hidden="true"></span>
+                  {/if}
                   {#if approveConfirmed}
                     Approved ✓
                   {:else if approvePending}
@@ -207,8 +213,12 @@
                     : hasBlockedSelectedToken
                       ? undefined
                       : "Execute swap"}
+                  aria-busy={refreshing}
                   onclick={handleSwap}
                 >
+                  {#if refreshing}
+                    <span class="quote-refresh-spinner" aria-hidden="true"></span>
+                  {/if}
                   {#if swapPending}
                     Swapping...
                   {:else if hasBlockedSelectedToken}
@@ -387,6 +397,26 @@
     background: var(--accent, #0055ff);
     color: var(--text-inverse, #fff);
     transition: background 0.1s;
+  }
+
+  .approve-btn,
+  .swap-btn {
+    position: relative;
+    padding-inline: 1.75rem;
+  }
+
+  .quote-refresh-spinner {
+    position: absolute;
+    inset-inline-start: 0.625rem;
+    inset-block: 0;
+    margin-block: auto;
+    width: 0.875rem;
+    height: 0.875rem;
+    box-sizing: border-box;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
   }
 
   .tx-btn:hover:not(:disabled) {
