@@ -33,7 +33,21 @@ class TokensStore {
         !tokenListStore.blocksToken(chainId, token.address)
     );
     const native = configStore.nativeAssets[String(chainId)];
-    return native ? [{ ...native, name: `${native.name} — Native` }, ...tokens] : tokens;
+    if (!native) return tokens;
+    const nativeToken = { ...native, name: `${native.name} — Native` };
+    if (!native.wrapped || tokenListStore.blocksToken(chainId, native.wrapped))
+      return [nativeToken, ...tokens];
+    const isWrapped = ({ address }: TokenInfo) =>
+      address.toLowerCase() === native.wrapped.toLowerCase();
+    const wrappedToken: TokenInfo = {
+      ...tokens.find(isWrapped),
+      chainId,
+      address: native.wrapped,
+      name: `Wrapped ${native.symbol}`,
+      symbol: `W${native.symbol}`,
+      decimals: native.decimals,
+    };
+    return [nativeToken, wrappedToken, ...tokens.filter((token) => !isWrapped(token))];
   }
 
   async resolve(chainId: number, address: string): Promise<TokenInfo> {

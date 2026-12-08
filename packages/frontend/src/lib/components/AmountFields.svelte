@@ -16,6 +16,7 @@
     sellBalance,
     buyBalance,
     settings,
+    conversion = false,
   }: {
     chain?: Snippet;
     sellToken?: Snippet;
@@ -24,6 +25,7 @@
     sellBalance?: Snippet;
     buyBalance?: Snippet;
     settings?: Snippet;
+    conversion?: boolean;
   } = $props();
 
   // ---------------------------------------------------------------------------
@@ -48,7 +50,8 @@
   let fromSymbol = $derived(formStore.fromToken?.symbol ?? "");
   let toSymbol = $derived(formStore.toToken?.symbol ?? "");
 
-  let sellLabel = $derived(fromSymbol ? `YOU SELL ${fromSymbol}` : "YOU SELL");
+  const inputLabel = $derived(conversion ? "YOU SEND" : "YOU SELL");
+  let sellLabel = $derived(fromSymbol ? `${inputLabel} ${fromSymbol}` : inputLabel);
   let receiveLabel = $derived(toSymbol ? `YOU RECEIVE ${toSymbol}` : "YOU RECEIVE");
   const quote = $derived.by(() => {
     const active = comparisonStore.activeQuote;
@@ -73,17 +76,27 @@
       : "";
   });
   const sellValue = $derived(
-    isExactIn ? formStore.sellAmount : (quote?.input_amount ?? carriedAmount)
+    isExactIn
+      ? formStore.sellAmount
+      : conversion
+        ? formStore.receiveAmount
+        : (quote?.input_amount ?? carriedAmount)
   );
   const receiveValue = $derived(
-    isExactIn ? (quote?.output_amount ?? carriedAmount) : formStore.receiveAmount
+    isExactIn
+      ? conversion
+        ? formStore.sellAmount
+        : (quote?.output_amount ?? carriedAmount)
+      : formStore.receiveAmount
   );
   const exchangeRate = $derived(quote && formatQuoteRate(quote.output_amount, quote.input_amount));
   const rateLabel = $derived(
     quote && exchangeRate ? `1 ${quote.from_symbol} ≈ ${exchangeRate} ${quote.to_symbol}` : null
   );
-  const computedPlaceholder = $derived(comparisonStore.isLoading ? "Loading…" : "0.0");
-  const showPreviousAmount = $derived(!quote && Boolean(carriedAmount));
+  const computedPlaceholder = $derived(
+    !conversion && comparisonStore.isLoading ? "Loading…" : "0.0"
+  );
+  const showPreviousAmount = $derived(!conversion && !quote && Boolean(carriedAmount));
 
   // ---------------------------------------------------------------------------
   // Helpers
@@ -194,7 +207,7 @@
   <div class="token-pair">
     <div class="amount-group" class:active={isExactIn} class:computed={!isExactIn}>
       <div class="amount-heading">
-        <label class="amount-label" for="sell-amount">Sell</label>
+        <label class="amount-label" for="sell-amount">{conversion ? "Send" : "Sell"}</label>
         {#if !isExactIn && showPreviousAmount}<span class="amount-meta">Previous amount</span>{/if}
       </div>
       <div class="amount-token">
@@ -220,7 +233,7 @@
 
     <div class="amount-group" class:active={!isExactIn} class:computed={isExactIn}>
       <div class="amount-heading">
-        <label class="amount-label" for="receive-amount">Buy</label>
+        <label class="amount-label" for="receive-amount">{conversion ? "Receive" : "Buy"}</label>
         {#if isExactIn && showPreviousAmount}<span class="amount-meta">Previous amount</span>{/if}
       </div>
       <div class="amount-token">

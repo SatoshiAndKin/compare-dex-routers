@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NATIVE_TOKEN } from "../lib/native.js";
 import CompareForm from "../lib/components/CompareForm.svelte";
 import { balanceStore } from "../lib/stores/balanceStore.svelte.js";
 import { formStore } from "../lib/stores/formStore.svelte.js";
@@ -38,6 +39,7 @@ beforeEach(() => {
   formStore.isLoading = false;
   formStore.fromToken = { address: FROM, chainId: 1, decimals: 6, symbol: "USDC" };
   formStore.toToken = { address: TO, chainId: 1, decimals: 6, symbol: "USDT" };
+  configStore.nativeAssets = {};
   configStore.flags = { compare_endpoint: true, curve_enabled: true };
   get.mockReset().mockResolvedValue({ data: makeComparison(), response: new Response() });
 });
@@ -227,4 +229,126 @@ it("waits for a manual balance refresh before sending a previously funded accoun
   await tick(0);
   expect(comparisons()).toHaveLength(2);
   expect(comparisons()[1]?.[1]?.params?.query?.sender).toBeUndefined();
+});
+
+describe("direct native conversion", () => {
+  const wrappers = [
+    [1, "ETH", "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"],
+    [10, "ETH", "0x4200000000000000000000000000000000000006"],
+    [56, "BNB", "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c"],
+    [137, "POL", "0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270"],
+    [8453, "ETH", "0x4200000000000000000000000000000000000006"],
+    [42161, "ETH", "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"],
+    [43114, "AVAX", "0xB31f66AA3C1e785363F0875A1B74E27b85FD66c7"],
+  ] as const;
+  const amount = 1250000000000000000n;
+  const hash = `0x${"a".repeat(64)}`;
+
+  function configure(chainId: number, symbol: string, wrapped: string, unwrap: boolean) {
+    const native = { chainId, address: NATIVE_TOKEN, decimals: 18, symbol, name: symbol };
+    const wrappedToken = { ...native, address: wrapped, symbol: `W${symbol}` };
+    configStore.nativeAssets = { [chainId]: { ...native, wrapped } };
+    formStore.chainId = chainId;
+    formStore.fromToken = unwrap ? wrappedToken : native;
+    formStore.toToken = unwrap ? native : wrappedToken;
+    formStore.mode = unwrap ? "targetOut" : "exactIn";
+    formStore.sellAmount = unwrap ? "" : "1.25";
+    formStore.receiveAmount = unwrap ? "1.25" : "";
+    walletStore.address = SENDER;
+    walletStore.chainId = chainId;
+    const request = vi.fn(
+      async ({ method, params }: { method: string; params?: unknown[] }): Promise<unknown> => {
+        switch (method) {
+          case "eth_chainId":
+            return `0x${chainId.toString(16)}`;
+          case "eth_accounts":
+            return [SENDER];
+          case "eth_getCode":
+            return "0x6000";
+          case "eth_getBalance":
+            return "0x4563918244f40000";
+          case "eth_estimateGas":
+            return "0xaaaa";
+          case "eth_gasPrice":
+          case "eth_getTransactionCount":
+            return "0x1";
+          case "eth_call":
+            return (params?.[0] as { to: string }).to.toLowerCase() ===
+              "0x420000000000000000000000000000000000000f"
+              ? "0x10"
+              : "0x4563918244f40000";
+          case "eth_sendTransaction":
+            return hash;
+          case "eth_getTransactionReceipt":
+            return { status: "0x1" };
+          default:
+            throw new Error(`Unexpected wallet method ${method}`);
+        }
+      }
+    );
+    walletStore.provider = { request };
+    return request;
+  }
+
+  it.each(wrappers)(
+    "wraps and unwraps on chain %s without requesting a quote",
+    async (chainId, symbol, wrapped) => {
+      for (const unwrap of [false, true]) {
+        const request = configure(chainId, symbol, wrapped, unwrap);
+        const view = render(CompareForm);
+        await tick(18000);
+        const inputName = unwrap ? `YOU SEND W${symbol}` : `YOU RECEIVE W${symbol}`;
+        expect((view.getByLabelText(inputName) as HTMLInputElement).value).toBe("1.25");
+        const action = unwrap ? "Unwrap" : "Wrap";
+        await fireEvent.click(
+          view.getByRole("button", { name: `${action} ${unwrap ? "W" : ""}${symbol}` })
+        );
+        await tick(0);
+        expect(walletStore.message).toBe(`${action} confirmed`);
+        expect(
+          request.mock.calls.filter(([call]) => call.method === "eth_sendTransaction")
+        ).toEqual([
+          [
+            {
+              method: "eth_sendTransaction",
+              params: [
+                expect.objectContaining({
+                  from: SENDER,
+                  to: wrapped,
+                  chainId: `0x${chainId.toString(16)}`,
+                  value: unwrap ? "0x0" : `0x${amount.toString(16)}`,
+                  data: unwrap
+                    ? `0x2e1a7d4d${amount.toString(16).padStart(64, "0")}`
+                    : "0xd0e30db0",
+                }),
+              ],
+            },
+          ],
+        ]);
+        expect(comparisons()).toEqual([]);
+        expect(autoRefreshStore.active).toBe(false);
+        view.unmount();
+      }
+    }
+  );
+
+  it("rejects a fractional base unit and stops before signing if the wallet network changes", async () => {
+    const request = configure(...wrappers[0], false);
+    formStore.sellAmount = "0.0000000000000000001";
+    const view = render(CompareForm);
+    const button = view.getByRole("button", { name: "Wrap ETH" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    formStore.sellAmount = "1.25";
+    const original = request.getMockImplementation()!;
+    let reads = 0;
+    request.mockImplementation((call) =>
+      call.method === "eth_chainId" && ++reads > 1 ? Promise.resolve("0x38") : original(call)
+    );
+    await tick();
+    await fireEvent.click(button);
+    await tick(0);
+    expect(walletStore.message).toMatch(/Wallet network changed/);
+    expect(request.mock.calls.some(([call]) => call.method === "eth_sendTransaction")).toBe(false);
+    expect(comparisons()).toEqual([]);
+  });
 });

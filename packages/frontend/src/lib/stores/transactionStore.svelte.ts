@@ -14,6 +14,12 @@ import { comparisonStore, type Quote } from "./comparisonStore.svelte.js";
 import { walletStore, type EIP1193Provider } from "./walletStore.svelte.js";
 import { autoRefreshStore } from "./autoRefreshStore.svelte.js";
 import { formStore } from "./formStore.svelte.js";
+import {
+  conversionInputToken,
+  conversionTransaction,
+  estimateConversionGas,
+} from "../native-conversion.js";
+import { tokenListStore } from "./tokenListStore.svelte.js";
 import type { TransactionReference } from "../explorers.js";
 
 export type TxStatus = "idle" | "pending" | "confirmed" | "failed";
@@ -236,12 +242,11 @@ class TransactionStore {
   private async receipt(
     provider: EIP1193Provider,
     hash: string,
-    quote: Quote,
-    setup = false
+    checkContext?: () => Promise<void>
   ): Promise<void> {
     const deadline = Date.now() + 120_000;
     while (Date.now() < deadline) {
-      if (!setup) await this.assertContext(quote, provider);
+      if (checkContext) await checkContext();
       const receipt = (await provider.request({
         method: "eth_getTransactionReceipt",
         params: [hash],
@@ -419,7 +424,7 @@ class TransactionStore {
       if (typeof hash !== "string") throw new Error("Wallet returned no transaction hash");
       const transaction = { chainId: quote.chainId, hash };
       walletStore.setMessage("Approval submitted", false, transaction);
-      await this.receipt(provider, hash, quote);
+      await this.receipt(provider, hash, () => this.assertContext(quote, provider));
       const confirmedAmount = await this.readAllowance(quote, provider);
       await this.assertContext(quote, provider);
       this.allowances[key] = { amount: confirmedAmount, status: "idle" };
@@ -485,7 +490,7 @@ class TransactionStore {
       if (typeof hash !== "string") throw new Error("Wallet returned no transaction hash");
       reference = { chainId: quote.chainId, hash };
       walletStore.setMessage(`${action} submitted`, false, reference);
-      await this.receipt(provider, hash, quote, true);
+      await this.receipt(provider, hash);
       if (factory && !(await factoryIsReady(provider, factory, quote.chainId)))
         throw new Error("Flashprofits factory code is unavailable after confirmation.");
       walletStore.setMessage(next, false, reference);
@@ -505,6 +510,92 @@ class TransactionStore {
             ? error.message
             : `${action} failed`,
         true,
+        reference
+      );
+    } finally {
+      this.finish();
+    }
+  }
+
+  async convertNative(): Promise<void> {
+    const conversion = formStore.nativeConversion;
+    const amount = formStore.conversionAmount;
+    const chainId = formStore.chainId;
+    if (!conversion || amount === null || !formStore.canSubmit || this.busy) return;
+    const { asset, unwrap } = conversion;
+    const action = unwrap ? "Unwrap" : "Wrap";
+    const { provider, address } = walletStore;
+    if (!provider || !address) {
+      walletStore.requestMenu();
+      walletStore.setMessage(`Connect your wallet to ${action.toLowerCase()} ${asset.symbol}.`);
+      return;
+    }
+    if (walletStore.chainId !== chainId) {
+      await walletStore.switchChain(chainId);
+      return;
+    }
+    if (!this.start()) return;
+
+    const epoch = this.epoch;
+    const checkNetwork = async () => {
+      if (parseWalletChainId(await provider.request({ method: "eth_chainId" })) !== chainId)
+        throw new Error("Wallet network changed. Check the transaction in your wallet.");
+    };
+    const checkContext = async () => {
+      const [, accounts] = await Promise.all([
+        checkNetwork(),
+        provider.request({ method: "eth_accounts" }),
+      ]);
+      const current = formStore.nativeConversion;
+      if (
+        epoch !== this.epoch ||
+        provider !== walletStore.provider ||
+        walletStore.chainId !== chainId ||
+        walletStore.address?.toLowerCase() !== address.toLowerCase() ||
+        formStore.chainId !== chainId ||
+        current?.unwrap !== unwrap ||
+        current.asset.wrapped.toLowerCase() !== asset.wrapped.toLowerCase() ||
+        formStore.conversionAmount !== amount ||
+        !Array.isArray(accounts) ||
+        typeof accounts[0] !== "string" ||
+        accounts[0].toLowerCase() !== address.toLowerCase()
+      )
+        throw new Error("Wallet or conversion changed. Review the amount and try again.");
+      if (tokenListStore.blocksToken(chainId, asset.wrapped))
+        throw new Error("The wrapped token is blocked by your token safety settings.");
+    };
+
+    let reference: TransactionReference | undefined;
+    try {
+      await checkContext();
+      if ((await readBalance(provider, address, conversionInputToken(conversion))) < amount)
+        throw new Error("Insufficient balance for this conversion.");
+      const tx = conversionTransaction(conversion, address, amount);
+      const gas = await estimateConversionGas(provider, tx);
+      const fees = await transactionFees(provider, tx, gas, true);
+      if ((await readBalance(provider, address, NATIVE_TOKEN)) < BigInt(tx.value) + fees.reserve)
+        throw new Error(`Insufficient ${asset.symbol} balance to pay network fees.`);
+      await checkContext();
+      const hash = await provider.request({
+        method: "eth_sendTransaction",
+        params: [{ ...tx, gas: hex(gas), gasPrice: hex(fees.gasPrice) }],
+      });
+      if (typeof hash !== "string" || !/^0x[0-9a-f]{64}$/i.test(hash))
+        throw new Error("Wallet returned no transaction hash.");
+      reference = { chainId, hash };
+      walletStore.setMessage(`${action} submitted`, false, reference);
+      await this.receipt(provider, hash, checkNetwork);
+      walletStore.setMessage(`${action} confirmed`, false, reference);
+      balanceStore.clearCache();
+    } catch (error) {
+      const canceled = rejected(error);
+      walletStore.setMessage(
+        canceled
+          ? `${action} canceled`
+          : error instanceof Error
+            ? error.message
+            : `${action} failed`,
+        !canceled,
         reference
       );
     } finally {
@@ -582,7 +673,7 @@ class TransactionStore {
       const reference = { chainId: quote.chainId, hash };
       this.swapTransactions[key] = reference;
       walletStore.setMessage("Swap submitted", false, reference);
-      await this.receipt(provider, hash, quote);
+      await this.receipt(provider, hash, () => this.assertContext(quote, provider));
       this.swapStatus[key] = "confirmed";
       comparisonStore.releaseWorkflow();
       walletStore.setMessage("Swap confirmed", false, reference);
