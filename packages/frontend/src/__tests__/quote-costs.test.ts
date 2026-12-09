@@ -31,6 +31,36 @@ describe("USD display", () => {
       ]);
     }
   );
+  it("labels complete deployment gas and a partial next-step estimate separately", () => {
+    const address = "0x1111111111111111111111111111111111111111";
+    const quote = makeQuote({
+      wallet_setup: {
+        to: address,
+        data: "0x1234",
+        contract: { kind: "executor", address, interpreter: address },
+      },
+      setup_gas_used: "300000",
+      setup_gas_cost_native: "0.003",
+      setup_gas_cost_usd: "6",
+    });
+    expect(quoteCostFields(quote, "gas_adjusted", true)).toContainEqual([
+      "Required deployment gas cost",
+      "$6.00 (included above)",
+    ]);
+    expect(
+      quoteCostFields(
+        {
+          ...quote,
+          gas_used: null,
+          gas_cost_native: null,
+          setup_gas_cost_usd: null,
+        },
+        "raw_amount",
+        true
+      )
+    ).toContainEqual(["Next setup step gas cost", "0.003 ETH"]);
+  });
+
   it("prompts for a wallet on preview-only gas rows while disconnected", () => {
     const quote = makeQuote({
       sender: null,

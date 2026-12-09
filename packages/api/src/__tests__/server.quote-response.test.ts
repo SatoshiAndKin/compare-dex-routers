@@ -271,6 +271,139 @@ describe("unified quote contract", () => {
     ]);
   });
 
+  it("ranks first trades with deployment gas and keeps the swap unavailable until deployment", async () => {
+    const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
+    vi.stubEnv("FLASHPROFITS_BASE_URL", base);
+    const wallet = await import("../flashprofits-wallet.js");
+    const simulation = await import("../flashprofits-simulation.js");
+    const setup = {
+      to: TO,
+      data: "0x1234",
+      contract: { kind: "executor" as const, address: ROUTER, interpreter: TO },
+    };
+    vi.spyOn(wallet, "flashprofitsWallet").mockResolvedValue({
+      kind: "setup",
+      action: setup,
+      planned: { wallet: { kind: "executor", account: ROUTER }, steps: [setup] },
+    });
+    const simulate = vi.spyOn(simulation, "simulateFlashprofitsTrade").mockResolvedValue({
+      effects: `0x${"a".repeat(64)}`,
+      gas: 60_000n,
+      gasPrice: 1_000_000_000n,
+      gasUsed: 50_000n,
+      approvalGasUsed: 45_000n,
+      setupGasUsed: 220_000n,
+      received: 1_000_100_000_000_000_000n,
+    });
+    const remote = vi.fn((url: URL) => {
+      expect(url.searchParams.get("executionAccount")).toBe(ROUTER);
+      expect(url.searchParams.has("rankingAccount")).toBe(false);
+      return Response.json({
+        blockNumber: 100,
+        blockHash: `0x${"a".repeat(64)}`,
+        electric: {
+          status: "quoted",
+          route: {
+            inputAmount: "1000000",
+            outputAmount: "1000100000000000000",
+            nodes: [{ token: FROM }, { token: WETH }],
+            legs: [{ inputToken: FROM, outputToken: WETH, inputAmount: "1000000", source: "pool" }],
+            execution: { account: ROUTER, plan: "0x12", nativeExecutionCost: "0", approvals: [] },
+          },
+        },
+        direct: { status: "unavailable", reason: "No route" },
+      });
+    });
+    const original = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+      String(input).startsWith(`${base}/api/v2/swap-quote?`)
+        ? Promise.resolve(remote(new URL(String(input))))
+        : original(input, init)
+    );
+    const { body } = await call();
+    const result = QuoteResponseSchema.parse(body);
+    expect(simulate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        setup: [{ to: TO, data: "0x1234" }],
+        tx: expect.objectContaining({ to: ROUTER }),
+      })
+    );
+    expect(result).toMatchObject({
+      recommendation: "kyberswap",
+      recommendation_basis: "gas_adjusted",
+    });
+    expect(
+      result.quotes.find(({ provider }) => provider === "Flashprofits Electric")
+    ).toMatchObject({
+      execution: null,
+      wallet_setup: setup,
+      simulation_status: "succeeded",
+      gas_used: "50000",
+      approval_gas_used: "45000",
+      setup_gas_used: "220000",
+      setup_gas_cost_native: "0.00022",
+      gas_cost_native: "0.000315",
+      net_value_native: "0.999785",
+    });
+  });
+
+  it("estimates shared setup once and leaves the full trade cost unknown", async () => {
+    const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
+    vi.stubEnv("FLASHPROFITS_BASE_URL", base);
+    const wallet = await import("../flashprofits-wallet.js");
+    const setup = {
+      to: ROUTER,
+      data: "0x1234",
+      contract: {
+        kind: "shared" as const,
+        address: TO,
+        label: "shared wallet factory",
+        code_hash: `0x${"a".repeat(64)}`,
+        deployer_code_hash: `0x${"b".repeat(64)}`,
+      },
+    };
+    vi.spyOn(wallet, "flashprofitsWallet").mockResolvedValue({ kind: "setup", action: setup });
+    mocks.quotes.mockResolvedValue([]);
+    const route = {
+      status: "quoted",
+      route: {
+        inputAmount: "1000000",
+        outputAmount: "1000000000000000000",
+        nodes: [{ token: FROM }, { token: WETH }],
+        legs: [{ inputToken: FROM, outputToken: WETH, inputAmount: "1000000", source: "pool" }],
+      },
+    };
+    const original = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+      String(input).startsWith(`${base}/api/v2/swap-quote?`)
+        ? Promise.resolve(
+            Response.json({
+              blockNumber: 100,
+              blockHash: `0x${"a".repeat(64)}`,
+              electric: route,
+              direct: route,
+            })
+          )
+        : original(input, init)
+    );
+    const { body } = await call();
+    const result = QuoteResponseSchema.parse(body);
+    expect(mocks.approvalGas).toHaveBeenCalledExactlyOnceWith({
+      account: SENDER,
+      to: ROUTER,
+      data: "0x1234",
+    });
+    expect(result.recommendation_basis).toBe("raw_amount");
+    expect(result.quotes).toHaveLength(2);
+    for (const resultQuote of result.quotes)
+      expect(resultQuote).toMatchObject({
+        execution: null,
+        gas_cost_native: null,
+        setup_gas_used: "50000",
+        setup_gas_cost_native: "0.00005",
+      });
+  });
+
   it("keeps other DEX results when the private Flashprofits endpoint is unavailable", async () => {
     const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
     vi.stubEnv("FLASHPROFITS_BASE_URL", base);

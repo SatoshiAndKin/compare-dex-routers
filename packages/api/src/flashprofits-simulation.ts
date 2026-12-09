@@ -244,6 +244,7 @@ export async function simulateFlashprofitsTrade(args: {
   assets: Address[];
   approvals: Pair[];
   strictOutput?: boolean;
+  setup?: ReadonlyArray<{ to: Address; data: Hex }>;
 }) {
   const { client, swap, tx, inputAmount, outputAmount, nativeExecutionCost } = args;
   const wallet = swap.swapperAccount.toLowerCase() as Address;
@@ -289,15 +290,17 @@ export async function simulateFlashprofitsTrade(args: {
           },
         ]
       : [];
+  const setup = (args.setup ?? []).map(({ to, data }) => ({ from: wallet, to, data, gasPrice }));
   const trade = { from: wallet, to: tx.to, data: tx.data, value: tx.value, gasPrice };
   const run = async (gas?: bigint) => {
     const [block] = await client.simulateBlocks({
       blockNumber,
       traceTransfers: true,
-      blocks: [{ calls: [...calls, ...approve, { ...trade, gas }, ...calls] }],
+      blocks: [{ calls: [...setup, ...calls, ...approve, { ...trade, gas }, ...calls] }],
     });
     const results = block?.calls;
-    const tradeIndex = calls.length + approve.length;
+    const approvalIndex = setup.length + calls.length;
+    const tradeIndex = approvalIndex + approve.length;
     const execution = results?.[tradeIndex];
     if (
       !results ||
@@ -306,17 +309,23 @@ export async function simulateFlashprofitsTrade(args: {
       !execution.logs
     )
       throw new Error("Exact wallet transaction did not complete in simulation");
-    const approval = approve.length ? results[calls.length] : undefined;
+    const deployments = results.slice(0, setup.length);
+    if (
+      deployments.some((deployment) => deployment.status !== "success" || deployment.gasUsed <= 0n)
+    )
+      throw new Error("Flashprofits deployment failed in simulation");
+    const setupGasUsed = deployments.reduce((sum, deployment) => sum + deployment.gasUsed, 0n);
+    const approval = approve.length ? results[approvalIndex] : undefined;
     if (approve.length && approval?.status !== "success")
       throw new Error("Simulated funding approval failed");
-    return { results, execution, approval, tradeIndex };
+    return { results, execution, approval, tradeIndex, setupGasUsed };
   };
   const estimate = await run();
   const used = estimate.execution.maxUsedGas ?? estimate.execution.gasUsed;
   if (gasPrice <= 0n || used <= 0n) throw new Error("Wallet simulation is missing gas data");
   const gas = (used * 6n + 4n) / 5n;
-  const { results, execution, approval, tradeIndex } = await run(gas);
-  const before = snapshot(probes, results.slice(0, calls.length));
+  const { results, execution, approval, tradeIndex, setupGasUsed } = await run(gas);
+  const before = snapshot(probes, results.slice(setup.length, setup.length + calls.length));
   const after = snapshot(probes, results.slice(tradeIndex + 1));
   const tracked = new Set(before.keys());
   const observed = expectedEffects(execution.logs ?? [], owners, tracked);
@@ -374,6 +383,7 @@ export async function simulateFlashprofitsTrade(args: {
     gasPrice,
     gasUsed: execution.gasUsed,
     approvalGasUsed: approval?.gasUsed ?? 0n,
+    setupGasUsed,
     received,
   };
 }

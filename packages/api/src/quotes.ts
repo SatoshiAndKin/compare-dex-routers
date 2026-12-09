@@ -298,11 +298,16 @@ async function requestQuotes(
             : null,
         gas_price_gwei: null,
         approval_gas_used:
-          "walletExecution" in quote && quote.simulation?.success
+          "walletSimulation" in quote && quote.simulation?.success
             ? (quote.simulation.approvalGasUsed?.toString() ?? null)
             : quote.preview || !("txData" in quote)
               ? null
               : ((await approvalGas(quote))?.toString() ?? null),
+        ...("setupGasUsed" in quote && {
+          setup_gas_used: quote.setupGasUsed?.toString() ?? null,
+          setup_gas_cost_native: null,
+          setup_gas_cost_usd: null,
+        }),
         approval_gas_cost_native: null,
         native_currency: getNativeAsset(params.chainId).symbol,
         gas_cost_native: null,
@@ -434,9 +439,21 @@ export async function quoteRoutes(
       quote.approval_gas_used !== null && gas.gasPriceWei !== null
         ? BigInt(quote.approval_gas_used) * gas.gasPriceWei
         : null;
+    const setupCost =
+      quote.setup_gas_used != null && gas.gasPriceWei !== null
+        ? BigInt(quote.setup_gas_used) * gas.gasPriceWei
+        : quote.wallet_setup
+          ? null
+          : 0n;
+    if (quote.wallet_setup && setupCost !== null) {
+      quote.setup_gas_cost_native = formatUnits(setupCost, native.decimals);
+    }
     const cost =
-      quote.gas_used !== null && gas.gasPriceWei !== null && approvalCost !== null
-        ? BigInt(quote.gas_used) * gas.gasPriceWei + approvalCost
+      quote.gas_used !== null &&
+      gas.gasPriceWei !== null &&
+      approvalCost !== null &&
+      setupCost !== null
+        ? BigInt(quote.gas_used) * gas.gasPriceWei + approvalCost + setupCost
         : null;
     const amount = BigInt(exactOut ? quote.input_amount_raw : quote.output_amount_raw);
     const value = rate ? (amount * rate.nativeRaw) / rate.tokenRaw : null;
@@ -482,6 +499,9 @@ export async function quoteRoutes(
     quote.defillama_price_check = compareDefiLlamaPrice(quote, usdPrices.input, usdPrices.output);
     quote.gas_cost_usd = nativeToUsd(quote.gas_cost_native, conversion);
     quote.approval_gas_cost_usd = nativeToUsd(quote.approval_gas_cost_native, conversion);
+    if (quote.wallet_setup) {
+      quote.setup_gas_cost_usd = nativeToUsd(quote.setup_gas_cost_native ?? null, conversion);
+    }
     quote.trade_value_usd = nativeToUsd(quote.trade_value_native, conversion);
     quote.net_value_usd =
       adjusted && quote.simulation_status === "succeeded"
@@ -507,7 +527,7 @@ export async function quoteRoutes(
         : verified.length === 0
           ? "Best quoted price — unverified. No route simulated successfully for this wallet."
           : adjusted
-            ? `${exactOut ? "Lowest input plus estimated gas" : "Highest output after estimated gas"} in ${native.symbol}, including required approvals. Equal values use provider configuration order.`
+            ? `${exactOut ? "Lowest input plus estimated gas" : "Highest output after estimated gas"} in ${native.symbol}, including required setup and approvals. Equal values use provider configuration order.`
             : `Comparing simulated wallet routes by raw ${exactOut ? "input" : "output"} amounts because comparable gas or conversion data is unavailable. Equal values use provider configuration order.`,
     simulation_basis: "wallet_balance",
     simulation_account: account,

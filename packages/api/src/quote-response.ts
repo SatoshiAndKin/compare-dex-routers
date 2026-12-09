@@ -81,11 +81,19 @@ const QuoteSchema = z.object({
   approval_gas_used: quantity
     .nullable()
     .describe("Remaining approval gas units; zero when unnecessary, null when unknown"),
+  setup_gas_used: quantity
+    .nullable()
+    .optional()
+    .describe(
+      "Gas units for required deployments when the first trade is simulated, or the next setup step when only that step can be estimated"
+    ),
+  setup_gas_cost_native: nativeValue.optional(),
+  setup_gas_cost_usd: nativeValue.optional(),
   approval_gas_cost_native: nativeValue,
   gas_price_gwei: nativeValue,
   native_currency: z.string(),
   gas_cost_native: nativeValue.describe(
-    "Estimated swap plus required approval cost in native currency"
+    "Estimated swap, setup, and required approval cost in native currency"
   ),
   trade_value_native: nativeValue,
   net_value_native: nativeValue,

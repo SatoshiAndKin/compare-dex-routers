@@ -109,6 +109,15 @@ Settings, and the browser saves it across chains. A threshold of 0% warns on
 any shortfall. If either price is unavailable, the dialog shows that it could
 not check the price.
 
+### Flashprofits first-trade gas
+
+For a connected wallet, the API simulates required Flashprofits deployments
+before the approval and swap. The gas-adjusted comparison includes the missing
+shared contracts and per-wallet executor. The wallet submits each required
+deployment first, then CDR refreshes the quote. If the first trade cannot be
+simulated, CDR shows a next-step deployment estimate when available and leaves
+the total gas cost unknown.
+
 ## Allowed and denied token lists
 
 CDR includes tokens from the Flashprofits routing graph in both selectors by
