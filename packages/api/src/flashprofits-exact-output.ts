@@ -44,6 +44,7 @@ const venues = {
   uniswap_v4: { id: 9, label: "Uniswap V4", encoding: "v4" },
   vault_mint: { id: 10, label: "ERC-4626 mint", encoding: "pool" },
   vault_withdraw: { id: 11, label: "ERC-4626 withdraw", encoding: "pool" },
+  aero_slipstream: { id: 13, label: "Aero Slipstream", encoding: "poolPath" },
   pendle_sy_to_pt: { id: 12, label: "Pendle V2 SY to PT", encoding: "pool" },
 } as const;
 const venueSchema = z.enum(
@@ -64,7 +65,7 @@ const schema = z.object({
           z.object({
             venue: venueSchema.default("uniswap_v3"),
             reversePath: z.custom<Hex>(
-              (value) => typeof value === "string" && /^0x(?:[0-9a-f]{2}){40,135}$/i.test(value)
+              (value) => typeof value === "string" && /^0x(?:[0-9a-f]{2}){40,220}$/i.test(value)
             ),
             tokens: z.array(address).min(2).max(6),
             pools: z.array(address).min(1).max(5),
@@ -141,6 +142,22 @@ export async function fetchStrictExactOutput(
           path.length === 92 &&
           path.slice(0, 40) === swap.outputToken.slice(2).toLowerCase() &&
           path.slice(52) === swap.inputToken.slice(2).toLowerCase()
+        );
+      }
+
+      if (encoding === "poolPath") {
+        const reverseTokens = tokens.toReversed();
+        const reversePools = pools.toReversed();
+        return (
+          path.length === 40 + 80 * pools.length &&
+          reverseTokens.every(
+            (token, index) =>
+              path.slice(80 * index, 80 * index + 40) === token.slice(2).toLowerCase()
+          ) &&
+          reversePools.every(
+            (pool, index) =>
+              path.slice(80 * index + 40, 80 * index + 80) === pool.slice(2).toLowerCase()
+          )
         );
       }
 

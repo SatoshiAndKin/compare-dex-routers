@@ -763,11 +763,20 @@ describe("unified quote contract", () => {
     ["uniswap_v3", "Uniswap V3", "000064"],
     ["uniswap_v2", "Uniswap V2", ""],
     ["fluid", "Fluid", ROUTER.slice(2) + "01"],
+    ["aero_slipstream", "Aero Slipstream", ""],
     ["pendle_sy_to_pt", "Pendle V2 SY to PT", ROUTER.slice(2) + "00"],
     ["uniswap_v4", "Uniswap V4", "0001f400000a"],
   ])(
     "parses the strict Flashprofits %s path and exposes its amounts and cap",
     async (venue, label, pathData) => {
+      const stable = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
+      const secondPool = "0xBa9abfDFB7c28E232d853d85c619e4248971AA31";
+      const multihop = venue === "aero_slipstream";
+      const encodedHops = multihop
+        ? secondPool.slice(2) + stable.slice(2) + ROUTER.slice(2)
+        : pathData;
+      const tokens = multihop ? [FROM, stable, WETH] : [FROM, WETH];
+      const pools = multihop ? [ROUTER, secondPool] : [ROUTER];
       const base = "https://flashprofits.example";
       vi.stubEnv("FLASHPROFITS_BASE_URL", base);
       const originalFetch = globalThis.fetch;
@@ -789,11 +798,11 @@ describe("unified quote contract", () => {
               branches: [
                 {
                   venue,
-                  reversePath: `${WETH}${pathData}${FROM.slice(2)}`,
+                  reversePath: `${WETH}${encodedHops}${FROM.slice(2)}`,
                   inputAmount: "1000001",
                   outputAmount: "1000000000000000000",
-                  tokens: [FROM, WETH],
-                  pools: [ROUTER],
+                  tokens,
+                  pools,
                 },
               ],
             },
@@ -810,7 +819,7 @@ describe("unified quote contract", () => {
           output_amount_raw: "1000000000000000000",
           input_amount_raw: "1000001",
           max_input_amount_raw: "1005002",
-          route: { edges: [{ key: label }] },
+          route: { edges: pools.map((address) => ({ address, key: label })) },
         },
       ]);
       expect(
