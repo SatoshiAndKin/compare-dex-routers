@@ -97,6 +97,10 @@ requires. The wallet that confirms a transaction pays its gas. CDR checks
 deployed code and refreshes the quote after each step. A successful wallet
 simulation is required before approval or swap.
 
+The default factory also exposes `create(address wallet)`. A third party can
+pay to deploy the same executor that the wallet would get from `create()`.
+The specified wallet is the immutable owner and can execute its swap plans.
+
 Set both `FLASHPROFITS_WALLET_FACTORY` and
 `FLASHPROFITS_WALLET_FACTORY_CODE_HASH` to use an existing verified factory in
 place of the default. Custom factory addresses must already contain the
