@@ -27,7 +27,7 @@ allowBuilds:
   utf-8-validate: false
   es5-ext: true
   esbuild: true
-  "@spandex/core@https://codeload.github.com/SatoshiAndKin/spandex/tar.gz/1a21638fe01a3dda0a378678374b5507c787cfdc#path:/packages/core": true
+  "@spandex/core@https://codeload.github.com/SatoshiAndKin/spandex/tar.gz/4faca01dba2dbd16a2f56c3ffccebbda39bcf3e8#path:/packages/core": true
 
 # The OpenAPI generator pins 4.3.1; 4.3.2 fixes GHSA-2883-xcg3-v3hh.
 overrides:
