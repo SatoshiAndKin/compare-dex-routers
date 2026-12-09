@@ -85,7 +85,21 @@ test("contains focused inputs in the trade form, dropdown, and settings", async 
 
 test("keeps precise input and output together through metadata and quote loading", async ({
   page,
+  context,
+  browserName,
 }, info) => {
+  if (browserName === "chromium") {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  } else {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => sessionStorage.setItem("copied-amount", text),
+        },
+      });
+    });
+  }
   const viewport = page.viewportSize();
   if (!viewport) throw new Error("The responsive layout check requires a viewport");
   if (viewport.width < 600) await page.setViewportSize({ width: 320, height: viewport.height });
@@ -123,11 +137,15 @@ test("keeps precise input and output together through metadata and quote loading
   await page.goto(`/?chainId=1&from=${CRV}&to=${CRVUSD}&amount=${amount}&slippageBps=3`);
   const sell = page.locator("#sell-amount");
   const receive = page.locator("#receive-amount");
+  const copySell = page.getByRole("button", { name: "Copy sell amount" });
+  const copyBuy = page.getByRole("button", { name: "Copy buy amount" });
   await expect(sell).toHaveValue(amount);
+  await expect(copySell).toBeEnabled();
+  await expect(copyBuy).toBeDisabled();
   const positions = () =>
     page
       .locator(
-        ".amount-fields, .trade-options button, .amount-group, .swap-tokens, .swap-summary, .swap-actions button"
+        ".amount-fields, .trade-options button, .amount-group, .swap-tokens, .swap-summary, .swap-actions button, .amount-copy"
       )
       .evaluateAll((elements) =>
         elements.map((element) => {
@@ -139,6 +157,7 @@ test("keeps precise input and output together through metadata and quote loading
   metadata.resolve(true);
   await expect(receive).toHaveAttribute("placeholder", "Loading…");
   await expect(receive).toHaveValue("");
+  await expect(copyBuy).toBeDisabled();
   await expect(sell).toHaveValue(amount);
   expect(await positions()).toEqual(before);
   quote.resolve(true);
@@ -186,6 +205,27 @@ test("keeps precise input and output together through metadata and quote loading
   const chainText = page.locator(".chain-button-text");
   expect(await chainText.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
     true
+  );
+  for (const [button, value] of [
+    [copySell, amount],
+    [copyBuy, output],
+  ] as const) {
+    const bounds = await button.boundingBox();
+    expect(bounds?.width).toBeGreaterThanOrEqual(44);
+    expect(bounds?.height).toBeGreaterThanOrEqual(44);
+    if (browserName === "chromium") await button.press("Enter");
+    else await button.click();
+    await expect(button).toHaveAttribute("title", "Copied");
+    const clipboard = await page.evaluate(
+      (native) =>
+        native ? navigator.clipboard.readText() : sessionStorage.getItem("copied-amount"),
+      browserName === "chromium"
+    );
+    expect(clipboard).toBe(value);
+  }
+  await expect(page.getByRole("button", { name: "Exact Input", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true"
   );
   const rate = page.getByRole("group", { name: "Exchange rate", exact: true });
   await expect(rate).toBeVisible();

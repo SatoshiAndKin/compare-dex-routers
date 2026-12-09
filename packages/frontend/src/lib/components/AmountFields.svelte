@@ -32,6 +32,10 @@
   // State
   // ---------------------------------------------------------------------------
 
+  type AmountSide = "sell" | "receive";
+  let copyResult = $state<{ side: AmountSide; amount: string; status: string } | null>(null);
+  let copyRequest = 0;
+
   let isProgrammaticUpdate = $state(false);
   let reversedAmount = $state.raw<{
     from: TokenInfo;
@@ -119,6 +123,19 @@
   // Event handlers
   // ---------------------------------------------------------------------------
 
+  async function copyAmount(side: AmountSide, amount: string): Promise<void> {
+    if (!amount) return;
+    const request = ++copyRequest;
+    copyResult = null;
+    let status = "Copied";
+    try {
+      await navigator.clipboard.writeText(amount);
+    } catch {
+      status = "Copy failed";
+    }
+    if (request === copyRequest) copyResult = { side, amount, status };
+  }
+
   function handleSellFocus(): void {
     if (isProgrammaticUpdate) return;
     if (formStore.mode !== "exactIn") {
@@ -181,6 +198,42 @@
   }
 </script>
 
+{#snippet amountCopy(side: AmountSide, value: string, label: string)}
+  {@const status =
+    copyResult?.side === side && copyResult.amount === value ? copyResult.status : ""}
+  <button
+    type="button"
+    class="amount-copy"
+    aria-label={label}
+    title={status || label}
+    disabled={!value}
+    onclick={() => copyAmount(side, value)}
+  >
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      {#if status === "Copied"}
+        <path d="m5 12 4 4L19 6" />
+      {:else if status === "Copy failed"}
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 8v4m0 4h.01" />
+      {:else}
+        <path d="M9 7V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" />
+        <rect x="3" y="7" width="14" height="14" rx="3" />
+      {/if}
+    </svg>
+  </button>
+  <span class="amount-copy-status" role="status">{status}</span>
+{/snippet}
+
 <div class="amount-fields">
   <div class="trade-options">
     <div class="mode-toggle-row">
@@ -228,6 +281,11 @@
           oninput={handleSellInput}
           aria-label={sellLabel}
         />
+        {@render amountCopy(
+          "sell",
+          sellValue,
+          conversion ? "Copy send amount" : "Copy sell amount"
+        )}
       </div>
     </div>
 
@@ -254,6 +312,11 @@
           oninput={handleReceiveInput}
           aria-label={receiveLabel}
         />
+        {@render amountCopy(
+          "receive",
+          receiveValue,
+          conversion ? "Copy receive amount" : "Copy buy amount"
+        )}
       </div>
     </div>
   </div>
@@ -352,6 +415,37 @@
   }
   .amount-input-row {
     grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+  }
+
+  .amount-copy {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+  }
+  .amount-copy:enabled {
+    cursor: pointer;
+  }
+  .amount-copy:enabled:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+  .amount-copy:focus-visible {
+    outline-offset: -3px;
+  }
+  .amount-copy:disabled {
+    opacity: 0.5;
+  }
+  .amount-copy-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   input.amount-input {
