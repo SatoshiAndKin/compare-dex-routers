@@ -4,6 +4,7 @@ import {
   decodeFunctionData,
   encodeFunctionData,
   parseAbi,
+  zeroAddress,
   zeroHash,
   type PublicClient,
 } from "viem";
@@ -24,6 +25,8 @@ vi.mock("../flashprofits-simulation.js", () => ({ simulateFlashprofitsTrade: vi.
 
 const augustus = "0x6A000F20005980200259B80c5102003040001068";
 const executor = "0xa000B020C290d000020AaC04026B5306d60050F0";
+const ether = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
+const weth = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
 const settlement = "0x1111111111111111111111111111111111111111";
 const bridge = "0x2222222222222222222222222222222222222222";
 const input = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
@@ -44,7 +47,28 @@ const buyAbi = parseAbi([
   "function swapExactAmountOut(address executor, (address srcToken, address destToken, uint256 fromAmount, uint256 toAmount, uint256 quotedAmount, bytes32 metadata, address beneficiary) order, uint256 partnerAndFee, bytes permit, bytes executorData)",
 ]);
 
-function fixture(overCap = false) {
+function fixture({
+  overCap = false,
+  nativeInput = false,
+  nativeOutput = false,
+  valueOverCap = false,
+  preview = false,
+  maxHops,
+}: {
+  overCap?: boolean;
+  nativeInput?: boolean;
+  nativeOutput?: boolean;
+  valueOverCap?: boolean;
+  preview?: boolean;
+  maxHops?: number;
+} = {}) {
+  const srcToken = nativeInput ? ether : input;
+  const destToken = nativeOutput ? ether : output;
+  const requested: typeof swap = {
+    ...swap,
+    inputToken: nativeInput ? zeroAddress : input,
+    outputToken: destToken,
+  };
   vi.stubEnv("FLASHPROFITS_EXACT_OUTPUT_ADDRESS", settlement);
   vi.stubEnv("FLASHPROFITS_EXACT_OUTPUT_CODE_HASH", hashes["0x01"]);
   const priceRoute = {
@@ -52,8 +76,8 @@ function fixture(overCap = false) {
     network: 1,
     version: "6.2",
     side: "BUY",
-    srcToken: input,
-    destToken: output,
+    srcToken,
+    destToken,
     srcAmount: quoted.toString(),
     destAmount: swap.outputAmount.toString(),
     contractAddress: augustus,
@@ -63,17 +87,17 @@ function fixture(overCap = false) {
       {
         swaps: [
           {
-            srcToken: input,
-            destToken: output,
+            srcToken,
+            destToken,
             swapExchanges: [
               {
-                exchange: "aerocl",
+                exchange: nativeOutput ? "uniswapv4" : "aerocl",
                 srcAmount: quoted.toString(),
-                poolAddresses: [settlement, wallet],
+                poolAddresses: [settlement, nativeOutput ? zeroHash : wallet],
                 data: {
                   path: [
-                    { tokenIn: input, tokenOut: bridge },
-                    { tokenIn: bridge, tokenOut: output },
+                    { tokenIn: nativeInput ? weth : input, tokenOut: bridge },
+                    { tokenIn: bridge, tokenOut: nativeOutput ? zeroAddress : output },
                   ],
                 },
               },
@@ -89,8 +113,8 @@ function fixture(overCap = false) {
     args: [
       executor,
       {
-        srcToken: input,
-        destToken: output,
+        srcToken,
+        destToken,
         fromAmount: overCap ? cap + 1n : cap,
         toAmount: swap.outputAmount,
         quotedAmount: quoted,
@@ -105,7 +129,14 @@ function fixture(overCap = false) {
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(Response.json({ priceRoute }))
-    .mockResolvedValueOnce(Response.json({ from: settlement, to: augustus, data, value: "0" }));
+    .mockResolvedValueOnce(
+      Response.json({
+        from: settlement,
+        to: augustus,
+        data,
+        value: (nativeInput ? cap + BigInt(valueOverCap) : 0n).toString(),
+      })
+    );
   vi.stubGlobal("fetch", fetch);
   const readContract = vi.fn().mockResolvedValue(augustus);
   const client = {
@@ -120,7 +151,15 @@ function fixture(overCap = false) {
     readContract,
   } as unknown as PublicClient;
   const get = () =>
-    fetchVeloraBuy(client, swap, { inputDecimals: 6, outputDecimals: 18 }, false, 1000);
+    fetchVeloraBuy(
+      client,
+      requested,
+      { inputDecimals: nativeInput ? 18 : 6, outputDecimals: 18 },
+      preview,
+      1000,
+      undefined,
+      maxHops
+    );
   return { get, fetch, readContract };
 }
 
@@ -168,7 +207,7 @@ it("offers execution only after verification and exact wallet simulation", async
 });
 
 it("rejects Velora calldata with a spend one raw unit above the approved cap", async () => {
-  const { get } = fixture(true);
+  const { get } = fixture({ overCap: true });
   expect(await get()).toMatchObject({ success: false });
   expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
 });
@@ -190,4 +229,63 @@ it("returns at the quote deadline when the runtime check stalls", async () => {
   readContract.mockReturnValue(new Promise(() => {}));
   expect(await get()).toMatchObject({ success: false });
   expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
+});
+
+it.each(["input", "output"])(
+  "offers exact native %s through the distinct settlement venue",
+  async (direction) => {
+    const nativeInput = direction === "input";
+    const { get, readContract } = fixture({ nativeInput, nativeOutput: !nativeInput });
+    vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+      gas: 60n,
+      gasUsed: 50n,
+      approvalGasUsed: 0n,
+      gasPrice: 3n,
+      received: swap.outputAmount,
+      effects: "0x",
+    });
+    const quote = await get();
+    if (!quote.success) throw quote.error;
+    const tx = quote.walletExecution;
+    if (!tx) throw new Error("Expected native wallet execution.");
+    expect(tx.value).toBe(nativeInput ? cap.toString() : "0");
+    expect(tx.approval).toEqual(nativeInput ? null : { token: input, spender: settlement });
+    const { args } = decodeFunctionData({ abi: settlementAbi, data: tx.data as `0x${string}` });
+    expect(args?.slice(0, 4)).toEqual([
+      nativeInput ? zeroAddress : input,
+      nativeInput ? output : zeroAddress,
+      swap.outputAmount,
+      cap,
+    ]);
+    expect(readContract.mock.calls[0]?.[0].args[0]).toBe(39);
+    expect(quote.route?.nodes).toContainEqual({ address: ether });
+    expect(quote.route?.nodes).not.toContainEqual({ address: zeroAddress });
+    if (nativeInput) {
+      expect(quote.route?.edges[0]).toMatchObject({
+        source: ether,
+        target: weth,
+        key: "WETH wrap",
+      });
+    } else {
+      expect(quote.route?.edges.at(-1)).toMatchObject({ target: ether, address: undefined });
+    }
+  }
+);
+
+it("rejects a native payment higher than the encoded maximum input", async () => {
+  const { get, readContract } = fixture({ nativeInput: true, valueOverCap: true });
+  expect(await get()).toMatchObject({ success: false });
+  expect(readContract).not.toHaveBeenCalled();
+});
+
+it("counts wrapping in the native path hop limit", async () => {
+  const { get } = fixture({ nativeInput: true, preview: true, maxHops: 2 });
+  expect(await get()).toMatchObject({ success: false });
+});
+
+it("rejects native previews until the deployed settlement supports the native venue", async () => {
+  const { get, readContract } = fixture({ nativeInput: true, preview: true });
+  readContract.mockRejectedValue(new Error("Unknown venue"));
+  expect(await get()).toMatchObject({ success: false });
+  expect(readContract.mock.calls[0]?.[0].args[0]).toBe(39);
 });

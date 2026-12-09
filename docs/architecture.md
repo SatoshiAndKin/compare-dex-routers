@@ -241,10 +241,11 @@ wallet request. Both passes share one comparison lifecycle. The final response
 prefers wallet quotes and retains same-cycle preview prices for providers that
 cannot quote the wallet. No additional provider fallback requests are made.
 
-Ethereum ERC-20 Velora BUY quotes use the verified Augustus 6.2 generic
+Ethereum Velora BUY quotes use the verified Augustus 6.2 generic
 exact-output executor. The API checks the route tokens, encoded receive amount,
 wallet, and maximum spend. Velora stays unavailable until the configured strict
-settlement runtime supports venue 38. For execution, wallet simulation must
+settlement runtime supports the requested venue. Native ETH uses venue 39
+and ERC-20 pairs use venue 38. For execution, wallet simulation must
 confirm exact receipt and spend within the cap. Velora shares the quote deadline
 with the other providers.
 
