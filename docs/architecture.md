@@ -241,6 +241,13 @@ wallet request. Both passes share one comparison lifecycle. The final response
 prefers wallet quotes and retains same-cycle preview prices for providers that
 cannot quote the wallet. No additional provider fallback requests are made.
 
+Ethereum ERC-20 Velora BUY quotes use the verified Augustus 6.2 generic
+exact-output executor. The API checks the route tokens, encoded receive amount,
+wallet, and maximum spend. Velora stays unavailable until the configured strict
+settlement runtime supports venue 38. For execution, wallet simulation must
+confirm exact receipt and spend within the cap. Velora shares the quote deadline
+with the other providers.
+
 The API requests all providers concurrently and delegates wallet simulation to
 Spandex. There is no token storage discovery or ERC-20 balance override. The SDK
 supplies native funds for simulation; actual gas affordability remains a wallet

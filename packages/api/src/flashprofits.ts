@@ -64,9 +64,9 @@ const responseSchema = z.object({
   direct: routeResult,
 });
 
-export type FlashprofitsPrice = {
+export type FlashprofitsPrice<QuoteProvider extends string = Provider> = {
   success: true;
-  provider: Provider;
+  provider: QuoteProvider;
   inputAmount: bigint;
   outputAmount: bigint;
   maxInputAmount?: bigint;

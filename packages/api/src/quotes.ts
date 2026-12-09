@@ -23,6 +23,7 @@ import { redact, redactText } from "./redaction.js";
 import { createApprovalGasEstimator } from "./approval-gas.js";
 import type { BlockedTokenlistSnapshot, BlockDetails } from "./blocked-tokenlist.js";
 import { fetchZeroXPrice, logZeroXFailure, type ZeroXPrice } from "./zero-x-price.js";
+import { canRequestVeloraBuy, fetchVeloraBuy, veloraProvider } from "./velora-exact-output.js";
 import { fetchStrictExactOutput } from "./flashprofits-exact-output.js";
 import { fetchFlashprofitsPrices, type FlashprofitsPrice } from "./flashprofits.js";
 import {
@@ -44,7 +45,10 @@ const RATE_TTL_MS = 60_000;
 
 type IndicativePrice = Awaited<ReturnType<typeof fetchZeroXPrice>>;
 type ProviderQuote =
-  Quote | IndicativePrice | Awaited<ReturnType<typeof fetchFlashprofitsPrices>>[number];
+  | Quote
+  | IndicativePrice
+  | Awaited<ReturnType<typeof fetchFlashprofitsPrices>>[number]
+  | Awaited<ReturnType<typeof fetchVeloraBuy>>;
 type QuoteSimulation =
   | Pick<
       Extract<SimulationResult, { success: true }>,
@@ -116,6 +120,10 @@ async function requestQuotes(
     preview && zeroXApiKey && swap.mode === "exactIn"
       ? fetchZeroXPrice(zeroXApiKey, swap, deadline)
       : null;
+  const veloraBuy =
+    swap.mode === "targetOut" && canRequestVeloraBuy(swap)
+      ? fetchVeloraBuy(client, swap, metadata, preview, deadline, signal, params.maxHops)
+      : null;
   const tradeConfig = preview ? previewConfig : config;
   const quotes =
     exactOutput === null && tradeConfig.aggregators.length
@@ -166,34 +174,35 @@ async function requestQuotes(
       : [];
   if (indicativePrice)
     quotes.push({ ...(await indicativePrice), simulation: null, simulationReason, preview: true });
-  if (flashprofits) {
-    for (const quote of await flashprofits) {
-      const walletSimulation = quote.success ? quote.walletSimulation : undefined;
-      quotes.push({
-        ...quote,
-        preview,
-        simulation: walletSimulation ? { success: true, ...walletSimulation } : null,
-        simulationReason: walletSimulation
-          ? null
-          : (simulationReason ?? "Wallet simulation is unavailable for this quote."),
-      });
-    }
+  const [flashprofitsQuotes, veloraQuote] = await Promise.all([flashprofits, veloraBuy]);
+  for (const quote of [...(flashprofitsQuotes ?? []), ...(veloraQuote ? [veloraQuote] : [])]) {
+    const walletSimulation = quote.success ? quote.walletSimulation : undefined;
+    quotes.push({
+      ...quote,
+      preview,
+      simulation: walletSimulation ? { success: true, ...walletSimulation } : null,
+      simulationReason: walletSimulation
+        ? null
+        : (simulationReason ?? "Wallet simulation is unavailable for this quote."),
+    });
   }
   const routeBlocks = new Map<PricedQuote, BlockDetails[]>();
   const failures: ProviderFailure[] =
     exactOutput === null
       ? []
-      : tradeConfig.aggregators.map((provider) => ({
-          provider: provider.name(),
-          stage: "quote",
-          error: {
-            name: "ExactOutputUnavailable",
-            message: "Exact Output is unavailable for this provider.",
-            code: "EXACT_OUTPUT_UNAVAILABLE",
-            details: null,
-            cause: null,
-          },
-        }));
+      : tradeConfig.aggregators
+          .filter((provider) => !veloraBuy || provider.name() !== veloraProvider)
+          .map((provider) => ({
+            provider: provider.name(),
+            stage: "quote",
+            error: {
+              name: "ExactOutputUnavailable",
+              message: "Exact Output is unavailable for this provider.",
+              code: "EXACT_OUTPUT_UNAVAILABLE",
+              details: null,
+              cause: null,
+            },
+          }));
   for (const quote of quotes) {
     if (!blocklist || !quote.success) continue;
     const blocks = blocklist.findAll(params.chainId, [
