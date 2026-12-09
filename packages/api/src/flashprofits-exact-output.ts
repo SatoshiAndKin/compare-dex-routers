@@ -60,6 +60,20 @@ const venues = {
   curve_stable_ng_mint: { id: 26, label: "Curve StableSwap NG mint", encoding: "inverseHint" },
   curve_stable_ng_burn: { id: 27, label: "Curve StableSwap NG burn", encoding: "inverseHint" },
   sequence: { id: 25, label: "Mixed venue", encoding: "sequence" },
+  curve_two_crypto_ng_mint: { id: 28, label: "Curve TwoCrypto NG mint", encoding: "inverseHint" },
+  curve_two_crypto_ng_burn: { id: 29, label: "Curve TwoCrypto NG burn", encoding: "inverseHint" },
+  curve_tri_crypto_weth_ng_mint: {
+    id: 30,
+    label: "Curve Tricrypto NG WETH mint",
+    encoding: "inverseHint",
+  },
+  curve_tri_crypto_weth_ng_burn: {
+    id: 31,
+    label: "Curve Tricrypto NG WETH burn",
+    encoding: "inverseHint",
+  },
+  curve_tri_crypto_ng_mint: { id: 32, label: "Curve Tricrypto NG mint", encoding: "inverseHint" },
+  curve_tri_crypto_ng_burn: { id: 33, label: "Curve Tricrypto NG burn", encoding: "inverseHint" },
   pendle_sy_to_pt: { id: 12, label: "Pendle V2 SY to PT", encoding: "pool" },
 } as const;
 const venueSchema = z.enum(
@@ -126,11 +140,18 @@ function validSegment(
     const j = Number.parseInt(path.slice(82, 84), 16);
     const coins = venue === "curve_stable_ng" ? 8 : venue === "curve_two_crypto_ng" ? 2 : 3;
     const pool = pools[0];
-    const lpMint = venue === "curve_stable_ng_mint";
-    const lpBurn = venue === "curve_stable_ng_burn";
+    const lpMint = venue.startsWith("curve_") && venue.endsWith("_mint");
+    const lpBurn = venue.startsWith("curve_") && venue.endsWith("_burn");
+    const fixedCoinCount = venue.startsWith("curve_two_crypto_")
+      ? 2
+      : venue.startsWith("curve_tri_crypto_")
+        ? 3
+        : undefined;
     const validIndices =
       lpMint || lpBurn
-        ? i < j && j <= 8 && sameAddress(pool, lpMint ? outputToken : inputToken)
+        ? i < j &&
+          (fixedCoinCount === undefined ? j <= 8 : j === fixedCoinCount) &&
+          sameAddress(pool, lpMint ? outputToken : inputToken)
         : i < coins &&
           j < coins &&
           i !== j &&

@@ -395,10 +395,18 @@ it.each([true, false])(
 );
 
 it.each([
-  { mint: true, index: "0002", valid: true },
-  { mint: false, index: "0002", valid: true },
-  { mint: true, index: "0202", valid: false },
-])("validates Curve StableSwap NG liquidity paths for %j", async ({ mint, index, valid }) => {
+  { kind: "stable", mint: true, index: "0002", valid: true },
+  { kind: "stable", mint: false, index: "0002", valid: true },
+  { kind: "stable", mint: true, index: "0202", valid: false },
+  { kind: "two_crypto", mint: true, index: "0002", valid: true },
+  { kind: "two_crypto", mint: false, index: "0002", valid: true },
+  { kind: "two_crypto", mint: false, index: "0003", valid: false },
+  { kind: "tri_crypto_weth", mint: true, index: "0003", valid: true },
+  { kind: "tri_crypto_weth", mint: false, index: "0003", valid: true },
+  { kind: "tri_crypto", mint: true, index: "0003", valid: true },
+  { kind: "tri_crypto", mint: false, index: "0003", valid: true },
+  { kind: "tri_crypto", mint: true, index: "0002", valid: false },
+])("validates Curve NG liquidity paths for %j", async ({ kind, mint, index, valid }) => {
   const pool = "0x4f493B7dE8aAC7d55F71853688b1F7C8F0243C85";
   const inputToken = mint ? usdc : pool;
   const outputToken = mint ? pool : usdc;
@@ -426,7 +434,7 @@ it.each([
           maxInputAmount: input.toString(),
           branches: [
             {
-              venue: mint ? "curve_stable_ng_mint" : "curve_stable_ng_burn",
+              venue: `curve_${kind}_ng_${mint ? "mint" : "burn"}`,
               reversePath: `${outputToken}${pool.slice(2)}${index}${hint}${inputToken.slice(2)}`,
               tokens: [inputToken, outputToken],
               pools: [pool],
