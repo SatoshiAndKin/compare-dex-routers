@@ -92,7 +92,7 @@ function deployment(
 const specs = [
   ["amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
   ["callback_swap_borrower", "CallbackSwapBorrower", "swap callback contract"],
-  ["manager_unlock_borrower", "ManagerUnlockBorrower", "pool manager callback contract"],
+  ["uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
 ] as const;
 const sharedContracts = specs.map(([key, name, label]) => {
   const spec = deployment(`${name}.sol`, name, manifestHex(deployments, `${key}_salt`));
