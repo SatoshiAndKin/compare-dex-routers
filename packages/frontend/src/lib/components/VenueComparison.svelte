@@ -30,7 +30,7 @@
     dexRefresh?: Snippet;
     dexStatus?: Snippet;
     dex?: Snippet;
-    onReviewDex?: () => void;
+    onReviewDex?: (potentialElectric: boolean) => boolean;
   } = $props();
   type ReadyEstimate = Extract<components["schemas"]["CoinbaseEstimate"], { status: "ready" }>;
   let result = $state<ReadyEstimate | null>(null);
@@ -48,10 +48,15 @@
 
   async function reviewDex(event: MouseEvent): Promise<void> {
     event.preventDefault();
-    onReviewDex?.();
+    const showActions = onReviewDex?.(
+      adjustedDexAmount === null && bestDex?.provider === "Flashprofits Electric"
+    );
     await tick();
-    selectedRoute?.focus({ preventScroll: true });
-    selectedRoute?.scrollIntoView({ block: "start" });
+    const target =
+      (showActions && selectedRoute?.querySelector<HTMLElement>("#selected-dex-actions")) ||
+      selectedRoute;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start" });
   }
 
   // Save settled geometry. A refresh must not move the wallet controls below it.

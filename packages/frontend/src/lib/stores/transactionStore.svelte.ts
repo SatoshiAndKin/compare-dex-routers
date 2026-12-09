@@ -1,4 +1,11 @@
-import { keccak256, type Hex } from "viem";
+import {
+  decodeFunctionResult,
+  encodeFunctionData,
+  keccak256,
+  parseAbi,
+  type Address,
+  type Hex,
+} from "viem";
 import {
   readBalance,
   quantity,
@@ -34,22 +41,57 @@ interface Allowance {
 }
 const MAX_UINT256 = "f".repeat(64);
 
-async function factoryIsReady(
+type WalletSetup = NonNullable<Quote["wallet_setup"]>;
+const executorAbi = parseAbi([
+  "function owner() view returns (address)",
+  "function interpreter() view returns (address)",
+]);
+
+async function walletCode(
   provider: EIP1193Provider,
-  factory: NonNullable<NonNullable<Quote["wallet_setup"]>["factory"]>,
+  address: string,
   chainId: number
-): Promise<boolean> {
-  const code = await provider.request({
-    method: "eth_getCode",
-    params: [factory.address, "latest"],
-  });
+): Promise<Hex> {
+  const code = await provider.request({ method: "eth_getCode", params: [address, "latest"] });
   if (parseWalletChainId(await provider.request({ method: "eth_chainId" })) !== chainId)
-    throw new Error("Wallet network changed. Switch back to check the factory.");
+    throw new Error("Wallet network changed. Switch back to Ethereum to check the contract.");
+  if (typeof code !== "string" || !/^0x(?:[0-9a-f]{2})*$/i.test(code))
+    throw new Error("The wallet could not check the Flashprofits contract code.");
+  return code as Hex;
+}
+
+async function setupIsReady(
+  provider: EIP1193Provider,
+  setup: WalletSetup,
+  quote: Quote
+): Promise<boolean> {
+  const { contract } = setup;
+  const code = await walletCode(provider, contract.address, quote.chainId);
   if (code === "0x") return false;
-  if (typeof code !== "string" || !/^0x(?:[0-9a-f]{2})+$/i.test(code))
-    throw new Error("Wallet could not check the Flashprofits factory code.");
-  if (keccak256(code as Hex) !== factory.code_hash.toLowerCase())
-    throw new Error("Unexpected code at the Flashprofits factory address.");
+  if (contract.kind === "shared") {
+    if (keccak256(code) !== contract.code_hash.toLowerCase())
+      throw new Error(`Unexpected code at the Flashprofits ${contract.label} address.`);
+    return true;
+  }
+  const read = async (functionName: "owner" | "interpreter"): Promise<Address> => {
+    const data = await provider.request({
+      method: "eth_call",
+      params: [
+        {
+          to: contract.address,
+          data: encodeFunctionData({ abi: executorAbi, functionName }),
+        },
+        "latest",
+      ],
+    });
+    return decodeFunctionResult({ abi: executorAbi, functionName, data: data as Hex });
+  };
+  const [owner, interpreter] = await Promise.all([read("owner"), read("interpreter")]);
+  if (
+    owner.toLowerCase() !== sender(quote).toLowerCase() ||
+    interpreter.toLowerCase() !== contract.interpreter.toLowerCase()
+  )
+    throw new Error("The Flashprofits wallet executor could not be verified.");
   return true;
 }
 
@@ -495,68 +537,89 @@ class TransactionStore {
     }
   }
 
+  private async sendSetup(quote: Quote, setup: WalletSetup, provider: EIP1193Provider) {
+    if (await setupIsReady(provider, setup, quote)) return;
+    if (setup.contract.kind === "shared") {
+      const deployerCode = await walletCode(provider, setup.to, quote.chainId);
+      if (keccak256(deployerCode) !== setup.contract.deployer_code_hash.toLowerCase())
+        throw new Error("The Flashprofits contract deployer could not be verified.");
+    }
+    const tx = {
+      to: setup.to,
+      data: setup.data,
+      from: sender(quote),
+      chainId: hex(quote.chainId),
+      value: "0x0",
+    };
+    const gas = gasMargin(
+      quantity(
+        await provider.request({ method: "eth_estimateGas", params: [tx] }),
+        "Setup gas estimate"
+      )
+    );
+    if (await setupIsReady(provider, setup, quote)) return;
+    await this.assertContext(quote, provider, true, true);
+    const hash = await provider.request({
+      method: "eth_sendTransaction",
+      params: [{ ...tx, gas: hex(gas) }],
+    });
+    if (typeof hash !== "string" || !/^0x[0-9a-f]{64}$/i.test(hash))
+      throw new Error("Wallet returned no transaction hash.");
+    return hash;
+  }
+
   async setUpWallet(quote: Quote): Promise<void> {
     const provider = walletStore.provider;
     const setup = quote.wallet_setup;
     if (!provider || !setup || !this.canSetUp(quote) || !this.start()) return;
-    const { factory } = setup;
-    const action = factory ? "Flashprofits factory deployment" : "Wallet executor setup";
-    const next = factory
-      ? "Flashprofits factory ready. Refresh quotes to set up your wallet executor."
-      : "Wallet executor ready. Refresh quotes before approving tokens.";
+    comparisonStore.workflowProvider = quote.provider;
+    const { contract } = setup;
+    const label = contract.kind === "shared" ? contract.label : "wallet executor";
+    const epoch = this.epoch;
     let reference: TransactionReference | undefined;
     try {
       await this.assertContext(quote, provider, true, true);
-      if (factory && (await factoryIsReady(provider, factory, quote.chainId))) {
-        await this.assertContext(quote, provider, true, true);
-        walletStore.setMessage(next);
-        return;
-      }
-      const tx = {
-        to: setup.to,
-        data: setup.data,
-        from: sender(quote),
-        chainId: hex(quote.chainId),
-        value: "0x0",
-      };
-      const gas = gasMargin(
-        quantity(
-          await provider.request({ method: "eth_estimateGas", params: [tx] }),
-          `${action} gas estimate`
-        )
-      );
-      if (factory && (await factoryIsReady(provider, factory, quote.chainId))) {
-        await this.assertContext(quote, provider, true, true);
-        walletStore.setMessage(next);
-        return;
-      }
-      await this.assertContext(quote, provider, true, true);
-      const hash = await provider.request({
-        method: "eth_sendTransaction",
-        params: [{ ...tx, gas: hex(gas) }],
-      });
-      if (typeof hash !== "string") throw new Error("Wallet returned no transaction hash");
-      reference = { chainId: quote.chainId, hash };
-      walletStore.setMessage(`${action} submitted`, false, reference);
-      await this.receipt(provider, hash);
-      if (factory && !(await factoryIsReady(provider, factory, quote.chainId)))
-        throw new Error("Flashprofits factory code is unavailable after confirmation.");
-      walletStore.setMessage(next, false, reference);
-    } catch (error) {
-      // Another wallet may deploy the same factory between our checks and confirmation.
-      if (factory && !rejected(error)) {
-        const ready = await factoryIsReady(provider, factory, quote.chainId).catch(() => false);
-        if (ready) {
-          walletStore.setMessage(next, false, reference);
-          return;
+      try {
+        const hash = await this.sendSetup(quote, setup, provider);
+        if (hash) {
+          reference = { chainId: quote.chainId, hash };
+          walletStore.setMessage(`Flashprofits ${label} transaction submitted.`, false, reference);
+          await this.receipt(provider, hash);
         }
+      } catch (error) {
+        // Another wallet may have deployed the shared contract before this transaction landed.
+        if (rejected(error) || !(await setupIsReady(provider, setup, quote).catch(() => false)))
+          throw error;
       }
+      if (!(await setupIsReady(provider, setup, quote)))
+        throw new Error(`The Flashprofits ${label} could not be verified after confirmation.`);
+      if (epoch !== this.epoch || !this.activeWallet(quote) || walletStore.provider !== provider)
+        return;
+      walletStore.setMessage(`Flashprofits ${label} ready. Refreshing quotes…`, false, reference);
+      await comparisonStore.compare({
+        chainId: quote.chainId,
+        from: quote.from,
+        to: quote.to,
+        amount: quote.amount,
+        slippageBps: quote.slippage_bps,
+        mode: quote.mode,
+        sender: sender(quote),
+      });
+      if (epoch === this.epoch)
+        walletStore.setMessage(
+          comparisonStore.error
+            ? `Flashprofits ${label} ready. Refresh quotes to continue.`
+            : `Flashprofits ${label} ready.`,
+          false,
+          reference
+        );
+    } catch (error) {
       walletStore.setMessage(
         rejected(error)
-          ? `${action} canceled`
+          ? "Flashprofits setup canceled. Select Deploy and set up Flashprofits to resume."
           : error instanceof Error
             ? error.message
-            : `${action} failed`,
+            : "Flashprofits setup failed.",
         true,
         reference
       );

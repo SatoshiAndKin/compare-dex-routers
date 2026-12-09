@@ -7,7 +7,17 @@ const input = "0x2222222222222222222222222222222222222222";
 const output = "0x3333333333333333333333333333333333333333";
 const market = "0x4444444444444444444444444444444444444444";
 
-function fixture({ received = 30n, extraApproval = false, logsAvailable = true } = {}) {
+function fixture({
+  received = 30n,
+  extraApproval = false,
+  logsAvailable = true,
+  plannedAllowance,
+}: {
+  received?: bigint;
+  extraApproval?: boolean;
+  logsAvailable?: boolean;
+  plannedAllowance?: bigint;
+} = {}) {
   const log = {
     address: input,
     topics: encodeEventTopics({
@@ -29,6 +39,16 @@ function fixture({ received = 30n, extraApproval = false, logsAvailable = true }
       data: toHex(30n, { size: 32 }),
     },
   ];
+  if (plannedAllowance !== undefined)
+    logs.unshift({
+      address: input,
+      topics: encodeEventTopics({
+        abi: erc20Abi,
+        eventName: "Approval",
+        args: { owner: wallet, spender: market },
+      }),
+      data: toHex(20n, { size: 32 }),
+    });
   if (extraApproval)
     logs.push({
       address: output,
@@ -44,10 +64,12 @@ function fixture({ received = 30n, extraApproval = false, logsAvailable = true }
     balance(100_000n),
     balance(20n),
     balance(0n),
+    ...(plannedAllowance === undefined ? [] : [balance(0n)]),
     { status: "success", gasUsed: 21_000n, logs: logsAvailable ? logs : undefined },
     balance(79_000n),
     balance(10n),
     balance(received),
+    ...(plannedAllowance === undefined ? [] : [balance(plannedAllowance)]),
   ];
   const simulateBlocks = vi.fn().mockResolvedValue([{ calls }]);
   const client = {
@@ -71,7 +93,7 @@ function fixture({ received = 30n, extraApproval = false, logsAvailable = true }
     outputAmount: 30n,
     nativeExecutionCost: 0n,
     assets: [input, output],
-    approvals: [],
+    approvals: plannedAllowance === undefined ? [] : [{ token: input, spender: market }],
   });
   return { simulation, simulateBlocks };
 }
@@ -92,10 +114,18 @@ describe("Flashprofits wallet simulation", () => {
     });
   });
 
+  it("accepts a logged allowance consumed by an observed transfer without a second Approval", async () => {
+    await expect(fixture({ plannedAllowance: 10n }).simulation).resolves.toMatchObject({
+      received: 30n,
+    });
+  });
+
   it.each([
     [{ received: 29n }, "do not match the transfer logs"],
     [{ extraApproval: true }, "unexpected allowance"],
     [{ logsAvailable: false }, "did not complete in simulation"],
+    [{ plannedAllowance: 9n }, "not supported by its logs"],
+    [{ plannedAllowance: 21n }, "not supported by its logs"],
   ] as const)("blocks missing or inconsistent evidence for %o", async (options, error) => {
     await expect(fixture(options).simulation).rejects.toThrow(error);
   });

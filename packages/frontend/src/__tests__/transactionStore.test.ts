@@ -97,12 +97,19 @@ describe("quote-bound wallet actions", () => {
     "already deployed",
     "deployed during estimation",
     "unexpected code",
+    "rejected",
   ] as const)("handles a factory that is %s before signing", async (state) => {
     const code = "0xabcd";
     const setup = {
       to: ROUTER,
       data: "0x9876",
-      factory: { address: TO, code_hash: keccak256(code) },
+      contract: {
+        kind: "shared" as const,
+        label: "shared factory",
+        address: TO,
+        code_hash: keccak256(code),
+        deployer_code_hash: keccak256(code),
+      },
     };
     current({ execution: null, simulation_status: "not_run", wallet_setup: setup });
     await comparisonStore.compare({
@@ -118,7 +125,12 @@ describe("quote-bound wallet actions", () => {
     let factoryCode =
       state === "unexpected code" ? "0xffff" : state === "already deployed" ? code : "0x";
     request.mockImplementation((args) => {
-      if (args.method === "eth_getCode") return Promise.resolve(factoryCode);
+      if (args.method === "eth_getCode")
+        return Promise.resolve(
+          Array.isArray(args.params) && args.params[0] === ROUTER ? code : factoryCode
+        );
+      if (args.method === "eth_sendTransaction" && state === "rejected")
+        return Promise.reject(Object.assign(new Error("Rejected"), { code: 4001 }));
       if (args.method === "eth_estimateGas" && state === "deployed during estimation") {
         factoryCode = code;
         return Promise.reject(new Error("CREATE2 address already in use"));
@@ -126,9 +138,11 @@ describe("quote-bound wallet actions", () => {
       if (args.method === "eth_getTransactionReceipt") factoryCode = code;
       return base(args);
     });
+    get.mockClear();
     await transactions.setUpWallet(comparisonStore.quotes[0]!);
+    expect(get).toHaveBeenCalledTimes(state === "unexpected code" || state === "rejected" ? 0 : 1);
     expect(sent().map(([args]) => args.params)).toEqual(
-      state === "missing"
+      state === "missing" || state === "rejected"
         ? [
             [
               {
@@ -144,7 +158,11 @@ describe("quote-bound wallet actions", () => {
         : []
     );
     expect(walletStore.message).toContain(
-      state === "unexpected code" ? "Unexpected code" : "factory ready"
+      state === "unexpected code"
+        ? "Unexpected code"
+        : state === "rejected"
+          ? "setup canceled"
+          : "factory ready"
     );
   });
 

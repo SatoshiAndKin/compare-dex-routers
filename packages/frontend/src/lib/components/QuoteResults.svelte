@@ -48,7 +48,16 @@
       gasAdjustedRate={comparisonStore.gasAdjustedRate}
       stale={comparisonStore.isStale || comparisonStore.isLoading || Boolean(comparisonStore.error)}
       dexExpiresAt={comparisonStore.expiresAt}
-      onReviewDex={() => (routeDetailsOpen = true)}
+      onReviewDex={(potentialElectric) => {
+        if (potentialElectric && !transactionStore.busy && !comparisonStore.isLoading) {
+          selectProvider("Flashprofits Electric");
+          comparisonStore.workflowProvider = "Flashprofits Electric";
+          routeDetailsOpen = false;
+          return true;
+        }
+        routeDetailsOpen = true;
+        return false;
+      }}
     >
       {#snippet dexRefresh()}
         <AutoRefreshIndicator

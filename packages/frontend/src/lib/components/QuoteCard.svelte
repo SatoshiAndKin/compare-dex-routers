@@ -152,7 +152,7 @@
       />
 
       {#if walletStore.isConnected}
-        <div class="execution-status">
+        <div class="execution-status" id="selected-dex-actions" tabindex="-1">
           {#if quote.wallet_setup}
             <div class="tx-actions">
               <button
@@ -161,12 +161,16 @@
                 disabled={transactionStore.busy || !transactionStore.canSetUp(quote)}
                 onclick={handleSetUp}
               >
-                {quote.wallet_setup.factory ? "Deploy shared factory" : "Set up wallet executor"}
+                Deploy and set up Flashprofits
               </button>
-              {#if quote.wallet_setup.factory}
-                <small>One-time deployment. Your wallet pays gas.</small>
-              {/if}
             </div>
+            <p class="wallet-check">
+              {quote.wallet_setup.contract.kind === "shared"
+                ? `Next: deploy the ${quote.wallet_setup.contract.label}. Your wallet pays gas.`
+                : "Next: create your wallet executor. Your wallet pays gas."}
+            </p>
+          {:else if quote.wallet_setup_error}
+            <p role="status">{quote.wallet_setup_error}</p>
           {/if}
           {#if needsApproval || canSwap}
             <div class="tx-actions">

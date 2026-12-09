@@ -88,6 +88,7 @@ function expectedEffects(logs: Log[], protectedAccounts: Set<string>, probes: Se
   const amounts = new Map<string, bigint>();
   const approvals = new Map<string, bigint>();
   const movements: string[] = [];
+  const outbound = new Map<string, bigint>();
   const credit = (owner: string, token: Address, delta: bigint) => {
     if (!protectedAccounts.has(owner)) return;
     const id = `${owner}:${token}`;
@@ -123,8 +124,13 @@ function expectedEffects(logs: Log[], protectedAccounts: Set<string>, probes: Se
     });
     if (decoded.eventName === "Transfer") {
       const { from, to, value } = decoded.args;
-      credit(from.toLowerCase(), token, -value);
+      const owner = from.toLowerCase();
+      credit(owner, token, -value);
       credit(to.toLowerCase(), token, value);
+      if (protectedAccounts.has(owner)) {
+        const key = `${owner}:${token}`;
+        outbound.set(key, (outbound.get(key) ?? 0n) + value);
+      }
       movements.push(`${token}:${from.toLowerCase()}:${to.toLowerCase()}:${value}`);
     } else if (decoded.eventName === "Approval") {
       const { owner, spender, value } = decoded.args;
@@ -134,7 +140,7 @@ function expectedEffects(logs: Log[], protectedAccounts: Set<string>, probes: Se
       approvals.set(id, value);
     }
   }
-  return { amounts, approvals, movements };
+  return { amounts, approvals, movements, outbound };
 }
 
 function readState(state: Map<string, bigint>, id: string): bigint {
@@ -167,6 +173,7 @@ function checkAllowances(args: {
   before: Map<string, bigint>;
   after: Map<string, bigint>;
   expected: Map<string, bigint>;
+  outbound: Map<string, bigint>;
   funding?: string;
 }) {
   const effects: string[] = [];
@@ -178,9 +185,13 @@ function checkAllowances(args: {
       if (current > previous || (logged !== undefined && current !== logged))
         throw new Error("Unexpected wallet funding allowance after simulation");
     } else {
-      if (current !== (logged ?? previous))
-        throw new Error("Simulation allowance does not match its log");
-      if (logged !== undefined) effects.push(`${id}:${current}`);
+      const baseline = logged ?? previous;
+      const ownerToken = id.slice(0, id.lastIndexOf(":"));
+      const transferred = args.outbound.get(ownerToken) ?? 0n;
+      // ERC-20 transferFrom can consume an allowance without emitting Approval.
+      if (current > baseline || baseline - current > transferred)
+        throw new Error("Simulation allowance change is not supported by its logs");
+      if (logged !== undefined || current !== previous) effects.push(`${id}:${current}`);
     }
   }
   return effects.sort();
@@ -333,6 +344,7 @@ export async function simulateFlashprofitsTrade(args: {
     before,
     after,
     expected: observed.approvals,
+    outbound: observed.outbound,
     funding: funding?.id,
   });
   const { sent, received } = checkTradeAmounts({
