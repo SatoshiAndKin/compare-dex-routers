@@ -30,7 +30,7 @@
   const hasWarning = $derived(blockedTokens.length > 0 || priceWarning !== null);
 
   function getQuoteDetails(quote: Quote) {
-    const isTargetOut = quote.mode === "targetOut";
+    const isTargetOut = quote.mode === "exactOut";
     return {
       fromAmount: quote.input_amount ?? "",
       fromSymbol: quote.from_symbol ?? "",
@@ -40,6 +40,7 @@
       toAddress: quote.to ?? "",
       routerAddress: quote.execution?.to ?? "",
       gasCostNative: quote.gas_cost_native ?? "",
+      maxInput: quote.max_input_amount,
       isTargetOut,
     };
   }
@@ -124,7 +125,7 @@
         </div>
         <div class="trade-row">
           <span class="trade-label">
-            {details.isTargetOut ? "You pay (required)" : "You sell"}
+            {details.isTargetOut ? "Estimated spend" : "You sell"}
           </span>
           <span class="trade-amount">
             {details.fromAmount}
@@ -138,10 +139,18 @@
           {/if}
         </div>
 
+        {#if details.isTargetOut}
+          <div class="detail-row">
+            <span class="detail-label">Maximum spend</span>
+            <span class="detail-value">{details.maxInput} {details.fromSymbol}</span>
+          </div>
+        {/if}
         <div class="trade-arrow" aria-hidden="true">↓</div>
 
         <div class="trade-row">
-          <span class="trade-label"> You receive (estimated) </span>
+          <span class="trade-label">
+            {details.isTargetOut ? "You receive (exact)" : "You receive (estimated)"}
+          </span>
           <span class="trade-amount">
             {details.toAmount}
             {details.toSymbol ? ` ${details.toSymbol}` : ""}

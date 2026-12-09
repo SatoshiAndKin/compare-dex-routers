@@ -69,13 +69,14 @@ export type FlashprofitsPrice = {
   provider: Provider;
   inputAmount: bigint;
   outputAmount: bigint;
+  maxInputAmount?: bigint;
   route: QuoteResult["route"];
   wallet_setup?: QuoteResult["wallet_setup"];
   wallet_setup_error?: string;
   walletExecution?: NonNullable<QuoteResult["execution"]>;
   walletSimulation?: { gasUsed: bigint; approvalGasUsed: bigint; outputAmount: bigint };
 };
-type FlashprofitsFailure = { success: false; provider: Provider; error: Error };
+export type FlashprofitsFailure = { success: false; provider: Provider; error: Error };
 
 async function price(
   provider: Provider,

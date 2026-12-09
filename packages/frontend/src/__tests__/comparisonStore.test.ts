@@ -63,7 +63,7 @@ describe("one comparison response", () => {
     expect(store.recommendationReason).toBe(data.recommendation_reason);
     expect(store.recommendationBasis).toBe("gas_adjusted");
   });
-  it.each(["exactIn", "targetOut"] as const)(
+  it.each(["exactIn", "exactOut"] as const)(
     "preserves server order and recommendation for %s",
     async (mode) => {
       const data = makeComparison({
@@ -218,7 +218,7 @@ describe("balance-aware comparisons", () => {
   it("does not send a wallet request when every exact-output preview is unaffordable", async () => {
     get.mockResolvedValue({ data: preview(), response: new Response() });
     await store.compare(
-      { ...walletParams, mode: "targetOut" },
+      { ...walletParams, mode: "exactOut" },
       { read: () => 99999999n, decimals: 6 }
     );
     expect(get).toHaveBeenCalledTimes(1);
@@ -226,9 +226,9 @@ describe("balance-aware comparisons", () => {
   });
   it("publishes exact-output results together and preserves a preview when the wallet provider fails", async () => {
     const first = preview();
-    first.mode = "targetOut";
-    first.quotes = first.quotes.map((quote) => ({ ...quote, mode: "targetOut" }));
-    const next = makeComparison({ mode: "targetOut", quotes: [makeComparison().quotes[0]!] });
+    first.mode = "exactOut";
+    first.quotes = first.quotes.map((quote) => ({ ...quote, mode: "exactOut" }));
+    const next = makeComparison({ mode: "exactOut", quotes: [makeComparison().quotes[0]!] });
     next.failures = [
       {
         provider: "curve",
@@ -247,7 +247,7 @@ describe("balance-aware comparisons", () => {
       .mockResolvedValueOnce({ data: first, response: new Response() })
       .mockReturnValueOnce(pending.promise);
     const work = store.compare(
-      { ...walletParams, mode: "targetOut" },
+      { ...walletParams, mode: "exactOut" },
       { read: () => 100000000n, decimals: 6 }
     );
     await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2));
@@ -276,7 +276,7 @@ describe("balance-aware comparisons", () => {
       .mockResolvedValueOnce({ data: preview(), response: new Response() })
       .mockRejectedValueOnce(new Error("offline"));
     await store.compare(
-      { ...walletParams, mode: "targetOut" },
+      { ...walletParams, mode: "exactOut" },
       { read: () => 100000000n, decimals: 6 }
     );
     expect(get).toHaveBeenCalledTimes(2);
@@ -290,7 +290,7 @@ describe("balance-aware comparisons", () => {
       .mockResolvedValueOnce({ data: preview(), response: new Response() })
       .mockReturnValueOnce(pending.promise);
     const old = store.compare(
-      { ...walletParams, mode: "targetOut" },
+      { ...walletParams, mode: "exactOut" },
       { read: () => 100000000n, decimals: 6 }
     );
     await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2));

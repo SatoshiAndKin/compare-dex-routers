@@ -9,11 +9,17 @@ const market = "0x4444444444444444444444444444444444444444";
 
 function fixture({
   received = 30n,
+  loggedReceived = 30n,
+  spent = 10n,
+  strictOutput = false,
   extraApproval = false,
   logsAvailable = true,
   plannedAllowance,
 }: {
   received?: bigint;
+  loggedReceived?: bigint;
+  spent?: bigint;
+  strictOutput?: boolean;
   extraApproval?: boolean;
   logsAvailable?: boolean;
   plannedAllowance?: bigint;
@@ -25,7 +31,7 @@ function fixture({
       eventName: "Transfer",
       args: { from: wallet, to: market },
     }),
-    data: toHex(10n, { size: 32 }),
+    data: toHex(spent, { size: 32 }),
   };
   const logs = [
     log,
@@ -36,7 +42,7 @@ function fixture({
         eventName: "Transfer",
         args: { from: market, to: wallet },
       }),
-      data: toHex(30n, { size: 32 }),
+      data: toHex(loggedReceived, { size: 32 }),
     },
   ];
   if (plannedAllowance !== undefined)
@@ -67,7 +73,7 @@ function fixture({
     ...(plannedAllowance === undefined ? [] : [balance(0n)]),
     { status: "success", gasUsed: 21_000n, logs: logsAvailable ? logs : undefined },
     balance(79_000n),
-    balance(10n),
+    balance(20n - spent),
     balance(received),
     ...(plannedAllowance === undefined ? [] : [balance(plannedAllowance)]),
   ];
@@ -84,13 +90,15 @@ function fixture({
       inputToken: input,
       outputToken: output,
       swapperAccount: wallet,
-      mode: "exactIn",
-      inputAmount: 10n,
+      ...(strictOutput
+        ? { mode: "targetOut" as const, outputAmount: 30n }
+        : { mode: "exactIn" as const, inputAmount: 10n }),
       slippageBps: 50,
     },
     tx: { to: wallet, data: "0x1234", value: 0n, approval: null },
     inputAmount: 10n,
     outputAmount: 30n,
+    strictOutput,
     nativeExecutionCost: 0n,
     assets: [input, output],
     approvals: plannedAllowance === undefined ? [] : [{ token: input, spender: market }],
@@ -118,6 +126,22 @@ describe("Flashprofits wallet simulation", () => {
     await expect(fixture({ plannedAllowance: 10n }).simulation).resolves.toMatchObject({
       received: 30n,
     });
+  });
+
+  it("accepts exact receipt at the maximum spend", async () => {
+    await expect(fixture({ strictOutput: true }).simulation).resolves.toMatchObject({
+      received: 30n,
+    });
+  });
+
+  it.each([
+    { loggedReceived: 29n, received: 29n },
+    { loggedReceived: 31n, received: 31n },
+    { spent: 11n },
+  ])("rejects an exact-output amount or spend mismatch %o", async (options) => {
+    await expect(fixture({ strictOutput: true, ...options }).simulation).rejects.toThrow(
+      "Simulated trade amounts differ from the request"
+    );
   });
 
   it.each([

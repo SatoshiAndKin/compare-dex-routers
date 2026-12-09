@@ -303,22 +303,25 @@ describe("SwapConfirmationModal", () => {
   });
 
   // ---------------------------------------------------------------------------
-  // targetOut mode display
+  // exactOut mode display
   // ---------------------------------------------------------------------------
 
-  it('shows "You pay (required)" label in targetOut mode', () => {
-    const targetOutQuote: ReturnType<typeof makeQuote> = {
+  it("shows estimated spend and its cap in exactOut mode", () => {
+    const exactOutQuote: ReturnType<typeof makeQuote> = {
       ...mockSpandexQuote,
-      mode: "targetOut",
+      mode: "exactOut",
+      max_input_amount: "1.01",
     };
 
     transactionStore.swapConfirmation = {
       routerName: "spandex",
-      quote: targetOutQuote,
+      quote: exactOutQuote,
     };
 
     const { getByText } = render(SwapConfirmationModal);
-    expect(getByText("You pay (required)")).toBeTruthy();
+    expect(getByText("Estimated spend")).toBeTruthy();
+    expect(getByText("Maximum spend")).toBeTruthy();
+    expect(getByText("You receive (exact)")).toBeTruthy();
   });
 
   it('shows "You sell" label in exactIn mode', () => {

@@ -7,7 +7,7 @@ export function canQuoteWallet(
   decimals: number
 ): boolean {
   if (!params.sender || balance === null) return false;
-  if (params.mode === "targetOut") return false;
+  if (params.mode === "exactOut") return false;
   try {
     const input = parseUnits(params.amount, decimals);
     return input > 0n && balance >= input;
@@ -45,7 +45,7 @@ export function mergePreview(preview: QuoteResponse, wallet: QuoteResponse): Quo
   }
   const verified = quotes.some((quote) => quote.simulation_status === "succeeded");
   const order = [...preview.quotes, ...wallet.quotes].map((quote) => quote.provider);
-  const field = wallet.mode === "targetOut" ? "input_amount_raw" : "output_amount_raw";
+  const field = wallet.mode === "exactOut" ? "input_amount_raw" : "output_amount_raw";
   quotes.sort((a, b) => {
     const aVerified = a.simulation_status === "succeeded";
     const bVerified = b.simulation_status === "succeeded";
@@ -54,7 +54,7 @@ export function mergePreview(preview: QuoteResponse, wallet: QuoteResponse): Quo
       right = BigInt(b[field]);
     return left === right
       ? order.indexOf(a.provider) - order.indexOf(b.provider)
-      : (left < right ? -1 : 1) * (wallet.mode === "targetOut" ? 1 : -1);
+      : (left < right ? -1 : 1) * (wallet.mode === "exactOut" ? 1 : -1);
   });
   return {
     ...wallet,

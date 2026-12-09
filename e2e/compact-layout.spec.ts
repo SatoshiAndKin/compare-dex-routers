@@ -83,7 +83,7 @@ test("contains focused inputs in the trade form, dropdown, and settings", async 
   );
 });
 
-for (const mode of ["exactIn", "targetOut"] as const) {
+for (const mode of ["exactIn", "exactOut"] as const) {
   test(`shows loading in the computed ${mode} amount after an edit`, async ({ page }) => {
     const nextQuote = deferred<boolean>();
     await fixture(page, async ({ quotes }) => {

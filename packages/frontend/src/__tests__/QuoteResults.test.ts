@@ -19,7 +19,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("provider results", () => {
-  it.each(["exactIn", "targetOut"] as const)(
+  it.each(["exactIn", "exactOut"] as const)(
     "keeps unsimulated %s prices visible and blocks actions until a verified refresh",
     async (mode) => {
       vi.spyOn(transactionStore, "refreshChecks").mockResolvedValue();
@@ -140,7 +140,7 @@ describe("provider results", () => {
     expect(store.workflowProvider).toBeNull();
     expect(store.activeQuote?.provider).toBe("0x");
   });
-  it.each(["exactIn", "targetOut"] as const)(
+  it.each(["exactIn", "exactOut"] as const)(
     "uses consistent %s costs on the card, rows and Details",
     async (mode) => {
       store.quotes = [

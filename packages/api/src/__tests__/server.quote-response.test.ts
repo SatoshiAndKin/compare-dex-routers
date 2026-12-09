@@ -503,7 +503,7 @@ describe("unified quote contract", () => {
     expect(mocks.balance).not.toHaveBeenCalled();
     expect(mocks.preview).not.toHaveBeenCalled();
   });
-  it.each(["exactIn", "targetOut"])(
+  it.each(["exactIn"])(
     "retains %s prices when the SDK reports insufficient tokens",
     async (mode) => {
       mocks.simulate.mockImplementation(async ({ quote }: { quote: Quote }) => ({
@@ -573,15 +573,19 @@ describe("unified quote contract", () => {
       { provider: "relay", stage: "quote", error: { message: "No route", code: "NO_ROUTE" } },
     ]);
   });
-  it("rejects unverified exact-output quotes below the requested amount", async () => {
-    mocks.balance.mockResolvedValue(0n);
-    mocks.quotes.mockResolvedValue([quote("curve", 1000000n, 1n)]);
-    const { body } = await call({ mode: "targetOut" });
+  it("excludes providers without verified Exact Output execution", async () => {
+    const { body } = await call({ mode: "exactOut" });
     expect(body.quotes).toEqual([]);
-    expect(body.failures[0]).toMatchObject({
-      stage: "quote",
-      error: { message: "Output is below the requested amount" },
-    });
+    expect(body.failures).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          provider: "curve",
+          stage: "quote",
+          error: expect.objectContaining({ code: "EXACT_OUTPUT_UNAVAILABLE" }),
+        }),
+      ])
+    );
+    expect(mocks.simulate).not.toHaveBeenCalled();
   });
   it("obtains conversion rates from provider quotes without token funding or simulation", async () => {
     mocks.rate.mockResolvedValue([
@@ -602,7 +606,7 @@ describe("unified quote contract", () => {
     expect(mocks.simulate).toHaveBeenCalledTimes(2);
     expect(mocks.balance).not.toHaveBeenCalled();
   });
-  it.each(["exactIn", "targetOut"])(
+  it.each(["exactIn"])(
     "runs %s trade quotes and ETH valuation concurrently and waits for both",
     async (mode) => {
       const trade = Promise.withResolvers<ReturnType<typeof quote>[]>();
@@ -618,7 +622,7 @@ describe("unified quote contract", () => {
         amount: "1",
         slippageBps: 50,
         sender: SENDER,
-        mode: mode as "exactIn" | "targetOut",
+        mode: mode as "exactIn" | "exactOut",
       }).then((result) => {
         settled = true;
         return result;
@@ -631,9 +635,9 @@ describe("unified quote contract", () => {
         expect(mocks.rate).toHaveBeenCalledWith(
           expect.objectContaining({
             swap: expect.objectContaining({
-              inputToken: mode === "targetOut" ? FROM : TO,
+              inputToken: mode === "exactOut" ? FROM : TO,
               outputToken: WETH,
-              inputAmount: mode === "targetOut" ? 1000000n : 10n ** 18n,
+              inputAmount: mode === "exactOut" ? 1000000n : 10n ** 18n,
               swapperAccount: PREVIEW,
             }),
           })
@@ -651,7 +655,7 @@ describe("unified quote contract", () => {
       } finally {
         trade.resolve([quote()]);
         valuation.resolve([
-          quote("curve", mode === "targetOut" ? 1000000n : 10n ** 18n, 500000000000000n),
+          quote("curve", mode === "exactOut" ? 1000000n : 10n ** 18n, 500000000000000n),
         ]);
       }
       const body = await response;
@@ -659,11 +663,11 @@ describe("unified quote contract", () => {
       expect(body.quotes[0]).toMatchObject({
         simulation_status: "succeeded",
         trade_value_native: "0.0005",
-        net_value_native: mode === "targetOut" ? "0.00056" : "0.00044",
+        net_value_native: mode === "exactOut" ? "0.00056" : "0.00044",
       });
     }
   );
-  it.each(["exactIn", "targetOut"])(
+  it.each(["exactIn"])(
     "returns failed %s trades without waiting for ETH valuation",
     async (mode) => {
       const valuation = Promise.withResolvers<ReturnType<typeof quote>[]>();
@@ -679,7 +683,7 @@ describe("unified quote contract", () => {
         to: TO,
         amount: "1",
         slippageBps: 50,
-        mode: mode as "exactIn" | "targetOut",
+        mode: mode as "exactIn" | "exactOut",
       }).then((result) => {
         settled = true;
         return result;
@@ -745,19 +749,63 @@ describe("unified quote contract", () => {
     });
     expect(body.quotes[0].execution.approval).toBeNull();
   });
-  it("rejects simulated output below an exact-output target", async () => {
-    mocks.quotes.mockResolvedValue([quote("curve")]);
-    mocks.simulate.mockResolvedValue({
-      ...quote("curve"),
-      simulation: { success: true, outputAmount: 1n },
+  it("rejects Exact Output amounts that would round to a different receive amount", async () => {
+    const { response, body } = await call({
+      from: WETH,
+      to: FROM,
+      mode: "exactOut",
+      amount: "1.0000001",
     });
-    const { body } = await call({ mode: "targetOut" });
-    expect(body.quotes[0]).toMatchObject({
-      simulation_status: "failed",
-      execution: null,
-      output_amount_raw: "1000000000000000000",
+    expect(response.status).toBe(400);
+    expect(body).toMatchObject({ error: expect.stringContaining("6 decimal places") });
+  });
+  it("uses the strict Flashprofits endpoint and exposes its exact amounts and cap", async () => {
+    const base = "https://flashprofits.example";
+    vi.stubEnv("FLASHPROFITS_BASE_URL", base);
+    const originalFetch = globalThis.fetch;
+    const fetchQuote = vi.fn((input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.origin !== base) return originalFetch(input, init);
+      if (url.pathname !== "/api/v2/exact-output")
+        return Promise.resolve(new Response(null, { status: 404 }));
+      expect(url.searchParams.get("outputAmount")).toBe("1000000000000000000");
+      expect(url.searchParams.get("slippageBps")).toBe("50");
+      return Promise.resolve(
+        Response.json({
+          blockNumber: 26594113,
+          blockHash: `0x${"aa".repeat(32)}`,
+          route: {
+            inputAmount: "1000001",
+            outputAmount: "1000000000000000000",
+            maxInputAmount: "1005002",
+            branches: [
+              {
+                reversePath: `${WETH}000064${FROM.slice(2)}`,
+                inputAmount: "1000001",
+                outputAmount: "1000000000000000000",
+                tokens: [FROM, WETH],
+                pools: [ROUTER],
+              },
+            ],
+          },
+        })
+      );
     });
-    expect(body.recommendation_reason).toContain("unverified");
+    vi.spyOn(globalThis, "fetch").mockImplementation(fetchQuote);
+    const { body } = await call({ mode: "exactOut", sender: "" });
+    expect(body.quotes).toMatchObject([
+      {
+        provider: "Flashprofits Electric",
+        mode: "exactOut",
+        execution: null,
+        output_amount_raw: "1000000000000000000",
+        input_amount_raw: "1000001",
+        max_input_amount_raw: "1005002",
+      },
+    ]);
+    expect(
+      fetchQuote.mock.calls.some(([input]) => String(input).startsWith(base + "/api/v2/swap-quote"))
+    ).toBe(false);
   });
   it.each(["/compare", "/quote-curve"])("removes %s", async (path) => {
     expect((await call({}, path)).response.status).toBe(404);
@@ -799,15 +847,6 @@ describe("ranking all providers together", () => {
       "curve",
     ]);
   });
-  it("ranks exact output by input plus gas", async () => {
-    mocks.quotes.mockResolvedValue([
-      quote("kyberswap", 1000000000000000000n, 1000000000000000000n, 1000000n),
-      quote("curve", 1000100000000000000n, 1000000000000000000n, 10000n),
-    ]);
-    const { body } = await call({ from: WETH, to: TO, mode: "targetOut" });
-    expect(body.recommendation).toBe("curve");
-    expect(body.recommendation_basis).toBe("gas_adjusted");
-  });
   it.each(["missing gas", "missing price", "missing conversion"])(
     "uses one raw basis for every candidate with %s",
     async (reason) => {
@@ -845,81 +884,63 @@ describe("ranking all providers together", () => {
 
 describe("remaining approval costs", () => {
   const OTHER_ROUTER = "0x5555555555555555555555555555555555555555";
-  it.each(["exactIn", "targetOut"])(
-    "ranks %s with only the approvals this wallet still needs",
-    async (mode) => {
-      const approved = quote(
-        "curve",
-        mode === "exactIn" ? 1000000n : 1000020000000000000n,
-        mode === "exactIn" ? 999980000000000000n : 1000000000000000000n
-      );
-      const unapproved = {
-        ...quote("kyberswap", mode === "exactIn" ? 1000000n : 1000000000000000000n),
-        approval: { token: FROM, spender: OTHER_ROUTER },
-      };
-      mocks.quotes.mockResolvedValue([unapproved, approved]);
-      mocks.allowance.mockImplementation(async ({ args }: { args: string[] }) =>
-        args[1] === ROUTER ? approved.inputAmount : 0n
-      );
-      const query = {
-        sender: SENDER,
-        mode,
-        ...(mode === "targetOut" ? { from: WETH, to: TO } : {}),
-      };
-      const { body } = await call(query);
-      expect(body.recommendation).toBe("curve");
-      expect(body.recommendation_basis).toBe("gas_adjusted");
-      expect(body.quotes).toMatchObject([
-        {
-          provider: "curve",
-          gas_used: "10000",
-          approval_gas_used: "0",
-          approval_gas_cost_native: "0",
-          gas_cost_native: "0.00001",
-        },
-        {
-          provider: "kyberswap",
-          gas_used: "10000",
-          approval_gas_used: "50000",
-          approval_gas_cost_native: "0.00005",
-          gas_cost_native: "0.00006",
-        },
-      ]);
-      expect(body.quotes[0].net_value_native).toBe(mode === "exactIn" ? "0.99997" : "1.00003");
-      expect(mocks.allowance).toHaveBeenCalledWith(
-        expect.objectContaining({ address: FROM, args: [SENDER, OTHER_ROUTER], blockNumber: 100n })
-      );
-      expect(mocks.approvalGas).toHaveBeenCalledTimes(1);
-      expect(mocks.approvalGas).toHaveBeenCalledWith(
-        expect.objectContaining({
-          account: SENDER,
-          to: FROM,
-          blockNumber: 100n,
-          data: `0x095ea7b3${OTHER_ROUTER.slice(2).padStart(64, "0")}${"f".repeat(64)}`,
-        })
-      );
-      mocks.allowance.mockResolvedValue(2n ** 256n - 1n);
-      const refreshed = (await call(query)).body;
-      expect(refreshed.recommendation).toBe("kyberswap");
-      expect(
-        refreshed.quotes.every((q: { approval_gas_used: string }) => q.approval_gas_used === "0")
-      ).toBe(true);
-    }
-  );
-  it("checks each exact-output input against the shared allowance", async () => {
-    mocks.quotes.mockResolvedValue([quote("curve", 1000000n), quote("kyberswap", 1000001n)]);
-    mocks.allowance.mockResolvedValue(1000000n);
-    const { body } = await call({ sender: SENDER, mode: "targetOut" });
-    expect(
-      body.quotes.map((q: { provider: string; approval_gas_used: string }) => [
-        q.provider,
-        q.approval_gas_used,
-      ])
-    ).toEqual([
-      ["curve", "0"],
-      ["kyberswap", "50000"],
+  it.each(["exactIn"])("ranks %s with only the approvals this wallet still needs", async (mode) => {
+    const approved = quote(
+      "curve",
+      mode === "exactIn" ? 1000000n : 1000020000000000000n,
+      mode === "exactIn" ? 999980000000000000n : 1000000000000000000n
+    );
+    const unapproved = {
+      ...quote("kyberswap", mode === "exactIn" ? 1000000n : 1000000000000000000n),
+      approval: { token: FROM, spender: OTHER_ROUTER },
+    };
+    mocks.quotes.mockResolvedValue([unapproved, approved]);
+    mocks.allowance.mockImplementation(async ({ args }: { args: string[] }) =>
+      args[1] === ROUTER ? approved.inputAmount : 0n
+    );
+    const query = {
+      sender: SENDER,
+      mode,
+      ...(mode === "exactOut" ? { from: WETH, to: TO } : {}),
+    };
+    const { body } = await call(query);
+    expect(body.recommendation).toBe("curve");
+    expect(body.recommendation_basis).toBe("gas_adjusted");
+    expect(body.quotes).toMatchObject([
+      {
+        provider: "curve",
+        gas_used: "10000",
+        approval_gas_used: "0",
+        approval_gas_cost_native: "0",
+        gas_cost_native: "0.00001",
+      },
+      {
+        provider: "kyberswap",
+        gas_used: "10000",
+        approval_gas_used: "50000",
+        approval_gas_cost_native: "0.00005",
+        gas_cost_native: "0.00006",
+      },
     ]);
-    expect(mocks.allowance).toHaveBeenCalledTimes(1);
+    expect(body.quotes[0].net_value_native).toBe(mode === "exactIn" ? "0.99997" : "1.00003");
+    expect(mocks.allowance).toHaveBeenCalledWith(
+      expect.objectContaining({ address: FROM, args: [SENDER, OTHER_ROUTER], blockNumber: 100n })
+    );
+    expect(mocks.approvalGas).toHaveBeenCalledTimes(1);
+    expect(mocks.approvalGas).toHaveBeenCalledWith(
+      expect.objectContaining({
+        account: SENDER,
+        to: FROM,
+        blockNumber: 100n,
+        data: `0x095ea7b3${OTHER_ROUTER.slice(2).padStart(64, "0")}${"f".repeat(64)}`,
+      })
+    );
+    mocks.allowance.mockResolvedValue(2n ** 256n - 1n);
+    const refreshed = (await call(query)).body;
+    expect(refreshed.recommendation).toBe("kyberswap");
+    expect(
+      refreshed.quotes.every((q: { approval_gas_used: string }) => q.approval_gas_used === "0")
+    ).toBe(true);
   });
   it("reads the new wallet's allowance instead of reusing the previous wallet's", async () => {
     mocks.allowance.mockImplementation(async ({ args }: { args: string[] }) =>
@@ -977,52 +998,49 @@ describe("remaining approval costs", () => {
 });
 
 describe("display-only USD conversion", () => {
-  it.each(["exactIn", "targetOut"])(
-    "preserves %s ranking across USD rates and outages",
-    async (mode) => {
-      mocks.quotes.mockResolvedValue([
-        quote("kyberswap", 1000000000000000000n, 1000000000000000000n, 1000000n),
-        quote(
-          "curve",
-          1000100000000000000n,
-          mode === "targetOut" ? 1000000000000000000n : 999900000000000000n,
-          10000n
-        ),
-      ]);
-      const query: Record<string, string> =
-        mode === "targetOut" ? { mode, from: WETH, to: TO } : { mode };
-      const original = (await call(query)).body;
-      expect(original.recommendation).toBe("curve");
-      expect(original.usd_conversion.native_price_usd).toBe("2000");
-      expect(original.quotes[0].net_value_usd).toBe(mode === "targetOut" ? "2000.32" : "1999.68");
-      expect(original.quotes[0].gas_cost_usd).toBe("0.12");
-      expect(original.quotes[0].approval_gas_cost_usd).toBe("0.1");
-      for (const conversion of [
-        null,
-        {
-          price: 0.000001,
-          timestamp: Math.floor(Date.now() / 1000),
-        },
-      ]) {
-        mocks.usd.mockResolvedValue({ native: conversion, input: null, output: null });
-        const next = (await call(query)).body;
-        expect(next.recommendation).toBe(original.recommendation);
-        expect(next.recommendation_basis).toBe(original.recommendation_basis);
-        expect(
-          next.quotes.map((q: { provider: string; net_value_native: string }) => [
-            q.provider,
-            q.net_value_native,
-          ])
-        ).toEqual(
-          original.quotes.map((q: { provider: string; net_value_native: string }) => [
-            q.provider,
-            q.net_value_native,
-          ])
-        );
-        if (conversion === null) expect(next.quotes[0].net_value_usd).toBeNull();
-      }
+  it.each(["exactIn"])("preserves %s ranking across USD rates and outages", async (mode) => {
+    mocks.quotes.mockResolvedValue([
+      quote("kyberswap", 1000000000000000000n, 1000000000000000000n, 1000000n),
+      quote(
+        "curve",
+        1000100000000000000n,
+        mode === "exactOut" ? 1000000000000000000n : 999900000000000000n,
+        10000n
+      ),
+    ]);
+    const query: Record<string, string> =
+      mode === "exactOut" ? { mode, from: WETH, to: TO } : { mode };
+    const original = (await call(query)).body;
+    expect(original.recommendation).toBe("curve");
+    expect(original.usd_conversion.native_price_usd).toBe("2000");
+    expect(original.quotes[0].net_value_usd).toBe(mode === "exactOut" ? "2000.32" : "1999.68");
+    expect(original.quotes[0].gas_cost_usd).toBe("0.12");
+    expect(original.quotes[0].approval_gas_cost_usd).toBe("0.1");
+    for (const conversion of [
+      null,
+      {
+        price: 0.000001,
+        timestamp: Math.floor(Date.now() / 1000),
+      },
+    ]) {
+      mocks.usd.mockResolvedValue({ native: conversion, input: null, output: null });
+      const next = (await call(query)).body;
+      expect(next.recommendation).toBe(original.recommendation);
+      expect(next.recommendation_basis).toBe(original.recommendation_basis);
+      expect(
+        next.quotes.map((q: { provider: string; net_value_native: string }) => [
+          q.provider,
+          q.net_value_native,
+        ])
+      ).toEqual(
+        original.quotes.map((q: { provider: string; net_value_native: string }) => [
+          q.provider,
+          q.net_value_native,
+        ])
+      );
+      if (conversion === null) expect(next.quotes[0].net_value_usd).toBeNull();
     }
-  );
+  });
   it("keeps available USD gas costs but omits adjusted USD totals for raw rankings", async () => {
     const { body } = await call({ to: TO });
     expect(body.recommendation_basis).toBe("raw_amount");
@@ -1055,35 +1073,32 @@ describe("display-only USD conversion", () => {
   });
 });
 
-it.each(["exactIn", "targetOut"])(
-  "checks the actual simulated %s amounts per route",
-  async (mode) => {
-    const source = { timestamp: Math.floor(Date.now() / 1000), confidence: 0.99 };
-    mocks.usd.mockResolvedValue({
-      native: null,
-      input: { ...source, price: 1 },
-      output: { ...source, price: 2 },
-    });
-    mocks.quotes.mockResolvedValue([
-      quote("kyberswap", 4000000n, 2n * 10n ** 18n),
-      quote("curve", 5000000n, 2n * 10n ** 18n),
-    ]);
-    mocks.simulate.mockImplementation(async ({ quote }: { quote: SimulatedQuote }) =>
-      quote.provider === "curve"
-        ? { ...quote, simulation: { ...quote.simulation, outputAmount: 10n ** 18n } }
-        : quote
-    );
-    const { body } = await call({ to: TO, mode });
-    expect(QuoteResponseSchema.parse(body).quotes).toMatchObject([
-      {
-        provider: "kyberswap",
-        defillama_price_check: { worse_than_reference: false, shortfall_bps: 0 },
-      },
-      {
-        provider: "curve",
-        defillama_price_check: { worse_than_reference: true, shortfall_bps: 6000 },
-      },
-    ]);
-    expect(body.recommendation).toBe("kyberswap");
-  }
-);
+it.each(["exactIn"])("checks the actual simulated %s amounts per route", async (mode) => {
+  const source = { timestamp: Math.floor(Date.now() / 1000), confidence: 0.99 };
+  mocks.usd.mockResolvedValue({
+    native: null,
+    input: { ...source, price: 1 },
+    output: { ...source, price: 2 },
+  });
+  mocks.quotes.mockResolvedValue([
+    quote("kyberswap", 4000000n, 2n * 10n ** 18n),
+    quote("curve", 5000000n, 2n * 10n ** 18n),
+  ]);
+  mocks.simulate.mockImplementation(async ({ quote }: { quote: SimulatedQuote }) =>
+    quote.provider === "curve"
+      ? { ...quote, simulation: { ...quote.simulation, outputAmount: 10n ** 18n } }
+      : quote
+  );
+  const { body } = await call({ to: TO, mode });
+  expect(QuoteResponseSchema.parse(body).quotes).toMatchObject([
+    {
+      provider: "kyberswap",
+      defillama_price_check: { worse_than_reference: false, shortfall_bps: 0 },
+    },
+    {
+      provider: "curve",
+      defillama_price_check: { worse_than_reference: true, shortfall_bps: 6000 },
+    },
+  ]);
+  expect(body.recommendation).toBe("kyberswap");
+});

@@ -62,7 +62,7 @@ export async function fixture(
       quote.from = params.get("from") ?? FROM;
       quote.to = params.get("to") ?? TO;
       quote.amount = params.get("amount") ?? "100";
-      quote.mode = params.get("mode") === "targetOut" ? "targetOut" : "exactIn";
+      quote.mode = params.get("mode") === "exactOut" ? "exactOut" : "exactIn";
       comparison.mode = quote.mode;
       quote.sender = params.get("sender");
       const native = quote.from.toLowerCase() === "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";

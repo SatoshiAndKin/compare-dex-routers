@@ -21,13 +21,13 @@
     )
   );
   const rankingNote = $derived.by(() => {
-    const targetOut = comparisonStore.mode === "targetOut";
+    const exactOut = comparisonStore.mode === "exactOut";
     if (comparisonStore.recommendationBasis === "gas_adjusted")
-      return targetOut
+      return exactOut
         ? "Ranked by estimated input cost including gas."
         : "Ranked by estimated output value after gas.";
     if (comparisonStore.recommendationBasis === "raw_amount")
-      return targetOut
+      return exactOut
         ? "Ranking by raw input amount (lowest first). Comparable gas costs are unavailable."
         : "Ranking by raw output amount (highest first). Comparable gas costs are unavailable.";
     return "";

@@ -83,7 +83,7 @@ describe("mounted comparison lifecycle", () => {
     if (change === "amount") formStore.sellAmount = "200";
     if (change === "mode") {
       formStore.receiveAmount = "100";
-      formStore.mode = "targetOut";
+      formStore.mode = "exactOut";
     }
     flushSync();
     expect(comparisonStore.workflowProvider).toBeNull();
@@ -251,7 +251,7 @@ describe("direct native conversion", () => {
     formStore.chainId = chainId;
     formStore.fromToken = unwrap ? wrappedToken : native;
     formStore.toToken = unwrap ? native : wrappedToken;
-    formStore.mode = unwrap ? "targetOut" : "exactIn";
+    formStore.mode = unwrap ? "exactOut" : "exactIn";
     formStore.sellAmount = unwrap ? "" : "1.25";
     formStore.receiveAmount = unwrap ? "1.25" : "";
     walletStore.address = SENDER;

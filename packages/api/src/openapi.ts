@@ -45,12 +45,12 @@ const SlippageBpsParam = z.coerce
   });
 
 const ModeParam = z
-  .enum(["exactIn", "targetOut"])
+  .enum(["exactIn", "exactOut"])
   .default("exactIn")
   .openapi({
     param: { name: "mode", in: "query" },
     description:
-      "Quote mode. exactIn: specify input amount, get output amount. targetOut: specify desired output amount, get required input amount.",
+      "Quote mode. exactIn: specify input amount, get output amount. exactOut: specify desired output amount, get required input amount.",
   });
 
 const TokenSafetyFilterParam = z.boolean().optional().openapi({
@@ -70,7 +70,7 @@ const QuoteQuerySchema = z.object({
   amount: z.string().openapi({
     param: { name: "amount", in: "query" },
     description:
-      "Human-readable amount. For exactIn: input amount. For targetOut: desired output amount.",
+      "Human-readable amount. For exactIn: input amount. For exactOut: desired output amount.",
   }),
   slippageBps: SlippageBpsParam,
   maxHops: z.coerce

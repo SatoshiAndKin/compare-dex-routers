@@ -14,7 +14,7 @@ export interface UrlParams {
   to?: string;
   amount?: string;
   slippageBps?: number;
-  mode?: "exactIn" | "targetOut";
+  mode?: "exactIn" | "exactOut";
 }
 
 /**
@@ -46,8 +46,8 @@ export function parseUrlParams(): UrlParams {
   }
 
   const mode = params.get("mode");
-  if (mode === "targetOut") {
-    result.mode = "targetOut";
+  if (mode === "exactOut") {
+    result.mode = "exactOut";
   } else if (mode === "exactIn") {
     result.mode = "exactIn";
   }
@@ -132,7 +132,7 @@ export function applyUrlParamsToForm(urlParams: UrlParams): void {
   }
 
   if (urlParams.amount) {
-    if (urlParams.mode === "targetOut") {
+    if (urlParams.mode === "exactOut") {
       formStore.receiveAmount = urlParams.amount;
       formStore.sellAmount = "";
     } else {

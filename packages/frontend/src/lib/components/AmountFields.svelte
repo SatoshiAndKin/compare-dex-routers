@@ -146,8 +146,8 @@
 
   function handleReceiveFocus(): void {
     if (isProgrammaticUpdate) return;
-    if (formStore.mode !== "targetOut") {
-      setMode("targetOut");
+    if (formStore.mode !== "exactOut") {
+      setMode("exactOut");
     }
   }
 
@@ -165,13 +165,13 @@
     if (isProgrammaticUpdate) return;
     reversedAmount = null;
     const target = e.target as HTMLInputElement;
-    if (formStore.mode !== "targetOut") {
-      formStore.mode = "targetOut";
+    if (formStore.mode !== "exactOut") {
+      formStore.mode = "exactOut";
     }
     formStore.receiveAmount = target.value;
   }
 
-  function setMode(mode: "exactIn" | "targetOut"): void {
+  function setMode(mode: "exactIn" | "exactOut"): void {
     if (mode === formStore.mode) return;
     if (mode === "exactIn") formStore.sellAmount = sellValue;
     else formStore.receiveAmount = receiveValue;
@@ -249,7 +249,7 @@
       <button
         class={`mode-btn${!isExactIn ? " active" : ""}`}
         type="button"
-        onclick={() => setMode("targetOut")}
+        onclick={() => setMode("exactOut")}
         aria-pressed={!isExactIn}
       >
         Exact Output

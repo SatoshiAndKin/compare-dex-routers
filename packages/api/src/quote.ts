@@ -2,7 +2,9 @@ import { isNativeToken } from "@spandex/core";
 import { type Address } from "viem";
 import { SUPPORTED_CHAINS } from "./config.js";
 
-export type QuoteMode = "exactIn" | "targetOut";
+export class InvalidExactOutputAmount extends Error {}
+
+export type QuoteMode = "exactIn" | "exactOut";
 
 export interface QuoteParams {
   chainId: number;
@@ -82,8 +84,13 @@ export function parseQuoteParams(searchParams: URLSearchParams): ParseResult {
     return { success: false, error: `Invalid sender address: ${sender}` };
   }
 
-  // Validate mode parameter
-  const mode: QuoteMode = modeStr === "targetOut" ? "targetOut" : "exactIn";
+  if (modeStr === "targetOut")
+    return { success: false, error: "targetOut was retired. Use mode=exactOut." };
+  if (modeStr !== "exactOut" && modeStr !== "exactIn")
+    return { success: false, error: "Invalid quote mode. Use exactIn or exactOut." };
+  if (modeStr === "exactOut" && !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(amount))
+    return { success: false, error: "Exact Output requires a decimal amount." };
+  const mode: QuoteMode = modeStr;
 
   return {
     success: true,

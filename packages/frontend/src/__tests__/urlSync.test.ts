@@ -68,9 +68,9 @@ describe("parseUrlParams", () => {
     expect(parseUrlParams().mode).toBe("exactIn");
   });
 
-  it("parses mode=targetOut", () => {
-    setUrl("?mode=targetOut");
-    expect(parseUrlParams().mode).toBe("targetOut");
+  it("parses mode=exactOut", () => {
+    setUrl("?mode=exactOut");
+    expect(parseUrlParams().mode).toBe("exactOut");
   });
 
   it("ignores unknown mode values", () => {
@@ -167,7 +167,7 @@ describe("updateUrl", () => {
     pushStateSpy.mockRestore();
   });
 
-  it("includes mode param when mode is targetOut", () => {
+  it("includes mode param when mode is exactOut", () => {
     const pushStateSpy = vi.spyOn(window.history, "pushState");
 
     updateUrl({
@@ -175,11 +175,11 @@ describe("updateUrl", () => {
       from: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
       to: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
       amount: "100",
-      mode: "targetOut",
+      mode: "exactOut",
     });
 
     const calledUrl = pushStateSpy.mock.calls[0]?.[2] as string;
-    expect(calledUrl).toContain("mode=targetOut");
+    expect(calledUrl).toContain("mode=exactOut");
     pushStateSpy.mockRestore();
   });
 
@@ -245,11 +245,11 @@ describe("applyUrlParamsToForm", () => {
     expect(formStore.mode).toBe("exactIn");
   });
 
-  it("sets receiveAmount for targetOut mode", () => {
-    applyUrlParamsToForm({ amount: "100", mode: "targetOut" });
+  it("sets receiveAmount for exactOut mode", () => {
+    applyUrlParamsToForm({ amount: "100", mode: "exactOut" });
     expect(formStore.receiveAmount).toBe("100");
     expect(formStore.sellAmount).toBe("");
-    expect(formStore.mode).toBe("targetOut");
+    expect(formStore.mode).toBe("exactOut");
   });
 
   it("sets slippageBps", () => {

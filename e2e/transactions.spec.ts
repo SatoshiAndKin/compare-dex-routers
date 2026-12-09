@@ -300,7 +300,7 @@ for (const native of [false, true]) {
       }
       throw new Error(`Unexpected wallet method ${method}`);
     });
-    await page.goto(`/?chainId=1&from=${token}&to=${TO}&amount=1&mode=targetOut`);
+    await page.goto(`/?chainId=1&from=${token}&to=${TO}&amount=1&mode=exactOut`);
     await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
     await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
     const balance = page.getByRole("button", { name: "From token balance", exact: true });
@@ -335,7 +335,7 @@ for (const native of [false, true]) {
     await expect(sell).toHaveValue(half);
     await useThreeQuarters.click();
     await expect(sell).toHaveValue(threeQuarters);
-    await expect(page).not.toHaveURL(/mode=targetOut/);
+    await expect(page).not.toHaveURL(/mode=exactOut/);
 
     await balance.click();
     await expect(sell).toHaveValue(native ? "1.231687890123456789" : "123.456789");

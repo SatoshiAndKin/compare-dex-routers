@@ -17,7 +17,7 @@ describe("AmountFields", () => {
     formStore.toToken = null;
   });
 
-  it.each(["exactIn", "targetOut"] as const)(
+  it.each(["exactIn", "exactOut"] as const)(
     "shows the selected %s quote alongside the exact amount without losing precision",
     async (mode) => {
       formStore.mode = mode;
@@ -94,12 +94,12 @@ describe("AmountFields", () => {
     expect(receiveGroup?.classList.contains("computed")).toBe(true);
   });
 
-  it("receive input is active in targetOut mode", async () => {
-    formStore.mode = "targetOut";
+  it("receive input is active in exactOut mode", async () => {
+    formStore.mode = "exactOut";
 
     const { container } = render(AmountFields);
 
-    // Receive group should have 'active' class in targetOut mode
+    // Receive group should have 'active' class in exactOut mode
     const receiveGroup = container.querySelector("#receive-amount")?.closest(".amount-group");
     expect(receiveGroup?.classList.contains("active")).toBe(true);
 
@@ -108,7 +108,7 @@ describe("AmountFields", () => {
     expect(sellGroup?.classList.contains("computed")).toBe(true);
   });
 
-  it("Exact Output button switches from exactIn to targetOut", async () => {
+  it("Exact Output button switches from exactIn to exactOut", async () => {
     const { getByRole } = render(AmountFields);
 
     expect(formStore.mode).toBe("exactIn");
@@ -116,11 +116,11 @@ describe("AmountFields", () => {
     const exactOutBtn = getByRole("button", { name: /exact output/i });
     await fireEvent.click(exactOutBtn);
 
-    expect(formStore.mode).toBe("targetOut");
+    expect(formStore.mode).toBe("exactOut");
   });
 
-  it("Exact Input button switches from targetOut back to exactIn", async () => {
-    formStore.mode = "targetOut";
+  it("Exact Input button switches from exactOut back to exactIn", async () => {
+    formStore.mode = "exactOut";
 
     const { getByRole } = render(AmountFields);
 
@@ -146,11 +146,11 @@ describe("AmountFields", () => {
     await fireEvent.input(receiveInput, { target: { value: "100" } });
 
     expect(formStore.receiveAmount).toBe("100");
-    expect(formStore.mode).toBe("targetOut");
+    expect(formStore.mode).toBe("exactOut");
   });
 
   it("focusing sell input switches mode to exactIn", async () => {
-    formStore.mode = "targetOut";
+    formStore.mode = "exactOut";
 
     const { getByLabelText } = render(AmountFields);
 
@@ -160,13 +160,13 @@ describe("AmountFields", () => {
     expect(formStore.mode).toBe("exactIn");
   });
 
-  it("focusing receive input switches mode to targetOut", async () => {
+  it("focusing receive input switches mode to exactOut", async () => {
     const { getByLabelText } = render(AmountFields);
 
     const receiveInput = getByLabelText("YOU RECEIVE");
     await fireEvent.focus(receiveInput);
 
-    expect(formStore.mode).toBe("targetOut");
+    expect(formStore.mode).toBe("exactOut");
   });
 
   it("shows token symbol in labels when tokens are selected", async () => {
@@ -187,8 +187,8 @@ describe("AmountFields", () => {
     expect(getByLabelText("YOU RECEIVE USDT")).toBeTruthy();
   });
 
-  it("Exact Output button is active when in targetOut mode", () => {
-    formStore.mode = "targetOut";
+  it("Exact Output button is active when in exactOut mode", () => {
+    formStore.mode = "exactOut";
 
     const { getByRole } = render(AmountFields);
 

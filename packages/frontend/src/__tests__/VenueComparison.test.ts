@@ -66,7 +66,7 @@ const outputRate = {
 
 function renderVenue(props: ComponentProps<typeof VenueComparison>) {
   const rate =
-    props.params?.mode === "targetOut"
+    props.params?.mode === "exactOut"
       ? { ...outputRate, native_raw_per_token: "1000000000000000000", token_decimals: 18 }
       : outputRate;
   return render(VenueComparison, { gasAdjustedRate: rate, ...props });
@@ -151,7 +151,7 @@ describe("Venue price comparison", () => {
       from: params.to,
       to: params.from,
       amount: "1",
-      mode: "targetOut" as const,
+      mode: "exactOut" as const,
     };
     const response = reply("1");
     Object.assign(response.data, {
@@ -178,7 +178,7 @@ describe("Venue price comparison", () => {
       "1 ETH = 4343 USDC"
     );
   });
-  it.each(["exactIn", "targetOut"] as const)(
+  it.each(["exactIn", "exactOut"] as const)(
     "excludes failed simulations from the %s DEX comparison",
     async (mode) => {
       localStorage.setItem(
@@ -326,9 +326,9 @@ describe("Venue price winners and mobile availability", () => {
     ["exactIn", "4000000000", "Coinbase Advanced", "5% less value", null],
     ["exactIn", "3700000000", "DEX routers", "2.63% less value", "2.7% more value vs Coinbase"],
     ["exactIn", "3799999999", "DEX routers", "<0.01% less value", "<0.01% more value vs Coinbase"],
-    ["targetOut", "1900000000000000000", "Coinbase Advanced", "5.26% higher cost", null],
+    ["exactOut", "1900000000000000000", "Coinbase Advanced", "5.26% higher cost", null],
     [
-      "targetOut",
+      "exactOut",
       "2100000000000000000",
       "DEX routers",
       "5% higher cost",
@@ -377,7 +377,7 @@ describe("Venue price winners and mobile availability", () => {
   );
   it.each([
     ["exactIn", "0.008", "≈ 3784 USDC", "2.88% more value vs Curve"],
-    ["targetOut", "0.02", "≈ 2.02 ETH", "3.86% lower cost vs Curve"],
+    ["exactOut", "0.02", "≈ 2.02 ETH", "3.86% lower cost vs Curve"],
   ] as const)(
     "ranks the %s winner and runner-up by price including gas",
     async (mode, gas, amount, lead) => {
@@ -534,7 +534,7 @@ describe("Venue price winners and mobile availability", () => {
     { chainId: 8453 },
     { from: "0x1111111111111111111111111111111111111111" },
     { to: "0x1111111111111111111111111111111111111111" },
-    { mode: "targetOut" as const },
+    { mode: "exactOut" as const },
     { amount: "3" },
   ])("does not compare a retained DEX quote from another request: %o", async (mismatch) => {
     get.mockResolvedValueOnce(reply("0"));

@@ -182,7 +182,7 @@ for (const action of ["Approve", "Swap"] as const) {
   });
 }
 
-for (const mode of ["exactIn", "targetOut"] as const) {
+for (const mode of ["exactIn", "exactOut"] as const) {
   test(`follows recommendation changes and shows ${mode} comparison costs`, async ({ page }) => {
     let recommendation = "curve";
     let raw = false;
@@ -366,7 +366,7 @@ for (const funded of [false, true]) {
       if (method === "eth_gasPrice") return "0x4a817c800";
       throw new Error(`Unexpected wallet method: ${method}`);
     });
-    await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&mode=targetOut`);
+    await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&mode=exactOut`);
     await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
     await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
     const card = page.locator(".quote-card");

@@ -148,14 +148,14 @@ describe("Coinbase Advanced estimates", () => {
     });
   });
   it("includes fees in target-output buy cost", async () => {
-    expect(await estimate({ from: USDC, to: ETH, mode: "targetOut" })).toMatchObject({
+    expect(await estimate({ from: USDC, to: ETH, mode: "exactOut" })).toMatchObject({
       status: "ready",
       input_amount: "4343",
       output_amount: "2",
     });
   });
   it("grosses up target-output sell proceeds before walking bids", async () => {
-    expect(await estimate({ amount: "3861", mode: "targetOut" })).toMatchObject({
+    expect(await estimate({ amount: "3861", mode: "exactOut" })).toMatchObject({
       status: "ready",
       input_amount: "2",
       output_amount: "3861",
@@ -208,7 +208,7 @@ describe("Coinbase Advanced estimates", () => {
       false
     );
   });
-  it.each(["exactIn", "targetOut"] as const)(
+  it.each(["exactIn", "exactOut"] as const)(
     "rejects insufficient %s depth instead of quoting a partial fill",
     async (mode) => {
       expect(await estimate({ mode, amount: "999999" })).toMatchObject({
