@@ -46,6 +46,9 @@ const venues = {
   vault_mint: { id: 10, label: "ERC-4626 mint", encoding: "pool" },
   vault_withdraw: { id: 11, label: "ERC-4626 withdraw", encoding: "pool" },
   wrapped_ether: { id: 14, label: "Wrapped Ether", encoding: "pool" },
+  curve_stable_ng: { id: 16, label: "Curve StableSwap NG", encoding: "curve" },
+  curve_tri_crypto_weth_ng: { id: 18, label: "Curve Tricrypto NG WETH", encoding: "curve" },
+  curve_two_crypto_ng: { id: 17, label: "Curve TwoCrypto NG", encoding: "curve" },
   uniswap_v1: { id: 15, label: "Uniswap V1", encoding: "pool" },
   aero_slipstream: { id: 13, label: "Aero Slipstream", encoding: "poolPath" },
   pendle_sy_to_pt: { id: 12, label: "Pendle V2 SY to PT", encoding: "pool" },
@@ -123,69 +126,88 @@ export async function fetchStrictExactOutput(
         ? [`uniswap_v4:${branch.reversePath.toLowerCase()}`]
         : branch.pools.map((pool) => pool.toLowerCase())
     );
-    const validPaths = branches.every(({ venue, tokens, pools, reversePath }) => {
-      if (
-        pools.length !== tokens.length - 1 ||
-        !sameAddress(tokens[0], inputToken) ||
-        !sameAddress(tokens.at(-1), outputToken)
-      )
-        return false;
+    const validPaths = branches.every(
+      ({ venue, tokens, pools, reversePath, inputAmount: branchInput }) => {
+        if (
+          pools.length !== tokens.length - 1 ||
+          !sameAddress(tokens[0], inputToken) ||
+          !sameAddress(tokens.at(-1), outputToken)
+        )
+          return false;
 
-      const allowsNative =
-        venue === "uniswap_v4" || venue === "wrapped_ether" || venue === "uniswap_v1";
-      if (!allowsNative && tokens.includes(zeroAddress)) return false;
-      const { encoding } = venues[venue];
-      const path = reversePath.slice(2).toLowerCase();
-      if (encoding === "pool") {
+        const allowsNative =
+          venue === "uniswap_v4" || venue === "wrapped_ether" || venue === "uniswap_v1";
+        if (!allowsNative && tokens.includes(zeroAddress)) return false;
+        const { encoding } = venues[venue];
+        const path = reversePath.slice(2).toLowerCase();
+        if (encoding === "curve") {
+          const i = Number.parseInt(path.slice(80, 82), 16);
+          const j = Number.parseInt(path.slice(82, 84), 16);
+          const coins = venue === "curve_stable_ng" ? 8 : venue === "curve_two_crypto_ng" ? 2 : 3;
+          return (
+            pools.length === 1 &&
+            path.length === 188 &&
+            path.slice(0, 40) === outputToken.slice(2).toLowerCase() &&
+            path.slice(40, 80) === pools[0]?.slice(2).toLowerCase() &&
+            i < coins &&
+            j < coins &&
+            i !== j &&
+            BigInt(`0x${path.slice(84, 148)}`) === branchInput &&
+            path.slice(148) === inputToken.slice(2).toLowerCase()
+          );
+        }
+
+        if (encoding === "pool") {
+          return (
+            pools.length === 1 &&
+            path.length === 122 &&
+            path.slice(0, 40) === outputToken.slice(2).toLowerCase() &&
+            path.slice(40, 80) === pools[0]?.slice(2).toLowerCase() &&
+            /^(00|01)$/.test(path.slice(80, 82)) &&
+            path.slice(82) === inputToken.slice(2).toLowerCase()
+          );
+        }
+
+        if (encoding === "v4") {
+          return (
+            pools.length === 1 &&
+            (path.length === 92 ||
+              (path.length === 132 &&
+                !sameAddress(pools[0], zeroAddress) &&
+                path.slice(52, 92) === pools[0]?.slice(2).toLowerCase())) &&
+            path.slice(0, 40) === outputToken.slice(2).toLowerCase() &&
+            path.slice(-40) === inputToken.slice(2).toLowerCase()
+          );
+        }
+
+        if (encoding === "poolPath") {
+          const reverseTokens = tokens.toReversed();
+          const reversePools = pools.toReversed();
+          return (
+            path.length === 40 + 80 * pools.length &&
+            reverseTokens.every(
+              (token, index) =>
+                path.slice(80 * index, 80 * index + 40) === token.slice(2).toLowerCase()
+            ) &&
+            reversePools.every(
+              (pool, index) =>
+                path.slice(80 * index + 40, 80 * index + 80) === pool.slice(2).toLowerCase()
+            )
+          );
+        }
+
+        const step = encoding === "v3" ? 46 : 40;
         return (
-          pools.length === 1 &&
-          path.length === 122 &&
-          path.slice(0, 40) === outputToken.slice(2).toLowerCase() &&
-          path.slice(40, 80) === pools[0]?.slice(2).toLowerCase() &&
-          /^(00|01)$/.test(path.slice(80, 82)) &&
-          path.slice(82) === inputToken.slice(2).toLowerCase()
+          path.length === 40 + step * pools.length &&
+          tokens
+            .toReversed()
+            .every(
+              (token, index) =>
+                path.slice(step * index, 40 + step * index) === token.slice(2).toLowerCase()
+            )
         );
       }
-
-      if (encoding === "v4") {
-        return (
-          pools.length === 1 &&
-          (path.length === 92 ||
-            (path.length === 132 &&
-              !sameAddress(pools[0], zeroAddress) &&
-              path.slice(52, 92) === pools[0]?.slice(2).toLowerCase())) &&
-          path.slice(0, 40) === outputToken.slice(2).toLowerCase() &&
-          path.slice(-40) === inputToken.slice(2).toLowerCase()
-        );
-      }
-
-      if (encoding === "poolPath") {
-        const reverseTokens = tokens.toReversed();
-        const reversePools = pools.toReversed();
-        return (
-          path.length === 40 + 80 * pools.length &&
-          reverseTokens.every(
-            (token, index) =>
-              path.slice(80 * index, 80 * index + 40) === token.slice(2).toLowerCase()
-          ) &&
-          reversePools.every(
-            (pool, index) =>
-              path.slice(80 * index + 40, 80 * index + 80) === pool.slice(2).toLowerCase()
-          )
-        );
-      }
-
-      const step = encoding === "v3" ? 46 : 40;
-      return (
-        path.length === 40 + step * pools.length &&
-        tokens
-          .toReversed()
-          .every(
-            (token, index) =>
-              path.slice(step * index, 40 + step * index) === token.slice(2).toLowerCase()
-          )
-      );
-    });
+    );
     if (
       outputAmount !== swap.outputAmount ||
       expectedCap !== maxInputAmount ||

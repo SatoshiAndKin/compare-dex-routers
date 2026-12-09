@@ -764,6 +764,9 @@ describe("unified quote contract", () => {
     ["uniswap_v2", "Uniswap V2", ""],
     ["fluid", "Fluid", ROUTER.slice(2) + "01"],
     ["aero_slipstream", "Aero Slipstream", ""],
+    ["curve_stable_ng", "Curve StableSwap NG", ROUTER.slice(2) + "0001"],
+    ["curve_tri_crypto_weth_ng", "Curve Tricrypto NG WETH", ROUTER.slice(2) + "0200"],
+    ["curve_two_crypto_ng", "Curve TwoCrypto NG", ROUTER.slice(2) + "0100"],
     ["pendle_sy_to_pt", "Pendle V2 SY to PT", ROUTER.slice(2) + "00"],
     ["uniswap_v4", "Uniswap V4", "0001f400000a"],
   ])(
@@ -774,7 +777,9 @@ describe("unified quote contract", () => {
       const multihop = venue === "aero_slipstream";
       const encodedHops = multihop
         ? secondPool.slice(2) + stable.slice(2) + ROUTER.slice(2)
-        : pathData;
+        : venue.startsWith("curve_")
+          ? pathData + (1_000_001).toString(16).padStart(64, "0")
+          : pathData;
       const tokens = multihop ? [FROM, stable, WETH] : [FROM, WETH];
       const pools = multihop ? [ROUTER, secondPool] : [ROUTER];
       const base = "https://flashprofits.example";
