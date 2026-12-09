@@ -109,16 +109,33 @@ const erc20Abi = [
   },
 ] as const;
 
+let curveProvider: ReturnType<typeof curve> | undefined;
+
+export function warmCurve() {
+  if (process.env.RPC_URL_1 || process.env.ALCHEMY_API_KEY) {
+    return curveProvider?.warm(1);
+  }
+  return undefined;
+}
+
+export function closeCurve() {
+  return curveProvider?.close();
+}
+
 function buildProviders() {
   const providers: Config["aggregators"] = [
     kyberswap({ clientId: APP_ID }),
     nordstern({}),
-    lifi({}),
+    lifi({ apiKey: process.env.LIFI_API_KEY?.trim() }),
     relay({}),
-    velora({}),
+    velora({ apiKey: process.env.VELORA_API_KEY?.trim() }),
   ];
-  if (process.env.ZEROX_API_KEY) providers.push(zeroX({ apiKey: process.env.ZEROX_API_KEY }));
-  if (isEnabled("curve_enabled")) providers.push(curve({ rpcUrlLookup: getRpcUrl }));
+  const zeroXApiKey = process.env.ZEROX_API_KEY?.trim();
+  if (zeroXApiKey) providers.push(zeroX({ apiKey: zeroXApiKey }));
+  if (isEnabled("curve_enabled")) {
+    curveProvider = curve({ rpcUrlLookup: getRpcUrl, keepWarm: true });
+    providers.push(curveProvider);
+  }
   return providers;
 }
 

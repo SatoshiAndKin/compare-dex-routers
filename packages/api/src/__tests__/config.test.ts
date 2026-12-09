@@ -21,7 +21,7 @@ vi.mock("@spandex/core", async (importOriginal) => ({
   lifi: vi.fn(() => ({})),
   relay: vi.fn(() => ({})),
   velora: vi.fn(() => ({})),
-  curve: vi.fn(() => ({})),
+  curve: vi.fn(() => ({ warm: vi.fn(), close: vi.fn() })),
   getQuotes: vi.fn(() => []),
 }));
 
@@ -113,8 +113,25 @@ describe("config", () => {
       const { getSpandexConfig } = await loadConfig();
       const { zeroX, curve } = await import("@spandex/core");
       getSpandexConfig();
-      expect(curve).toHaveBeenCalledWith({ rpcUrlLookup: expect.any(Function) });
+      expect(curve).toHaveBeenCalledWith({ rpcUrlLookup: expect.any(Function), keepWarm: true });
       expect(zeroX).not.toHaveBeenCalled();
+    });
+
+    it("passes credentials and warms the configured Curve instance", async () => {
+      process.env.LIFI_API_KEY = " lifi-test ";
+      process.env.VELORA_API_KEY = " velora-test ";
+      process.env.RPC_URL_1 = "https://custom-rpc.example.com";
+      const { getSpandexConfig, warmCurve, closeCurve } = await loadConfig();
+      const { curve, lifi, velora } = await import("@spandex/core");
+      getSpandexConfig();
+      expect(lifi).toHaveBeenCalledWith({ apiKey: "lifi-test" });
+      expect(velora).toHaveBeenCalledWith({ apiKey: "velora-test" });
+      const provider = vi.mocked(curve).mock.results[0]?.value;
+      await warmCurve();
+      await closeCurve();
+      expect(provider?.warm).toHaveBeenCalledOnce();
+      expect(provider?.warm).toHaveBeenCalledWith(1);
+      expect(provider?.close).toHaveBeenCalledOnce();
     });
 
     it("omits the upstream-deprecated Fabric provider", async () => {

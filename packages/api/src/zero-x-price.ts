@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Address } from "viem";
 import type { QuoteResult } from "./quote-response.js";
+import { logger } from "./logger.js";
 
 const address = z.custom<Address>(
   (value) => typeof value === "string" && /^0x[0-9a-f]{40}$/i.test(value)
@@ -54,7 +55,16 @@ export async function fetchZeroXPrice(
       headers: { accept: "application/json", "0x-api-key": apiKey, "0x-version": "v2" },
       signal: AbortSignal.timeout(deadlineMs),
     });
-    if (!response.ok) throw new Error(`0x API request failed with status ${response.status}`);
+    if (!response.ok) {
+      const body: unknown = await response.json().catch(() => null);
+      const error = z
+        .object({ request_id: z.string().optional(), requestId: z.string().optional() })
+        .safeParse(body);
+      const requestId =
+        error.data?.request_id ?? error.data?.requestId ?? response.headers.get("x-request-id");
+      logZeroXFailure(response.status, requestId);
+      throw new Error(`0x API request failed with status ${response.status}`);
+    }
     const result = price.safeParse(await response.json());
     if (!result.success) throw new Error("0x returned no usable indicative price");
     const { sellAmount, buyAmount, route } = result.data;
@@ -80,4 +90,10 @@ export async function fetchZeroXPrice(
       error: error instanceof Error ? error : new Error(String(error)),
     };
   }
+}
+
+export function logZeroXFailure(status: number, requestId: unknown): void {
+  const upstreamRequestId =
+    typeof requestId === "string" && /^[a-f\d-]{16,64}$/i.test(requestId) ? requestId : undefined;
+  logger.info({ status, upstreamRequestId }, "0x API rejected the quote request");
 }
