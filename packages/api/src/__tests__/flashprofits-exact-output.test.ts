@@ -449,3 +449,122 @@ it.each([
   const [quote] = await fetchStrictExactOutput("https://flashprofits.example", swap);
   expect(quote?.success).toBe(valid);
 });
+
+it.each([
+  ["pendle_sy_to_lp", "0x58bda475", true],
+  ["pendle_pt_to_lp", "0x4e390267", true],
+  ["pendle_lp_to_sy", "0xd13b4fdc", true],
+  ["pendle_lp_to_pt", "0x6b77ac9e", true],
+  ["pendle_lp_to_sy", "0xd13b4fdc", false],
+] as const)(
+  "checks the Pendle liquidity facet for %s, selector %s, match %s",
+  async (venue, selector, matching) => {
+    const pendleRouter = "0x888888888889758f76e7103c6cbf23abbf58f946";
+    const staticRouter = "0x263833d47ea3fa4a30f269323aba6a107f9eb14c";
+    const market = "0x286bb984c3d96d010a6c77bebf1bb53c2a7edf43";
+    const facet = "0x664aafe2bd40e581aa4f8c5a594c9ee168b92d4f";
+    const sy = "0xb011e0f8f0bb142fe27d984bb6be997782260b1e";
+    const pt = "0x33b18ef9e83c2339df924ee367177fa8fe1476f1";
+    const yt = "0x1c8a579700dfe72f5bd7e02a87f93f3947a5ce73";
+    const mint = venue.endsWith("_to_lp");
+    const coin = venue === "pendle_sy_to_lp" || venue === "pendle_lp_to_sy" ? sy : pt;
+    const inputToken = mint ? coin : market;
+    const outputToken = mint ? market : coin;
+    const quotedInput = 10n ** 18n;
+    const outputAmount = 10n ** 17n;
+    const swap: Extract<SwapParams, { mode: "targetOut" }> = {
+      mode: "targetOut",
+      chainId: 1,
+      inputToken,
+      outputToken,
+      outputAmount,
+      swapperAccount: wallet,
+      slippageBps: 0,
+    };
+    const runtimes = Object.fromEntries(
+      [pendleRouter, staticRouter, market, facet, yt].map((address) => [address, keccak256("0x62")])
+    );
+    vi.stubEnv("FLASHPROFITS_EXACT_OUTPUT_ADDRESS", executor);
+    vi.stubEnv("FLASHPROFITS_EXACT_OUTPUT_CODE_HASH", keccak256("0x61"));
+    vi.stubEnv("FLASHPROFITS_EXACT_OUTPUT_ROUTER_CODE_HASHES", JSON.stringify(runtimes));
+    const hint = quotedInput.toString(16).padStart(64, "0");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          blockNumber: 26594113,
+          blockHash,
+          route: {
+            inputAmount: quotedInput.toString(),
+            outputAmount: outputAmount.toString(),
+            maxInputAmount: quotedInput.toString(),
+            branches: [
+              {
+                venue,
+                inputAmount: quotedInput.toString(),
+                outputAmount: outputAmount.toString(),
+                reversePath: `${outputToken}${market.slice(2)}0001${hint}${inputToken.slice(2)}`,
+                tokens: [inputToken, outputToken],
+                pools: [market],
+              },
+            ],
+          },
+        })
+      )
+    );
+    const readContract = vi.fn(
+      async ({ functionName, blockNumber }: { functionName: string; blockNumber?: bigint }) => {
+        if (functionName === "router") return router;
+        if (functionName === "executionTarget") return pendleRouter;
+        if (functionName === "readTokens") return [sy, pt, yt];
+        if (functionName === "selectorToFacet") return blockNumber || matching ? facet : sy;
+        throw new Error("Unexpected contract call");
+      }
+    );
+    const getCode = vi.fn(async ({ address }: { address: Address }) =>
+      address === executor ? "0x61" : "0x62"
+    );
+    const client = {
+      readContract,
+      getCode,
+      getBlock: async () => ({ hash: blockHash, timestamp: 100n }),
+    } as unknown as PublicClient;
+    vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+      received: outputAmount,
+      gasUsed: 500_000n,
+      approvalGasUsed: 0n,
+      gas: 600_000n,
+      gasPrice: 100n,
+      effects: zeroAddress,
+    });
+    const [quote] = await fetchStrictExactOutput(
+      "https://flashprofits.example",
+      swap,
+      undefined,
+      client
+    );
+    expect(quote?.success).toBe(true);
+    for (const blockNumber of [26594113n, undefined]) {
+      expect(readContract).toHaveBeenCalledWith(
+        expect.objectContaining({
+          address: expect.stringMatching(/^0x888888888889758f76e7103c6cbf23abbf58f946$/i),
+          functionName: "selectorToFacet",
+          args: [selector],
+          ...(blockNumber === undefined ? {} : { blockNumber }),
+        })
+      );
+    }
+    if (matching) {
+      expect(quote).toHaveProperty("walletExecution");
+      for (const address of [market, facet, yt]) expect(getCode).toHaveBeenCalledWith({ address });
+      expect(simulateFlashprofitsTrade).toHaveBeenCalledWith(
+        expect.objectContaining({
+          approvals: [{ token: inputToken, spender: pendleRouter }],
+        })
+      );
+    } else {
+      expect(quote).not.toHaveProperty("walletExecution");
+      expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
+    }
+  }
+);

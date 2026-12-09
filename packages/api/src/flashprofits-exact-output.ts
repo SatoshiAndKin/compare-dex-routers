@@ -17,6 +17,13 @@ import { recordFlashprofitsRequest } from "./metrics.js";
 
 const provider = "Flashprofits Electric";
 const router = "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45";
+const pendleLiquidityRouter: Address = "0x888888888889758F76e7103c6CbF23ABbF58F946";
+const pendleLiquidityRouterAbi = parseAbi([
+  "function selectorToFacet(bytes4 selector) view returns (address)",
+]);
+const pendleMarketAbi = parseAbi([
+  "function readTokens() view returns (address sy, address pt, address yt)",
+]);
 const settlementAbi = parseAbi([
   "struct Branch { uint8 venue; bytes path; uint256 output; }",
   "function swap(address inputToken, address outputToken, uint256 exactOutput, uint256 maxInput, uint256 deadline, Branch[] branches) payable returns (uint256 spent)",
@@ -74,6 +81,30 @@ const venues = {
   },
   curve_tri_crypto_ng_mint: { id: 32, label: "Curve Tricrypto NG mint", encoding: "inverseHint" },
   curve_tri_crypto_ng_burn: { id: 33, label: "Curve Tricrypto NG burn", encoding: "inverseHint" },
+  pendle_sy_to_lp: {
+    id: 34,
+    label: "Pendle V2 SY to LP",
+    encoding: "inverseHint",
+    selector: "0x58bda475",
+  },
+  pendle_pt_to_lp: {
+    id: 35,
+    label: "Pendle V2 PT to LP",
+    encoding: "inverseHint",
+    selector: "0x4e390267",
+  },
+  pendle_lp_to_sy: {
+    id: 36,
+    label: "Pendle V2 LP to SY",
+    encoding: "inverseHint",
+    selector: "0xd13b4fdc",
+  },
+  pendle_lp_to_pt: {
+    id: 37,
+    label: "Pendle V2 LP to PT",
+    encoding: "inverseHint",
+    selector: "0x6b77ac9e",
+  },
   pendle_sy_to_pt: { id: 12, label: "Pendle V2 SY to PT", encoding: "pool" },
 } as const;
 const venueSchema = z.enum(
@@ -147,6 +178,12 @@ function validSegment(
       : venue.startsWith("curve_tri_crypto_")
         ? 3
         : undefined;
+    const validLpEndpoints =
+      venue === "pendle_sy_to_lp" || venue === "pendle_pt_to_lp"
+        ? sameAddress(pool, outputToken)
+        : venue === "pendle_lp_to_sy" || venue === "pendle_lp_to_pt"
+          ? sameAddress(pool, inputToken)
+          : true;
     const validIndices =
       lpMint || lpBurn
         ? i < j &&
@@ -162,6 +199,7 @@ function validSegment(
       path.slice(0, 40) === outputToken.slice(2).toLowerCase() &&
       path.slice(40, 80) === pools[0]?.slice(2).toLowerCase() &&
       validIndices &&
+      validLpEndpoints &&
       BigInt(`0x${path.slice(84, 148)}`) === branchInput &&
       path.slice(148) === inputToken.slice(2).toLowerCase()
     );
@@ -398,6 +436,43 @@ export async function fetchStrictExactOutput(
           pendleAssets.push("0x263833d47ea3fa4a30f269323aba6a107f9eb14c");
         }
       }
+      await Promise.all(
+        segments.map(async (segment, index) => {
+          const venue = venues[segment.venue];
+          if (!("selector" in venue)) return;
+          const market = segment.pools[0];
+          if (!market || !sameAddress(spenders[index], pendleLiquidityRouter))
+            throw new Error("Unexpected Pendle liquidity router or market.");
+          const facetCall = {
+            address: pendleLiquidityRouter,
+            abi: pendleLiquidityRouterAbi,
+            functionName: "selectorToFacet" as const,
+            args: [venue.selector] as const,
+          };
+          const [pinnedFacet, activeFacet, [sy, pt, yt]] = await Promise.all([
+            client.readContract({ ...facetCall, blockNumber: BigInt(blockNumber) }),
+            client.readContract(facetCall),
+            client.readContract({
+              address: market,
+              abi: pendleMarketAbi,
+              functionName: "readTokens",
+              blockNumber: BigInt(blockNumber),
+            }),
+          ]);
+          const mint = segment.venue.endsWith("_to_lp");
+          const coin =
+            segment.venue === "pendle_sy_to_lp" || segment.venue === "pendle_lp_to_sy" ? sy : pt;
+          if (
+            sameAddress(pinnedFacet, zeroAddress) ||
+            !sameAddress(pinnedFacet, activeFacet) ||
+            !sameAddress(mint ? segment.tokens[0] : segment.tokens[1], coin)
+          )
+            throw new Error("Pendle liquidity facet or token identity could not be verified.");
+          pendleAssets.push(
+            ...[market, activeFacet, yt].map((address) => address.toLowerCase() as Address)
+          );
+        })
+      );
       const verifiedTargets = new Set([...uniqueSpenders, ...hooks, ...pendleAssets]);
       await Promise.all(
         [...verifiedTargets].map(async (spender) => {
