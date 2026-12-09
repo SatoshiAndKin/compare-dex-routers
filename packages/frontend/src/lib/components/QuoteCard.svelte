@@ -163,12 +163,12 @@
               >
                 Deploy and set up Flashprofits
               </button>
-              <small>
-                {quote.wallet_setup.contract.kind === "shared"
-                  ? `Next: deploy the ${quote.wallet_setup.contract.label}. Your wallet pays gas.`
-                  : "Next: create your wallet executor. Your wallet pays gas."}
-              </small>
             </div>
+            <p class="wallet-check">
+              {quote.wallet_setup.contract.kind === "shared"
+                ? `Next: deploy the ${quote.wallet_setup.contract.label}. Your wallet pays gas.`
+                : "Next: create your wallet executor. Your wallet pays gas."}
+            </p>
           {:else if quote.wallet_setup_error}
             <p role="status">{quote.wallet_setup_error}</p>
           {/if}
