@@ -79,14 +79,22 @@ Kubernetes readiness replaces Docker health checks for production routing.
 Set `FLASHPROFITS_BASE_URL` on the API to enable Flashprofits Electric and
 Direct for Ethereum. Production uses the private ClusterIP hostname. Verify
 Flashprofits `/ready`, a quote from the CDR API pod, and both provider results
-through CDR `/api/quote` before rollout acceptance. Unset the URL to disable
-both providers. After the verified Ethereum interpreter is live, an ordinary
-wallet can deploy the shared factory from a Flashprofits quote if the factory
-address is empty. The first wallet pays the deployment gas. Later wallets only
-need to create their own executors. The API checks the factory's deployed bytecode
-before offering executor setup. Set both `FLASHPROFITS_WALLET_FACTORY` and
-`FLASHPROFITS_WALLET_FACTORY_CODE_HASH` to override the default with an existing
-verified deployment. Prices can be ranked while wallet execution is unavailable.
+through CDR `/api/quote` before rollout acceptance. Release the Flashprofits
+quote API with `execution.requiredContracts` before the CDR update. Unset the
+URL to disable both providers.
+
+On Ethereum a connected wallet can start with empty Flashprofits contract
+addresses. Select Electric and use **Deploy and set up Flashprofits** in the
+trade action area. CDR offers one transaction at a time for the interpreter,
+the shared factory, the wallet executor, and any missing contracts the route
+requires. The wallet that confirms a transaction pays its gas. CDR checks
+deployed code and refreshes the quote after each step. A successful wallet
+simulation is required before approval or swap.
+
+Set both `FLASHPROFITS_WALLET_FACTORY` and
+`FLASHPROFITS_WALLET_FACTORY_CODE_HASH` to use an existing verified factory in
+place of the default. Custom factory addresses must already contain the
+configured bytecode.
 
 Deploy the Flashprofits blocked-list endpoint before enabling the CDR mirror.
 CDR reads `/api/v1/blocked-tokenlist.json` from `FLASHPROFITS_BASE_URL`.
@@ -98,12 +106,13 @@ CDR also uses `FLASHPROFITS_BASE_URL` to get the allowed tokens from
 tokens after Flashprofits publishes a routing graph. CDR allows 12 seconds
 for the allowed source, including a cold metadata load.
 
-When updating the default factory, run `forge build src --no-cache` with
-Flashprofits' pinned toolchain. From the CDR checkout, run
-`pnpm run generate:flashprofits-factory` with the
-`WalletAmountFlowFactory.json` artifact path and the interpreter address as
-arguments. Verify the generated address and runtime hash with Ethereum
-`eth_call` before publishing the update.
+When updating Flashprofits deployment data, use the pinned Flashprofits
+revision and run `forge build src --no-cache` in its `flashprofits-7702`
+project. From the CDR checkout, run
+`pnpm run generate:flashprofits-factory /path/to/contracts/flashprofits-7702`.
+The generator checks the shared contracts against the addresses, salts, and
+runtime hashes in Flashprofits' deployment manifest. Rehearse the wallet
+setup on a fork and check the factory runtime before publishing the update.
 
 The production URL is `https://compare-dex-routers.shorthair-fir.ts.net/`, with
 the API under `/api` on the same origin. Connect to Tailscale before checking it.

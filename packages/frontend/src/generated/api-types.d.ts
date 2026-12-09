@@ -345,11 +345,23 @@ export interface components {
       wallet_setup?: {
         to: string;
         data: string;
-        factory?: {
-          address: string;
-          code_hash: string;
-        };
+        contract:
+          | {
+              /** @enum {string} */
+              kind: "shared";
+              label: string;
+              address: string;
+              code_hash: string;
+              deployer_code_hash: string;
+            }
+          | {
+              /** @enum {string} */
+              kind: "executor";
+              address: string;
+              interpreter: string;
+            };
       };
+      wallet_setup_error?: string;
       route: {
         nodes: {
           address: string;

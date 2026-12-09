@@ -3,6 +3,8 @@ import type { Address, Hex, PublicClient } from "viem";
 import { z } from "zod";
 import type { QuoteResult } from "./quote-response.js";
 import {
+  FlashprofitsSetupError,
+  flashprofitsRouteSetup,
   flashprofitsTransaction,
   flashprofitsWallet,
   type WalletBinding,
@@ -48,6 +50,7 @@ const routeResult = z.discriminatedUnion("status", [
           account: address,
           plan: bytes,
           nativeExecutionCost: amount,
+          requiredContracts: z.array(address).optional(),
           approvals: z.array(z.object({ token: address, spender: address })),
         })
         .nullish(),
@@ -68,6 +71,7 @@ export type FlashprofitsPrice = {
   outputAmount: bigint;
   route: QuoteResult["route"];
   wallet_setup?: QuoteResult["wallet_setup"];
+  wallet_setup_error?: string;
   walletExecution?: NonNullable<QuoteResult["execution"]>;
   walletSimulation?: { gasUsed: bigint; approvalGasUsed: bigint; outputAmount: bigint };
 };
@@ -110,16 +114,17 @@ async function price(
       })),
     },
   };
-  if (wallet?.kind === "setup")
-    return { ...quote, wallet_setup: { to: wallet.to, data: wallet.data } };
-  if (wallet?.kind === "deployFactory")
-    return {
-      ...quote,
-      wallet_setup: { to: wallet.to, data: wallet.data, factory: wallet.factory },
-    };
+  if (wallet?.kind === "setup") return { ...quote, wallet_setup: wallet.action };
+  if (wallet?.kind === "blocked") return { ...quote, wallet_setup_error: wallet.reason };
   const plan = result.route.execution;
   if (!wallet || !plan || !client || plan.account.toLowerCase() !== wallet.account.toLowerCase())
     return quote;
+  try {
+    const setup = await flashprofitsRouteSetup(client, plan.requiredContracts ?? []);
+    if (setup) return { ...quote, wallet_setup: setup };
+  } catch (error) {
+    return { ...quote, wallet_setup_error: setupError(error) };
+  }
   try {
     const nativeExecutionCost = BigInt(plan.nativeExecutionCost);
     const tx = flashprofitsTransaction(wallet, swap, inputAmount, nativeExecutionCost, plan.plan);
@@ -156,6 +161,12 @@ async function price(
   }
 }
 
+function setupError(error: unknown): string {
+  if (error instanceof FlashprofitsSetupError) return error.message;
+  logger.debug({ error }, "Flashprofits setup check failed");
+  return "Flashprofits setup could not be verified. Refresh quotes to try again.";
+}
+
 export async function fetchFlashprofitsPrices(
   baseUrl: string,
   swap: SwapParams,
@@ -165,7 +176,10 @@ export async function fetchFlashprofitsPrices(
 ): Promise<Array<FlashprofitsPrice | FlashprofitsFailure>> {
   try {
     const wallet =
-      client && (await flashprofitsWallet(client, swap.swapperAccount).catch(() => null));
+      client &&
+      (await flashprofitsWallet(client, swap.swapperAccount).catch(
+        (error: unknown): WalletBinding => ({ kind: "blocked", reason: setupError(error) })
+      ));
     signal?.throwIfAborted();
     const url = new URL("/api/v2/swap-quote", baseUrl);
     url.searchParams.set("inputToken", swap.inputToken);

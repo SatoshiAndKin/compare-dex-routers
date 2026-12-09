@@ -240,6 +240,7 @@ async function requestQuotes(
                 }
               : null,
         ...("wallet_setup" in quote && { wallet_setup: quote.wallet_setup }),
+        ...("wallet_setup_error" in quote && { wallet_setup_error: quote.wallet_setup_error }),
         route: quote.route ?? null,
         ...(routeBlocks.has(quote) ? { blocked_tokens: routeBlocks.get(quote) } : {}),
         gas_used:

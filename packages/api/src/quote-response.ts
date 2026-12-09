@@ -46,10 +46,20 @@ const QuoteSchema = z.object({
   wallet_setup: z
     .object({
       to: address,
-      data: z.string().regex(/^0x(?:[a-fA-F0-9]{2})*$/),
-      factory: z.object({ address, code_hash: z.string().regex(/^0x[a-fA-F0-9]{64}$/) }).optional(),
+      data: z.string().regex(/^0x(?:[a-f0-9]{2})*$/i),
+      contract: z.discriminatedUnion("kind", [
+        z.object({
+          kind: z.literal("shared"),
+          label: z.string(),
+          address,
+          code_hash: z.string().regex(/^0x[a-f0-9]{64}$/i),
+          deployer_code_hash: z.string().regex(/^0x[a-f0-9]{64}$/i),
+        }),
+        z.object({ kind: z.literal("executor"), address, interpreter: address }),
+      ]),
     })
     .optional(),
+  wallet_setup_error: z.string().optional(),
   route: z
     .object({
       nodes: z.array(z.object({ address, symbol: z.string().optional() })),

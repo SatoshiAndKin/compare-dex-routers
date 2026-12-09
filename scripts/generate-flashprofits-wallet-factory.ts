@@ -1,4 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { format, resolveConfig } from "prettier";
 import {
@@ -10,56 +12,112 @@ import {
   keccak256,
   padHex,
   zeroHash,
+  type Address,
   type Hex,
 } from "viem";
 
-const [artifactPath, interpreterAddress] = process.argv.slice(2);
-if (!artifactPath || !interpreterAddress)
-  throw new Error("Pass the WalletAmountFlowFactory Foundry artifact and the interpreter address");
+const [project] = process.argv.slice(2);
+if (!project) throw new Error("Pass the path to a built Flashprofits flashprofits-7702 project");
 
+const revision = execFileSync("git", ["rev-parse", "HEAD"], {
+  cwd: project,
+  encoding: "utf8",
+}).trim();
 const deployer = "0x4e59b44847b379578588920cA78FbF26c0B4956C";
 const deployerCodeHash = "0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989";
-const interpreter = getAddress(interpreterAddress);
-const artifact = JSON.parse(readFileSync(artifactPath, "utf8")) as {
-  metadata: { settings: { compilationTarget: Record<string, string> } };
+const deployments = readFileSync(join(project, "deployments.toml"), "utf8");
+
+function manifestHex(manifest: string, key: string): Hex {
+  const value = manifest.match(new RegExp(`^${key}\\s*=\\s*"(0x[0-9a-fA-F]+)"`, "m"))?.[1];
+  if (!value) throw new Error(`Missing deployment manifest value: ${key}`);
+  return value.toLowerCase() as Hex;
+}
+
+type Artifact = {
+  abi: { type: string; inputs?: { type: string }[] }[];
   bytecode: { object: Hex };
   deployedBytecode: {
     object: Hex;
-    immutableReferences: Record<string, { start: number; length: number }[]>;
+    immutableReferences?: Record<string, { start: number; length: number }[]>;
   };
+  ast: { nodes: { name?: string; nodes?: { id: number; name?: string; mutability?: string }[] }[] };
 };
-const targets = Object.values(artifact.metadata.settings.compilationTarget);
-const immutables = Object.values(artifact.deployedBytecode.immutableReferences);
-if (targets.length !== 1 || targets[0] !== "WalletAmountFlowFactory" || immutables.length !== 1)
-  throw new Error("Expected a WalletAmountFlowFactory artifact with one interpreter immutable");
 
-const interpreterWord = padHex(interpreter, { size: 32 });
-const interpreterBytes = hexToBytes(interpreterWord);
-const runtime = hexToBytes(artifact.deployedBytecode.object);
-const references = immutables[0] ?? [];
-if (!references.length) throw new Error("The factory omits the interpreter reference");
-for (const { start, length } of references) {
-  if (
-    (length !== 20 && length !== 32) ||
-    start < 0 ||
-    start + length > runtime.length ||
-    runtime.slice(start, start + length).some((value) => value !== 0)
-  )
-    throw new Error("Invalid interpreter immutable reference");
-  runtime.set(interpreterBytes.slice(-length), start);
+function deployment(
+  source: string,
+  name: string,
+  salt: Hex,
+  constructorArgs: Address[] = [],
+  immutables: Record<string, Address> = {}
+) {
+  const artifact = JSON.parse(
+    readFileSync(join(project, "out", source, `${name}.json`), "utf8")
+  ) as Artifact;
+  const inputs = artifact.abi.find((entry) => entry.type === "constructor")?.inputs ?? [];
+  if (inputs.length !== constructorArgs.length || inputs.some((input) => input.type !== "address"))
+    throw new Error(`Unexpected ${name} constructor signature`);
+  const initCode = concatHex([
+    artifact.bytecode.object,
+    ...constructorArgs.map((arg) => padHex(arg)),
+  ]);
+  const address = getCreate2Address({ from: deployer, salt, bytecode: initCode });
+  const runtime = hexToBytes(artifact.deployedBytecode.object);
+  const declarations =
+    artifact.ast.nodes
+      .find((node) => node.name === name)
+      ?.nodes?.filter((node) => node.mutability === "immutable") ?? [];
+  for (const [id, refs] of Object.entries(artifact.deployedBytecode.immutableReferences ?? {})) {
+    const declaration = declarations.find((node) => String(node.id) === id)?.name;
+    const value = declaration === "ORIGINAL" ? address : declaration && immutables[declaration];
+    if (!value) throw new Error(`Unknown ${name} immutable declaration ${id}`);
+    for (const { start, length } of refs) {
+      if (
+        (length !== 20 && length !== 32) ||
+        start < 0 ||
+        start + length > runtime.length ||
+        runtime.slice(start, start + length).some((byte) => byte !== 0)
+      )
+        throw new Error(`Invalid ${name} immutable reference`);
+      runtime.set(hexToBytes(padHex(value, { size: length })), start);
+    }
+  }
+  return {
+    address,
+    codeHash: keccak256(bytesToHex(runtime)),
+    deploymentData: concatHex([salt, initCode]),
+  };
 }
 
-const initCode = concatHex([artifact.bytecode.object, interpreterWord]);
+// These are the shared contracts used by the Flashprofits wallet quote runtime.
+const specs = [
+  ["amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
+  ["callback_swap_borrower", "CallbackSwapBorrower", "swap callback contract"],
+  ["manager_unlock_borrower", "ManagerUnlockBorrower", "pool manager callback contract"],
+] as const;
+const sharedContracts = specs.map(([key, name, label]) => {
+  const spec = deployment(`${name}.sol`, name, manifestHex(deployments, `${key}_salt`));
+  if (
+    spec.address.toLowerCase() !== manifestHex(deployments, key) ||
+    spec.codeHash !== manifestHex(deployments, `${key}_runtime_code_hash`)
+  )
+    throw new Error(`${name} does not match Flashprofits deployments.toml`);
+  return { ...spec, label };
+});
+const interpreter = getAddress(manifestHex(deployments, "amount_flow_executor"));
 const factory = {
-  interpreter: interpreter.toLowerCase() as Hex,
+  interpreter: interpreter.toLowerCase(),
   deployer,
   deployerCodeHash,
-  address: getCreate2Address({ from: deployer, salt: zeroHash, bytecode: initCode }),
-  codeHash: keccak256(bytesToHex(runtime)),
-  deploymentData: concatHex([zeroHash, initCode]),
+  ...deployment("WalletAmountFlow.sol", "WalletAmountFlowFactory", zeroHash, [interpreter], {
+    interpreter,
+  }),
 };
+
 const filepath = fileURLToPath(
   new URL("../packages/api/src/flashprofits-wallet-factory.generated.ts", import.meta.url)
 );
-const source = `// Generated by scripts/generate-flashprofits-wallet-factory.ts from the Flashprofits Forge build.\nexport const walletFactory = ${JSON.stringify(factory, null, 2)} as const;\n`;
+const source = `// Generated from Flashprofits ${revision} by scripts/generate-flashprofits-wallet-factory.ts.
+export const walletFactory = ${JSON.stringify(factory, null, 2)} as const;
+export const sharedContracts = ${JSON.stringify(sharedContracts, null, 2)} as const;
+`;
 writeFileSync(filepath, await format(source, { ...(await resolveConfig(filepath)), filepath }));
