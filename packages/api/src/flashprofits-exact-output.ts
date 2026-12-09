@@ -1,9 +1,10 @@
-import type { SwapParams } from "@spandex/core";
+import { isNativeToken, type SwapParams } from "@spandex/core";
 import {
   encodeFunctionData,
   keccak256,
   maxUint256,
   parseAbi,
+  zeroAddress,
   type Address,
   type Hex,
   type PublicClient,
@@ -18,7 +19,7 @@ const provider = "Flashprofits Electric";
 const router = "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45";
 const settlementAbi = parseAbi([
   "struct Branch { uint8 venue; bytes path; uint256 output; }",
-  "function swap(address inputToken, address outputToken, uint256 exactOutput, uint256 maxInput, uint256 deadline, Branch[] branches) returns (uint256 spent)",
+  "function swap(address inputToken, address outputToken, uint256 exactOutput, uint256 maxInput, uint256 deadline, Branch[] branches) payable returns (uint256 spent)",
   "function router() view returns (address)",
   "function executionTarget(uint8 venue, bytes path) view returns (address)",
 ]);
@@ -44,6 +45,8 @@ const venues = {
   uniswap_v4: { id: 9, label: "Uniswap V4", encoding: "v4" },
   vault_mint: { id: 10, label: "ERC-4626 mint", encoding: "pool" },
   vault_withdraw: { id: 11, label: "ERC-4626 withdraw", encoding: "pool" },
+  wrapped_ether: { id: 14, label: "Wrapped Ether", encoding: "pool" },
+  uniswap_v1: { id: 15, label: "Uniswap V1", encoding: "pool" },
   aero_slipstream: { id: 13, label: "Aero Slipstream", encoding: "poolPath" },
   pendle_sy_to_pt: { id: 12, label: "Pendle V2 SY to PT", encoding: "pool" },
 } as const;
@@ -109,6 +112,11 @@ export async function fetchStrictExactOutput(
     const { route, blockHash, blockNumber } = schema.parse(await response.json());
     if (!route) throw new Error("No native Exact Output route is available.");
     const { inputAmount, outputAmount, maxInputAmount, branches } = route;
+    const nativeInput = isNativeToken(swap.inputToken);
+    const inputToken = nativeInput ? zeroAddress : swap.inputToken;
+    const outputToken = isNativeToken(swap.outputToken) ? zeroAddress : swap.outputToken;
+    const displayToken = (token: Address): Address =>
+      token === zeroAddress ? "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" : token;
     const expectedCap = (inputAmount * BigInt(10_000 + swap.slippageBps) + 9_999n) / 10_000n;
     const liquidityKeys = branches.flatMap((branch) =>
       branch.venue === "uniswap_v4"
@@ -118,30 +126,36 @@ export async function fetchStrictExactOutput(
     const validPaths = branches.every(({ venue, tokens, pools, reversePath }) => {
       if (
         pools.length !== tokens.length - 1 ||
-        !sameAddress(tokens[0], swap.inputToken) ||
-        !sameAddress(tokens.at(-1), swap.outputToken)
+        !sameAddress(tokens[0], inputToken) ||
+        !sameAddress(tokens.at(-1), outputToken)
       )
         return false;
 
+      const allowsNative =
+        venue === "uniswap_v4" || venue === "wrapped_ether" || venue === "uniswap_v1";
+      if (!allowsNative && tokens.includes(zeroAddress)) return false;
       const { encoding } = venues[venue];
       const path = reversePath.slice(2).toLowerCase();
       if (encoding === "pool") {
         return (
           pools.length === 1 &&
           path.length === 122 &&
-          path.slice(0, 40) === swap.outputToken.slice(2).toLowerCase() &&
+          path.slice(0, 40) === outputToken.slice(2).toLowerCase() &&
           path.slice(40, 80) === pools[0]?.slice(2).toLowerCase() &&
           /^(00|01)$/.test(path.slice(80, 82)) &&
-          path.slice(82) === swap.inputToken.slice(2).toLowerCase()
+          path.slice(82) === inputToken.slice(2).toLowerCase()
         );
       }
 
       if (encoding === "v4") {
         return (
           pools.length === 1 &&
-          path.length === 92 &&
-          path.slice(0, 40) === swap.outputToken.slice(2).toLowerCase() &&
-          path.slice(52) === swap.inputToken.slice(2).toLowerCase()
+          (path.length === 92 ||
+            (path.length === 132 &&
+              !sameAddress(pools[0], zeroAddress) &&
+              path.slice(52, 92) === pools[0]?.slice(2).toLowerCase())) &&
+          path.slice(0, 40) === outputToken.slice(2).toLowerCase() &&
+          path.slice(-40) === inputToken.slice(2).toLowerCase()
         );
       }
 
@@ -190,14 +204,14 @@ export async function fetchStrictExactOutput(
       outputAmount,
       maxInputAmount,
       route: {
-        nodes: tokens.map((token) => ({ address: token })),
+        nodes: tokens.map((token) => ({ address: displayToken(token) })),
         edges: branches.flatMap((branch) =>
           branch.pools.map((pool, index) => {
             const [source, target] = branch.tokens.slice(index, index + 2);
             if (!source || !target) throw new Error("Flashprofits returned an incomplete path.");
             return {
-              source,
-              target,
+              source: displayToken(source),
+              target: displayToken(target),
               address: pool,
               key: venues[branch.venue].label,
               value: Number(branch.inputAmount),
@@ -256,8 +270,14 @@ export async function fetchStrictExactOutput(
       const uniqueSpenders = [
         ...new Set(spenders.map((spender) => spender.toLowerCase() as Address)),
       ];
+      const hooks = branches.flatMap(({ pools: [hook], venue, reversePath }) =>
+        hook && venue === "uniswap_v4" && reversePath.length === 134
+          ? [hook.toLowerCase() as Address]
+          : []
+      );
+      const verifiedTargets = new Set([...uniqueSpenders, ...hooks]);
       await Promise.all(
-        uniqueSpenders.map(async (spender) => {
+        [...verifiedTargets].map(async (spender) => {
           const runtime = await client.getCode({ address: spender });
           if (!runtime || keccak256(runtime).toLowerCase() !== expectedHashes.get(spender))
             throw new Error("An Exact Output venue runtime could not be verified.");
@@ -269,16 +289,16 @@ export async function fetchStrictExactOutput(
           abi: settlementAbi,
           functionName: "swap",
           args: [
-            swap.inputToken,
-            swap.outputToken,
+            inputToken,
+            outputToken,
             outputAmount,
             maxInputAmount,
             block.timestamp + 180n,
             executionBranches,
           ],
         }),
-        value: 0n,
-        approval: { token: swap.inputToken, spender: to },
+        value: nativeInput ? maxInputAmount : 0n,
+        approval: nativeInput ? null : { token: inputToken, spender: to },
       };
       signal?.throwIfAborted();
       const simulation = await simulateFlashprofitsTrade({
@@ -288,9 +308,11 @@ export async function fetchStrictExactOutput(
         inputAmount: maxInputAmount,
         outputAmount,
         nativeExecutionCost: 0n,
-        assets: tokens,
+        assets: tokens.map(displayToken),
         strictOutput: true,
-        approvals: uniqueSpenders.map((spender) => ({ token: swap.inputToken, spender })),
+        approvals: nativeInput
+          ? []
+          : uniqueSpenders.map((spender) => ({ token: inputToken, spender })),
       });
       return [
         {
@@ -302,7 +324,7 @@ export async function fetchStrictExactOutput(
           },
           walletExecution: {
             ...tx,
-            value: "0",
+            value: tx.value.toString(),
             wallet_simulation: {
               effects: simulation.effects,
               gas: simulation.gas.toString(),
