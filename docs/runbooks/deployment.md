@@ -110,7 +110,11 @@ USDC-to-10-wstETH split in that environment and check actual spend and refund.
 
 Set `FLASHPROFITS_EXACT_OUTPUT_ADDRESS`, `FLASHPROFITS_EXACT_OUTPUT_CODE_HASH`,
 and `FLASHPROFITS_EXACT_OUTPUT_ROUTER_CODE_HASH` only after verifying the
-deployed settlement runtime and its bound router. With no verified runtime,
+deployed settlement runtime and its bound Uniswap V3 router. Set
+`FLASHPROFITS_EXACT_OUTPUT_ROUTER_CODE_HASHES` to a JSON object that maps each
+additional execution target address to its verified runtime hash. CDR checks
+the actual targets used by the quote. A quote with an unverified target
+still displays estimated spend and the cap. With no verified runtime,
 CDR can show the strict quote with execution unavailable. Before retiring the
 legacy Flashprofits request, check the deployed CDR version and verify that its
 Exact Output request uses the strict endpoint. Keep the legacy request through

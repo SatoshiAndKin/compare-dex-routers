@@ -17,9 +17,10 @@ import { recordFlashprofitsRequest } from "./metrics.js";
 const provider = "Flashprofits Electric";
 const router = "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45";
 const settlementAbi = parseAbi([
-  "struct Branch { bytes path; uint256 output; }",
+  "struct Branch { uint8 venue; bytes path; uint256 output; }",
   "function swap(address inputToken, address outputToken, uint256 exactOutput, uint256 maxInput, uint256 deadline, Branch[] branches) returns (uint256 spent)",
   "function router() view returns (address)",
+  "function executionTarget(uint8 venue, bytes path) view returns (address)",
 ]);
 const address = z.custom<Address>(
   (value) => typeof value === "string" && /^0x[0-9a-f]{40}$/i.test(value)
@@ -30,6 +31,25 @@ const raw = z
   .regex(/^[1-9]\d{0,77}$/)
   .transform(BigInt)
   .refine((value) => value <= maxUint256);
+const venues = {
+  uniswap_v3: { id: 0, label: "Uniswap V3", encoding: "v3" },
+  uniswap_v2: { id: 1, label: "Uniswap V2", encoding: "v2" },
+  sushi_v2: { id: 2, label: "SushiSwap V2", encoding: "v2" },
+  shiba_swap: { id: 3, label: "ShibaSwap", encoding: "v2" },
+  crypto_com: { id: 4, label: "Crypto.com DeFi Swap", encoding: "v2" },
+  pancake_v3: { id: 5, label: "PancakeSwap V3", encoding: "v3" },
+  sushi_v3: { id: 6, label: "SushiSwap V3", encoding: "v3" },
+  fluid: { id: 7, label: "Fluid", encoding: "pool" },
+  maverick_v2: { id: 8, label: "Maverick V2", encoding: "pool" },
+  uniswap_v4: { id: 9, label: "Uniswap V4", encoding: "v4" },
+  vault_mint: { id: 10, label: "ERC-4626 mint", encoding: "pool" },
+  vault_withdraw: { id: 11, label: "ERC-4626 withdraw", encoding: "pool" },
+} as const;
+const venueSchema = z.enum(
+  Object.keys(venues) as [keyof typeof venues, ...(keyof typeof venues)[]]
+);
+const routerHashes = z.record(address, hash);
+
 const schema = z.object({
   blockNumber: z.number().int().positive(),
   blockHash: hash,
@@ -41,9 +61,9 @@ const schema = z.object({
       branches: z
         .array(
           z.object({
+            venue: venueSchema.default("uniswap_v3"),
             reversePath: z.custom<Hex>(
-              (value) =>
-                typeof value === "string" && /^0x[0-9a-f]{40}(?:[0-9a-f]{46}){1,5}$/i.test(value)
+              (value) => typeof value === "string" && /^0x(?:[0-9a-f]{2}){40,135}$/i.test(value)
             ),
             tokens: z.array(address).min(2).max(6),
             pools: z.array(address).min(1).max(5),
@@ -74,6 +94,7 @@ export async function fetchStrictExactOutput(
     url.searchParams.set("outputToken", swap.outputToken);
     url.searchParams.set("outputAmount", String(swap.outputAmount));
     url.searchParams.set("slippageBps", String(swap.slippageBps));
+    if (client) url.searchParams.set("account", swap.swapperAccount);
     if (maxHops !== undefined) url.searchParams.set("maxHops", String(maxHops));
     const response = await fetch(url, {
       headers: { accept: "application/json" },
@@ -87,19 +108,50 @@ export async function fetchStrictExactOutput(
     if (!route) throw new Error("No native Exact Output route is available.");
     const { inputAmount, outputAmount, maxInputAmount, branches } = route;
     const expectedCap = (inputAmount * BigInt(10_000 + swap.slippageBps) + 9_999n) / 10_000n;
-    const pools = branches.flatMap((branch) => branch.pools.map((pool) => pool.toLowerCase()));
-    const validPaths = branches.every(({ tokens, pools, reversePath }) => {
-      const reversed = tokens.toReversed();
+    const liquidityKeys = branches.flatMap((branch) =>
+      branch.venue === "uniswap_v4"
+        ? [`uniswap_v4:${branch.reversePath.toLowerCase()}`]
+        : branch.pools.map((pool) => pool.toLowerCase())
+    );
+    const validPaths = branches.every(({ venue, tokens, pools, reversePath }) => {
+      if (
+        pools.length !== tokens.length - 1 ||
+        !sameAddress(tokens[0], swap.inputToken) ||
+        !sameAddress(tokens.at(-1), swap.outputToken)
+      )
+        return false;
+
+      const { encoding } = venues[venue];
+      const path = reversePath.slice(2).toLowerCase();
+      if (encoding === "pool") {
+        return (
+          pools.length === 1 &&
+          path.length === 122 &&
+          path.slice(0, 40) === swap.outputToken.slice(2).toLowerCase() &&
+          path.slice(40, 80) === pools[0]?.slice(2).toLowerCase() &&
+          /^(00|01)$/.test(path.slice(80, 82)) &&
+          path.slice(82) === swap.inputToken.slice(2).toLowerCase()
+        );
+      }
+
+      if (encoding === "v4") {
+        return (
+          pools.length === 1 &&
+          path.length === 92 &&
+          path.slice(0, 40) === swap.outputToken.slice(2).toLowerCase() &&
+          path.slice(52) === swap.inputToken.slice(2).toLowerCase()
+        );
+      }
+
+      const step = encoding === "v3" ? 46 : 40;
       return (
-        pools.length === tokens.length - 1 &&
-        reversePath.length === 42 + 46 * pools.length &&
-        sameAddress(tokens[0], swap.inputToken) &&
-        sameAddress(tokens.at(-1), swap.outputToken) &&
-        reversed.every(
-          (token, index) =>
-            reversePath.slice(2 + 46 * index, 42 + 46 * index).toLowerCase() ===
-            token.slice(2).toLowerCase()
-        )
+        path.length === 40 + step * pools.length &&
+        tokens
+          .toReversed()
+          .every(
+            (token, index) =>
+              path.slice(step * index, 40 + step * index) === token.slice(2).toLowerCase()
+          )
       );
     });
     if (
@@ -107,7 +159,7 @@ export async function fetchStrictExactOutput(
       expectedCap !== maxInputAmount ||
       branches.reduce((sum, branch) => sum + branch.outputAmount, 0n) !== outputAmount ||
       branches.reduce((sum, branch) => sum + branch.inputAmount, 0n) !== inputAmount ||
-      pools.length !== new Set(pools).size ||
+      liquidityKeys.length !== new Set(liquidityKeys).size ||
       !validPaths
     )
       throw new Error("Flashprofits returned inconsistent Exact Output terms.");
@@ -129,7 +181,7 @@ export async function fetchStrictExactOutput(
               source,
               target,
               address: pool,
-              key: "Uniswap V3",
+              key: venues[branch.venue].label,
               value: Number(branch.inputAmount),
             };
           })
@@ -141,25 +193,58 @@ export async function fetchStrictExactOutput(
     const expectedRouterCode = hash.safeParse(
       process.env.FLASHPROFITS_EXACT_OUTPUT_ROUTER_CODE_HASH
     );
-    if (!client || !executor.success || !expectedCode.success || !expectedRouterCode.success)
-      return [quote];
+    if (!client || !executor.success || !expectedCode.success) return [quote];
     const to = executor.data;
     try {
-      const [code, routerCode, boundRouter, block] = await Promise.all([
+      const executionBranches = branches.map((branch) => ({
+        venue: venues[branch.venue].id,
+        path: branch.reversePath,
+        output: branch.outputAmount,
+      }));
+      const additionalHashes = routerHashes.parse(
+        JSON.parse(process.env.FLASHPROFITS_EXACT_OUTPUT_ROUTER_CODE_HASHES ?? "{}")
+      );
+      const expectedHashes = new Map(
+        Object.entries(additionalHashes).map(([target, hash]) => [
+          target.toLowerCase(),
+          hash.toLowerCase(),
+        ])
+      );
+      if (expectedRouterCode.success) {
+        expectedHashes.set(router.toLowerCase(), expectedRouterCode.data.toLowerCase());
+      }
+      const [code, boundRouter, block] = await Promise.all([
         client.getCode({ address: to }),
-        client.getCode({ address: router }),
         client.readContract({ address: to, abi: settlementAbi, functionName: "router" }),
         client.getBlock({ blockNumber: BigInt(blockNumber) }),
       ]);
       if (
         !code ||
         keccak256(code).toLowerCase() !== expectedCode.data.toLowerCase() ||
-        !routerCode ||
-        keccak256(routerCode).toLowerCase() !== expectedRouterCode.data.toLowerCase() ||
         !sameAddress(router, boundRouter) ||
         block.hash?.toLowerCase() !== blockHash.toLowerCase()
       )
         throw new Error("Exact Output runtime or pinned block could not be verified.");
+      const spenders = await Promise.all(
+        executionBranches.map(({ venue, path }) =>
+          client.readContract({
+            address: to,
+            abi: settlementAbi,
+            functionName: "executionTarget",
+            args: [venue, path],
+          })
+        )
+      );
+      const uniqueSpenders = [
+        ...new Set(spenders.map((spender) => spender.toLowerCase() as Address)),
+      ];
+      await Promise.all(
+        uniqueSpenders.map(async (spender) => {
+          const runtime = await client.getCode({ address: spender });
+          if (!runtime || keccak256(runtime).toLowerCase() !== expectedHashes.get(spender))
+            throw new Error("An Exact Output venue runtime could not be verified.");
+        })
+      );
       const tx = {
         to,
         data: encodeFunctionData({
@@ -171,7 +256,7 @@ export async function fetchStrictExactOutput(
             outputAmount,
             maxInputAmount,
             block.timestamp + 180n,
-            branches.map((branch) => ({ path: branch.reversePath, output: branch.outputAmount })),
+            executionBranches,
           ],
         }),
         value: 0n,
@@ -187,7 +272,7 @@ export async function fetchStrictExactOutput(
         nativeExecutionCost: 0n,
         assets: tokens,
         strictOutput: true,
-        approvals: [{ token: swap.inputToken, spender: router }],
+        approvals: uniqueSpenders.map((spender) => ({ token: swap.inputToken, spender })),
       });
       return [
         {

@@ -759,54 +759,66 @@ describe("unified quote contract", () => {
     expect(response.status).toBe(400);
     expect(body).toMatchObject({ error: expect.stringContaining("6 decimal places") });
   });
-  it("uses the strict Flashprofits endpoint and exposes its exact amounts and cap", async () => {
-    const base = "https://flashprofits.example";
-    vi.stubEnv("FLASHPROFITS_BASE_URL", base);
-    const originalFetch = globalThis.fetch;
-    const fetchQuote = vi.fn((input: string | URL | Request, init?: RequestInit) => {
-      const url = new URL(String(input));
-      if (url.origin !== base) return originalFetch(input, init);
-      if (url.pathname !== "/api/v2/exact-output")
-        return Promise.resolve(new Response(null, { status: 404 }));
-      expect(url.searchParams.get("outputAmount")).toBe("1000000000000000000");
-      expect(url.searchParams.get("slippageBps")).toBe("50");
-      return Promise.resolve(
-        Response.json({
-          blockNumber: 26594113,
-          blockHash: `0x${"aa".repeat(32)}`,
-          route: {
-            inputAmount: "1000001",
-            outputAmount: "1000000000000000000",
-            maxInputAmount: "1005002",
-            branches: [
-              {
-                reversePath: `${WETH}000064${FROM.slice(2)}`,
-                inputAmount: "1000001",
-                outputAmount: "1000000000000000000",
-                tokens: [FROM, WETH],
-                pools: [ROUTER],
-              },
-            ],
-          },
-        })
-      );
-    });
-    vi.spyOn(globalThis, "fetch").mockImplementation(fetchQuote);
-    const { body } = await call({ mode: "exactOut", sender: "" });
-    expect(body.quotes).toMatchObject([
-      {
-        provider: "Flashprofits Electric",
-        mode: "exactOut",
-        execution: null,
-        output_amount_raw: "1000000000000000000",
-        input_amount_raw: "1000001",
-        max_input_amount_raw: "1005002",
-      },
-    ]);
-    expect(
-      fetchQuote.mock.calls.some(([input]) => String(input).startsWith(base + "/api/v2/swap-quote"))
-    ).toBe(false);
-  });
+  it.each([
+    ["uniswap_v3", "Uniswap V3", "000064"],
+    ["uniswap_v2", "Uniswap V2", ""],
+    ["fluid", "Fluid", ROUTER.slice(2) + "01"],
+    ["uniswap_v4", "Uniswap V4", "0001f400000a"],
+  ])(
+    "parses the strict Flashprofits %s path and exposes its amounts and cap",
+    async (venue, label, pathData) => {
+      const base = "https://flashprofits.example";
+      vi.stubEnv("FLASHPROFITS_BASE_URL", base);
+      const originalFetch = globalThis.fetch;
+      const fetchQuote = vi.fn((input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (url.origin !== base) return originalFetch(input, init);
+        if (url.pathname !== "/api/v2/exact-output")
+          return Promise.resolve(new Response(null, { status: 404 }));
+        expect(url.searchParams.get("outputAmount")).toBe("1000000000000000000");
+        expect(url.searchParams.get("slippageBps")).toBe("50");
+        return Promise.resolve(
+          Response.json({
+            blockNumber: 26594113,
+            blockHash: `0x${"aa".repeat(32)}`,
+            route: {
+              inputAmount: "1000001",
+              outputAmount: "1000000000000000000",
+              maxInputAmount: "1005002",
+              branches: [
+                {
+                  venue,
+                  reversePath: `${WETH}${pathData}${FROM.slice(2)}`,
+                  inputAmount: "1000001",
+                  outputAmount: "1000000000000000000",
+                  tokens: [FROM, WETH],
+                  pools: [ROUTER],
+                },
+              ],
+            },
+          })
+        );
+      });
+      vi.spyOn(globalThis, "fetch").mockImplementation(fetchQuote);
+      const { body } = await call({ mode: "exactOut", sender: "" });
+      expect(body.quotes).toMatchObject([
+        {
+          provider: "Flashprofits Electric",
+          mode: "exactOut",
+          execution: null,
+          output_amount_raw: "1000000000000000000",
+          input_amount_raw: "1000001",
+          max_input_amount_raw: "1005002",
+          route: { edges: [{ key: label }] },
+        },
+      ]);
+      expect(
+        fetchQuote.mock.calls.some(([input]) =>
+          String(input).startsWith(base + "/api/v2/swap-quote")
+        )
+      ).toBe(false);
+    }
+  );
   it.each(["/compare", "/quote-curve"])("removes %s", async (path) => {
     expect((await call({}, path)).response.status).toBe(404);
   });
