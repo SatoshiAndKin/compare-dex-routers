@@ -763,6 +763,7 @@ describe("unified quote contract", () => {
     ["uniswap_v3", "Uniswap V3", "000064"],
     ["uniswap_v2", "Uniswap V2", ""],
     ["fluid", "Fluid", ROUTER.slice(2) + "01"],
+    ["pendle_sy_to_pt", "Pendle V2 SY to PT", ROUTER.slice(2) + "00"],
     ["uniswap_v4", "Uniswap V4", "0001f400000a"],
   ])(
     "parses the strict Flashprofits %s path and exposes its amounts and cap",

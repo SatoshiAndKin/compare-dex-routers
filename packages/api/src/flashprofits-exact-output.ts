@@ -44,6 +44,7 @@ const venues = {
   uniswap_v4: { id: 9, label: "Uniswap V4", encoding: "v4" },
   vault_mint: { id: 10, label: "ERC-4626 mint", encoding: "pool" },
   vault_withdraw: { id: 11, label: "ERC-4626 withdraw", encoding: "pool" },
+  pendle_sy_to_pt: { id: 12, label: "Pendle V2 SY to PT", encoding: "pool" },
 } as const;
 const venueSchema = z.enum(
   Object.keys(venues) as [keyof typeof venues, ...(keyof typeof venues)[]]
