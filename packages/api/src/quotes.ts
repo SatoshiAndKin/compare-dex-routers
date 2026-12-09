@@ -22,7 +22,7 @@ import type { QuoteResponse, QuoteResult, ProviderFailure } from "./quote-respon
 import { redact, redactText } from "./redaction.js";
 import { createApprovalGasEstimator } from "./approval-gas.js";
 import type { BlockedTokenlistSnapshot, BlockDetails } from "./blocked-tokenlist.js";
-import { fetchZeroXPrice, type ZeroXPrice } from "./zero-x-price.js";
+import { fetchZeroXPrice, logZeroXFailure, type ZeroXPrice } from "./zero-x-price.js";
 import { fetchFlashprofitsPrices, type FlashprofitsPrice } from "./flashprofits.js";
 import {
   compareDefiLlamaPrice,
@@ -34,7 +34,7 @@ import {
 // Used only for previews and exchange-rate estimates. Its calldata never leaves the API.
 const PREVIEW_ACCOUNT: Address = "0xEe7aE85f2Fe2239E27D9c1E23fFFe168D63b4055";
 const config = getSpandexConfig();
-const zeroXApiKey = process.env.ZEROX_API_KEY;
+const zeroXApiKey = process.env.ZEROX_API_KEY?.trim();
 const previewConfig = zeroXApiKey
   ? { ...config, aggregators: config.aggregators.filter((provider) => provider.name() !== "0x") }
   : config;
@@ -113,6 +113,15 @@ async function requestQuotes(
           config: tradeConfig,
           swap,
           mapFn: async (quote): Promise<PricedQuote> => {
+            if (!quote.success && quote.provider === "0x" && quote.error?.details) {
+              const details = quote.error.details as {
+                status?: unknown;
+                upstreamRequestId?: unknown;
+              };
+              if (typeof details.status === "number") {
+                logZeroXFailure(details.status, details.upstreamRequestId);
+              }
+            }
             if (preview || !usable(quote, minimumOutput))
               return { ...quote, simulation: null, simulationReason, preview };
             try {

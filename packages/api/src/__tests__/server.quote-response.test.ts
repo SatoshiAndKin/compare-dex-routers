@@ -266,8 +266,8 @@ describe("unified quote contract", () => {
     expect(remote).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(200);
     expect(QuoteResponseSchema.parse(body).failures).toMatchObject([
-      { provider: "Flashprofits Electric" },
-      { provider: "Flashprofits Direct" },
+      { provider: "Flashprofits Electric", error: { message: "no route" } },
+      { provider: "Flashprofits Direct", error: { message: "No single-hop route" } },
     ]);
   });
 
@@ -426,6 +426,35 @@ describe("unified quote contract", () => {
       )
     ).toContain("0x");
     expect(mocks.simulate).toHaveBeenCalled();
+  });
+
+  it("records only safe 0x gateway diagnostics", async () => {
+    const { logger } = await import("../logger.js");
+    const { fetchZeroXPrice } = await import("../zero-x-price.js");
+    const info = vi.spyOn(logger, "info");
+    const apiKey = "secret-fixture-key";
+    const requestId = "782779626a71a6635723d2746f94013c";
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json(
+        { message: `Rejected credential ${apiKey}`, request_id: requestId },
+        { status: 403 }
+      )
+    );
+    const result = await fetchZeroXPrice(
+      apiKey,
+      { chainId: 1, inputToken: FROM, outputToken: TO, inputAmount: 1000000n, slippageBps: 50 },
+      1000
+    );
+    expect(result).toMatchObject({
+      success: false,
+      provider: "0x",
+      error: { message: "0x API request failed with status 403" },
+    });
+    expect(info).toHaveBeenCalledWith(
+      { status: 403, upstreamRequestId: requestId },
+      "0x API rejected the quote request"
+    );
+    expect(JSON.stringify(info.mock.calls)).not.toContain(apiKey);
   });
 
   it("returns unsimulated provider prices without calldata when disconnected", async () => {

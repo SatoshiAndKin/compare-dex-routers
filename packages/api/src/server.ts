@@ -15,6 +15,8 @@ import { quoteRoutes } from "./quotes.js";
 import { redactText } from "./redaction.js";
 import { parseQuoteParams } from "./quote.js";
 import {
+  closeCurve,
+  warmCurve,
   getTokenDecimals,
   getTokenSymbol,
   getTokenName,
@@ -437,10 +439,17 @@ async function main() {
   const stop = () => {
     if (stopping) return;
     stopping = true;
-    void app.shutdown().then((clean) => process.exit(clean ? 0 : 1));
+    void app.shutdown().then(async (clean) => {
+      await closeCurve();
+      process.exit(clean ? 0 : 1);
+    });
   };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
+  void warmCurve()?.then(
+    () => logger.info("Curve Ethereum catalog is ready"),
+    () => logger.info("Curve Ethereum catalog warm-up failed")
+  );
   await new Promise<void>((resolve, reject) => {
     app.server.once("error", reject);
     app.server.listen(PORT, HOST, () => {

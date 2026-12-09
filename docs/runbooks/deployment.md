@@ -76,6 +76,12 @@ container restarts. The existing shutdown handler drains requests, closes connec
 and flushes telemetry within the 45-second pod termination period. nginx uses SIGQUIT.
 Kubernetes readiness replaces Docker health checks for production routing.
 
+Set `LIFI_API_KEY`, `VELORA_API_KEY`, and `ZEROX_API_KEY` in the API's
+immutable environment Secret. LI.FI and Velora use public access when their
+keys are absent. Use a 0x key with Swap API access. Verify it from the API pod
+with a mainnet USDC-to-WETH indicative price before selecting the new Secret.
+Keep these credentials out of frontend configuration and logs.
+
 Set `FLASHPROFITS_BASE_URL` on the API to enable Flashprofits Electric and
 Direct for Ethereum. Production uses the private ClusterIP hostname. Verify
 Flashprofits `/ready`, a quote from the CDR API pod, and both provider results

@@ -80,8 +80,13 @@ async function price(
   client?: PublicClient,
   wallet?: WalletBinding | null
 ): Promise<FlashprofitsPrice | FlashprofitsFailure> {
-  if (result.status === "unavailable")
-    return { success: false, provider, error: new Error(result.reason) };
+  if (result.status === "unavailable") {
+    const reason =
+      provider === providers.direct && result.reason.toLowerCase() === "no route"
+        ? "No single-hop route"
+        : result.reason;
+    return { success: false, provider, error: new Error(reason) };
+  }
   const { nodes, legs } = result.route;
   const inputAmount = BigInt(result.route.inputAmount);
   const outputAmount = BigInt(result.route.outputAmount);
