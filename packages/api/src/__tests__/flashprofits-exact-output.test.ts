@@ -393,3 +393,51 @@ it.each([true, false])(
     }
   }
 );
+
+it.each([
+  { mint: true, index: "0002", valid: true },
+  { mint: false, index: "0002", valid: true },
+  { mint: true, index: "0202", valid: false },
+])("validates Curve StableSwap NG liquidity paths for %j", async ({ mint, index, valid }) => {
+  const pool = "0x4f493B7dE8aAC7d55F71853688b1F7C8F0243C85";
+  const inputToken = mint ? usdc : pool;
+  const outputToken = mint ? pool : usdc;
+  const input = mint ? 1_000_000_000n : 999_999_999_272_230_421_158n;
+  const output = mint ? 980_833_469_452_350_824_673n : 1_019_520_436n;
+  const swap: Extract<SwapParams, { mode: "targetOut" }> = {
+    chainId: 1,
+    mode: "targetOut",
+    inputToken,
+    outputToken,
+    outputAmount: output,
+    swapperAccount: wallet,
+    slippageBps: 0,
+  };
+  const hint = input.toString(16).padStart(64, "0");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        blockNumber: 26594113,
+        blockHash,
+        route: {
+          inputAmount: input.toString(),
+          outputAmount: output.toString(),
+          maxInputAmount: input.toString(),
+          branches: [
+            {
+              venue: mint ? "curve_stable_ng_mint" : "curve_stable_ng_burn",
+              reversePath: `${outputToken}${pool.slice(2)}${index}${hint}${inputToken.slice(2)}`,
+              tokens: [inputToken, outputToken],
+              pools: [pool],
+              inputAmount: input.toString(),
+              outputAmount: output.toString(),
+            },
+          ],
+        },
+      })
+    )
+  );
+  const [quote] = await fetchStrictExactOutput("https://flashprofits.example", swap);
+  expect(quote?.success).toBe(valid);
+});

@@ -57,6 +57,8 @@ const venues = {
   pendle_pt_to_yt: { id: 23, label: "Pendle V2 PT to YT", encoding: "inverseHint" },
   pendle_yt_to_pt: { id: 24, label: "Pendle V2 YT to PT", encoding: "inverseHint" },
   pendle_pt_to_sy: { id: 20, label: "Pendle V2 PT to SY", encoding: "inverseHint" },
+  curve_stable_ng_mint: { id: 26, label: "Curve StableSwap NG mint", encoding: "inverseHint" },
+  curve_stable_ng_burn: { id: 27, label: "Curve StableSwap NG burn", encoding: "inverseHint" },
   sequence: { id: 25, label: "Mixed venue", encoding: "sequence" },
   pendle_sy_to_pt: { id: 12, label: "Pendle V2 SY to PT", encoding: "pool" },
 } as const;
@@ -123,15 +125,22 @@ function validSegment(
     const i = Number.parseInt(path.slice(80, 82), 16);
     const j = Number.parseInt(path.slice(82, 84), 16);
     const coins = venue === "curve_stable_ng" ? 8 : venue === "curve_two_crypto_ng" ? 2 : 3;
+    const pool = pools[0];
+    const lpMint = venue === "curve_stable_ng_mint";
+    const lpBurn = venue === "curve_stable_ng_burn";
+    const validIndices =
+      lpMint || lpBurn
+        ? i < j && j <= 8 && sameAddress(pool, lpMint ? outputToken : inputToken)
+        : i < coins &&
+          j < coins &&
+          i !== j &&
+          (!venue.startsWith("pendle_") || (i === 0 && j === 1));
     return (
       pools.length === 1 &&
       path.length === 188 &&
       path.slice(0, 40) === outputToken.slice(2).toLowerCase() &&
       path.slice(40, 80) === pools[0]?.slice(2).toLowerCase() &&
-      i < coins &&
-      j < coins &&
-      i !== j &&
-      (!venue.startsWith("pendle_") || (i === 0 && j === 1)) &&
+      validIndices &&
       BigInt(`0x${path.slice(84, 148)}`) === branchInput &&
       path.slice(148) === inputToken.slice(2).toLowerCase()
     );
