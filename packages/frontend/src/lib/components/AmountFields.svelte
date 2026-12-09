@@ -57,11 +57,13 @@
   const inputLabel = $derived(conversion ? "YOU SEND" : "YOU SELL");
   let sellLabel = $derived(fromSymbol ? `${inputLabel} ${fromSymbol}` : inputLabel);
   let receiveLabel = $derived(toSymbol ? `YOU RECEIVE ${toSymbol}` : "YOU RECEIVE");
+  const exactAmount = $derived(isExactIn ? formStore.sellAmount : formStore.receiveAmount);
   const quote = $derived.by(() => {
     const active = comparisonStore.activeQuote;
     return active &&
       active.chainId === formStore.chainId &&
       active.mode === formStore.mode &&
+      active.amount === exactAmount &&
       active.from.toLowerCase() === formStore.fromToken?.address.toLowerCase() &&
       active.to.toLowerCase() === formStore.toToken?.address.toLowerCase()
       ? active
@@ -69,12 +71,11 @@
   });
   const carriedAmount = $derived.by(() => {
     const previous = reversedAmount;
-    const amount = isExactIn ? formStore.sellAmount : formStore.receiveAmount;
     return previous &&
       previous.from === formStore.fromToken &&
       previous.to === formStore.toToken &&
       previous.mode === formStore.mode &&
-      previous.exactAmount === amount &&
+      previous.exactAmount === exactAmount &&
       previous.previousQuotes === comparisonStore.quotes
       ? previous.amount
       : "";

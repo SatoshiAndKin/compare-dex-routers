@@ -83,6 +83,49 @@ test("contains focused inputs in the trade form, dropdown, and settings", async 
   );
 });
 
+for (const mode of ["exactIn", "targetOut"] as const) {
+  test(`shows loading in the computed ${mode} amount after an edit`, async ({ page }) => {
+    const nextQuote = deferred<boolean>();
+    await fixture(page, async ({ quotes }) => {
+      const isEditedAmount = quotes[0]?.amount === "200";
+      if (isEditedAmount) await nextQuote.promise;
+      for (const quote of quotes) {
+        const computedAmount = isEditedAmount ? "198" : "99";
+        if (mode === "exactIn") {
+          quote.output_amount = computedAmount;
+          quote.output_amount_raw = `${computedAmount}000000`;
+        } else {
+          quote.input_amount = computedAmount;
+          quote.input_amount_raw = `${computedAmount}000000`;
+        }
+      }
+    });
+    await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&mode=${mode}`);
+    const sell = page.locator("#sell-amount");
+    const receive = page.locator("#receive-amount");
+    const exact = mode === "exactIn" ? sell : receive;
+    const computed = mode === "exactIn" ? receive : sell;
+    const swap = page.getByRole("button", { name: "Swap tokens" });
+    await expect(computed).toHaveValue("99");
+    const positions = () =>
+      Promise.all([sell.boundingBox(), receive.boundingBox(), swap.boundingBox()]);
+    const before = await positions();
+
+    try {
+      await exact.fill("200");
+      await expect(computed).toHaveValue("");
+      await expect(computed).toHaveAttribute("placeholder", "Loading…");
+      await expect(exact).toHaveValue("200");
+      expect(await positions()).toEqual(before);
+    } finally {
+      nextQuote.resolve(true);
+    }
+
+    await expect(computed).toHaveValue("198");
+    expect(await positions()).toEqual(before);
+  });
+}
+
 test("keeps precise input and output together through metadata and quote loading", async ({
   page,
   context,
