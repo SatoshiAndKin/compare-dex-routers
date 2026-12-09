@@ -27,6 +27,7 @@ describe("AmountFields", () => {
       formStore.receiveAmount = "1454.297535508463832644";
       const quote = makeQuote({
         mode,
+        amount: mode === "exactIn" ? formStore.sellAmount : formStore.receiveAmount,
         input_amount: formStore.sellAmount,
         output_amount: formStore.receiveAmount,
       });

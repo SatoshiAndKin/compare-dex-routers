@@ -83,7 +83,8 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
     const timer = dex.getByRole("timer", { name: "DEX auto-refresh" });
     await expect(timer).toHaveText("…");
     await requested;
-    await expect(amount).toHaveValue("99.98");
+    await expect(amount).toHaveValue("");
+    await expect(amount).toHaveAttribute("placeholder", "Loading…");
     await expect(providers).toHaveAttribute("open", "");
     await expect(page.getByRole("button", { name: "Select curve" })).toBeDisabled();
     if (connected) {
