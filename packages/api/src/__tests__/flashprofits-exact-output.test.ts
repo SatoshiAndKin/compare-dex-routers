@@ -241,3 +241,155 @@ it.each([true, false])(
     }
   }
 );
+
+it.each([true, false])(
+  "validates mixed route intermediates and runtime bindings=%s",
+  async (valid) => {
+    const usdc = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
+    const usdt = "0xdac17f958d2ee523a2206206994597c13d831ec7";
+    const weth = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
+    const wsteth = "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0";
+    const fluid = "0x0b1a513ee24972daef112bc777a5610d4325c9e7";
+    const v3Pools = [
+      "0x3416cf6c708da44db2624d63ea0aaef7113527c6",
+      "0x11b815efb8f581194ae79006d24e0d814b7697f6",
+    ];
+    const nativeAmount = "12505208627915000000";
+    const input = 18_820_273_473n;
+    const cap = (input * 10_050n + 9_999n) / 10_000n;
+    const output = 10_000_000_000_000_000_000n;
+    const swap: Extract<SwapParams, { mode: "targetOut" }> = {
+      chainId: 1,
+      mode: "targetOut",
+      inputToken: usdc,
+      outputToken: wsteth,
+      outputAmount: output,
+      swapperAccount: wallet,
+      slippageBps: 50,
+    };
+    const legs = [
+      {
+        venue: "uniswap_v3",
+        id: 0,
+        reversePath: `${weth}0001f4${usdt.slice(2)}000064${usdc.slice(2)}`,
+        tokens: [usdc, usdt, weth],
+        pools: v3Pools,
+        inputAmount: input.toString(),
+        outputAmount: nativeAmount,
+      },
+      {
+        venue: "wrapped_ether",
+        id: 14,
+        reversePath: `${zeroAddress}${weth.slice(2)}00${weth.slice(2)}`,
+        tokens: [weth, zeroAddress],
+        pools: [weth],
+        inputAmount: nativeAmount,
+        outputAmount: nativeAmount,
+      },
+      {
+        venue: "fluid",
+        id: 7,
+        reversePath: `${wsteth}${fluid.slice(2)}00${zeroAddress.slice(2)}`,
+        tokens: [zeroAddress, wsteth],
+        pools: [fluid],
+        inputAmount: valid ? nativeAmount : (BigInt(nativeAmount) - 1n).toString(),
+        outputAmount: output.toString(),
+      },
+    ];
+    const encode = (value: number | bigint, digits: number) =>
+      value.toString(16).padStart(digits, "0");
+    const envelope =
+      wsteth +
+      "03" +
+      legs
+        .map((leg) => {
+          const bytes = leg.reversePath.slice(2);
+          return (
+            encode(leg.id, 2) +
+            encode(bytes.length / 2, 2) +
+            encode(BigInt(leg.outputAmount), 64) +
+            bytes
+          );
+        })
+        .join("") +
+      usdc.slice(2);
+    vi.stubEnv("FLASHPROFITS_EXACT_OUTPUT_ADDRESS", executor);
+    vi.stubEnv("FLASHPROFITS_EXACT_OUTPUT_CODE_HASH", keccak256("0x61"));
+    vi.stubEnv(
+      "FLASHPROFITS_EXACT_OUTPUT_ROUTER_CODE_HASHES",
+      JSON.stringify({
+        [router.toLowerCase()]: keccak256("0x62"),
+        [weth]: keccak256("0x62"),
+        [fluid]: keccak256("0x62"),
+      })
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          blockNumber: 26594113,
+          blockHash,
+          route: {
+            inputAmount: input.toString(),
+            outputAmount: output.toString(),
+            maxInputAmount: cap.toString(),
+            branches: [
+              {
+                venue: "sequence",
+                reversePath: envelope,
+                tokens: [usdc, usdt, weth, zeroAddress, wsteth],
+                pools: [...v3Pools, weth, fluid],
+                inputAmount: input.toString(),
+                outputAmount: output.toString(),
+                segments: legs,
+              },
+            ],
+          },
+        })
+      )
+    );
+    const targets: Record<number, Address> = { 0: router, 14: weth, 7: fluid };
+    const readContract = vi.fn(
+      async ({ functionName, args }: { functionName: string; args?: [number] }) =>
+        functionName === "router" ? router : targets[args?.[0] ?? -1]
+    );
+    const client = {
+      readContract,
+      getCode: async ({ address }: { address: Address }) =>
+        address === executor ? "0x61" : "0x62",
+      getBlock: async () => ({ hash: blockHash, timestamp: 100n }),
+    } as unknown as PublicClient;
+    vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+      received: output,
+      gasUsed: 500_000n,
+      approvalGasUsed: 0n,
+      gas: 600_000n,
+      gasPrice: 100n,
+      effects: zeroAddress,
+    });
+
+    const [quote] = await fetchStrictExactOutput(
+      "https://flashprofits.example",
+      swap,
+      undefined,
+      client
+    );
+    expect(quote?.success).toBe(valid);
+    if (valid) {
+      expect(quote).toHaveProperty("walletExecution");
+      expect(
+        readContract.mock.calls.filter(([args]) => args.functionName === "executionTarget")
+      ).toHaveLength(3);
+      expect(simulateFlashprofitsTrade).toHaveBeenCalledWith(
+        expect.objectContaining({
+          approvals: [
+            { token: usdc, spender: router.toLowerCase() },
+            { token: weth, spender: weth },
+          ],
+        })
+      );
+    } else {
+      expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
+    }
+  }
+);
