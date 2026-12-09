@@ -259,11 +259,12 @@ export async function fetchStrictExactOutput(
       token === zeroAddress ? "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" : token;
     const expectedCap = (inputAmount * BigInt(10_000 + swap.slippageBps) + 9_999n) / 10_000n;
     const segments = branches.flatMap((branch) => branch.segments ?? [branch]);
-    const liquidityKeys = segments.flatMap((segment) =>
-      segment.venue === "uniswap_v4"
-        ? [`uniswap_v4:${segment.reversePath.toLowerCase()}`]
-        : segment.pools.map((pool) => pool.toLowerCase())
-    );
+    const liquidityKeys = segments.flatMap((segment) => {
+      if (segment.venue !== "uniswap_v4") return segment.pools.map((pool) => pool.toLowerCase());
+      const currencies = segment.tokens.map((token) => token.toLowerCase()).sort();
+      const parameters = segment.reversePath.slice(42, -40).toLowerCase();
+      return [`uniswap_v4:${currencies.join(":")}:${parameters}`];
+    });
     const validPaths = branches.every((branch) => validBranch(branch, inputToken, outputToken));
     if (
       outputAmount !== swap.outputAmount ||
