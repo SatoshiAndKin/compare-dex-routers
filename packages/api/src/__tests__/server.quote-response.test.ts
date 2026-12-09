@@ -765,6 +765,7 @@ describe("unified quote contract", () => {
     ["fluid", "Fluid", ROUTER.slice(2) + "01"],
     ["aero_slipstream", "Aero Slipstream", ""],
     ["curve_stable_ng", "Curve StableSwap NG", ROUTER.slice(2) + "0001"],
+    ["curve_tri_crypto_ng", "Curve Tricrypto NG", ROUTER.slice(2) + "0201"],
     ["curve_tri_crypto_weth_ng", "Curve Tricrypto NG WETH", ROUTER.slice(2) + "0200"],
     ["curve_two_crypto_ng", "Curve TwoCrypto NG", ROUTER.slice(2) + "0100"],
     ["pendle_sy_to_pt", "Pendle V2 SY to PT", ROUTER.slice(2) + "00"],

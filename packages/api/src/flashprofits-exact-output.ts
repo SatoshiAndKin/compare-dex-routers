@@ -47,6 +47,7 @@ const venues = {
   vault_withdraw: { id: 11, label: "ERC-4626 withdraw", encoding: "pool" },
   wrapped_ether: { id: 14, label: "Wrapped Ether", encoding: "pool" },
   curve_stable_ng: { id: 16, label: "Curve StableSwap NG", encoding: "curve" },
+  curve_tri_crypto_ng: { id: 19, label: "Curve Tricrypto NG", encoding: "curve" },
   curve_tri_crypto_weth_ng: { id: 18, label: "Curve Tricrypto NG WETH", encoding: "curve" },
   curve_two_crypto_ng: { id: 17, label: "Curve TwoCrypto NG", encoding: "curve" },
   uniswap_v1: { id: 15, label: "Uniswap V1", encoding: "pool" },
