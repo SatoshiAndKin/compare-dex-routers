@@ -768,6 +768,11 @@ describe("unified quote contract", () => {
     ["curve_tri_crypto_ng", "Curve Tricrypto NG", ROUTER.slice(2) + "0201"],
     ["curve_tri_crypto_weth_ng", "Curve Tricrypto NG WETH", ROUTER.slice(2) + "0200"],
     ["curve_two_crypto_ng", "Curve TwoCrypto NG", ROUTER.slice(2) + "0100"],
+    ["pendle_sy_to_yt", "Pendle V2 SY to YT", ROUTER.slice(2) + "00"],
+    ["pendle_yt_to_sy", "Pendle V2 YT to SY", ROUTER.slice(2) + "0001"],
+    ["pendle_pt_to_yt", "Pendle V2 PT to YT", ROUTER.slice(2) + "0001"],
+    ["pendle_yt_to_pt", "Pendle V2 YT to PT", ROUTER.slice(2) + "0001"],
+    ["pendle_pt_to_sy", "Pendle V2 PT to SY", ROUTER.slice(2) + "0001"],
     ["pendle_sy_to_pt", "Pendle V2 SY to PT", ROUTER.slice(2) + "00"],
     ["uniswap_v4", "Uniswap V4", "0001f400000a"],
   ])(
@@ -778,7 +783,11 @@ describe("unified quote contract", () => {
       const multihop = venue === "aero_slipstream";
       const encodedHops = multihop
         ? secondPool.slice(2) + stable.slice(2) + ROUTER.slice(2)
-        : venue.startsWith("curve_")
+        : venue.startsWith("curve_") ||
+            venue === "pendle_pt_to_sy" ||
+            venue === "pendle_yt_to_sy" ||
+            venue === "pendle_pt_to_yt" ||
+            venue === "pendle_yt_to_pt"
           ? pathData + (1_000_001).toString(16).padStart(64, "0")
           : pathData;
       const tokens = multihop ? [FROM, stable, WETH] : [FROM, WETH];

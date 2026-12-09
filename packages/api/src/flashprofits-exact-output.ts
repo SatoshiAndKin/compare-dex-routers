@@ -46,12 +46,17 @@ const venues = {
   vault_mint: { id: 10, label: "ERC-4626 mint", encoding: "pool" },
   vault_withdraw: { id: 11, label: "ERC-4626 withdraw", encoding: "pool" },
   wrapped_ether: { id: 14, label: "Wrapped Ether", encoding: "pool" },
-  curve_stable_ng: { id: 16, label: "Curve StableSwap NG", encoding: "curve" },
-  curve_tri_crypto_ng: { id: 19, label: "Curve Tricrypto NG", encoding: "curve" },
-  curve_tri_crypto_weth_ng: { id: 18, label: "Curve Tricrypto NG WETH", encoding: "curve" },
-  curve_two_crypto_ng: { id: 17, label: "Curve TwoCrypto NG", encoding: "curve" },
+  curve_stable_ng: { id: 16, label: "Curve StableSwap NG", encoding: "inverseHint" },
+  curve_tri_crypto_ng: { id: 19, label: "Curve Tricrypto NG", encoding: "inverseHint" },
+  curve_tri_crypto_weth_ng: { id: 18, label: "Curve Tricrypto NG WETH", encoding: "inverseHint" },
+  curve_two_crypto_ng: { id: 17, label: "Curve TwoCrypto NG", encoding: "inverseHint" },
   uniswap_v1: { id: 15, label: "Uniswap V1", encoding: "pool" },
   aero_slipstream: { id: 13, label: "Aero Slipstream", encoding: "poolPath" },
+  pendle_sy_to_yt: { id: 21, label: "Pendle V2 SY to YT", encoding: "pool" },
+  pendle_yt_to_sy: { id: 22, label: "Pendle V2 YT to SY", encoding: "inverseHint" },
+  pendle_pt_to_yt: { id: 23, label: "Pendle V2 PT to YT", encoding: "inverseHint" },
+  pendle_yt_to_pt: { id: 24, label: "Pendle V2 YT to PT", encoding: "inverseHint" },
+  pendle_pt_to_sy: { id: 20, label: "Pendle V2 PT to SY", encoding: "inverseHint" },
   pendle_sy_to_pt: { id: 12, label: "Pendle V2 SY to PT", encoding: "pool" },
 } as const;
 const venueSchema = z.enum(
@@ -141,7 +146,7 @@ export async function fetchStrictExactOutput(
         if (!allowsNative && tokens.includes(zeroAddress)) return false;
         const { encoding } = venues[venue];
         const path = reversePath.slice(2).toLowerCase();
-        if (encoding === "curve") {
+        if (encoding === "inverseHint") {
           const i = Number.parseInt(path.slice(80, 82), 16);
           const j = Number.parseInt(path.slice(82, 84), 16);
           const coins = venue === "curve_stable_ng" ? 8 : venue === "curve_two_crypto_ng" ? 2 : 3;
@@ -153,6 +158,8 @@ export async function fetchStrictExactOutput(
             i < coins &&
             j < coins &&
             i !== j &&
+            ((venue !== "pendle_pt_to_sy" && venue !== "pendle_yt_to_sy") ||
+              (i === 0 && j === 1)) &&
             BigInt(`0x${path.slice(84, 148)}`) === branchInput &&
             path.slice(148) === inputToken.slice(2).toLowerCase()
           );
@@ -298,7 +305,20 @@ export async function fetchStrictExactOutput(
           ? [hook.toLowerCase() as Address]
           : []
       );
-      const verifiedTargets = new Set([...uniqueSpenders, ...hooks]);
+      const pendleAssets: Address[] = [];
+      for (const branch of branches) {
+        const yt =
+          branch.venue === "pendle_sy_to_yt" || branch.venue === "pendle_pt_to_yt"
+            ? branch.tokens.at(-1)
+            : branch.venue === "pendle_yt_to_sy" || branch.venue === "pendle_yt_to_pt"
+              ? branch.tokens[0]
+              : undefined;
+        if (yt) pendleAssets.push(yt.toLowerCase() as Address);
+        if (branch.venue.startsWith("pendle_") && venues[branch.venue].encoding === "inverseHint") {
+          pendleAssets.push("0x263833d47ea3fa4a30f269323aba6a107f9eb14c");
+        }
+      }
+      const verifiedTargets = new Set([...uniqueSpenders, ...hooks, ...pendleAssets]);
       await Promise.all(
         [...verifiedTargets].map(async (spender) => {
           const runtime = await client.getCode({ address: spender });

@@ -151,3 +151,93 @@ describe("Flashprofits native strict settlement", () => {
     expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
   });
 });
+
+it.each([true, false])(
+  "gates Pendle YT-to-PT on the static runtime hash=%s",
+  async (verifyStatic) => {
+    const market = "0x286bb984c3d96d010a6c77bebf1bb53c2a7edf43";
+    const yt = "0x1c8a579700dfe72f5bd7e02a87f93f3947a5ce73";
+    const pt = "0x33b18ef9e83c2339df924ee367177fa8fe1476f1";
+    const staticRouter = "0x263833d47ea3fa4a30f269323aba6a107f9eb14c";
+    const input = 45_426_556n;
+    const cap = (input * 10_050n + 9_999n) / 10_000n;
+    const output = 1_000_000n;
+    const swap: Extract<SwapParams, { mode: "targetOut" }> = {
+      chainId: 1,
+      mode: "targetOut",
+      inputToken: yt,
+      outputToken: pt,
+      outputAmount: output,
+      swapperAccount: wallet,
+      slippageBps: 50,
+    };
+    vi.stubEnv("FLASHPROFITS_EXACT_OUTPUT_ADDRESS", executor);
+    vi.stubEnv("FLASHPROFITS_EXACT_OUTPUT_CODE_HASH", keccak256("0x61"));
+    vi.stubEnv(
+      "FLASHPROFITS_EXACT_OUTPUT_ROUTER_CODE_HASHES",
+      JSON.stringify({
+        [market]: keccak256("0x62"),
+        [yt]: keccak256("0x62"),
+        ...(verifyStatic ? { [staticRouter]: keccak256("0x62") } : {}),
+      })
+    );
+    const encodedInput = input.toString(16).padStart(64, "0");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          blockNumber: 26594113,
+          blockHash,
+          route: {
+            inputAmount: input.toString(),
+            outputAmount: output.toString(),
+            maxInputAmount: cap.toString(),
+            branches: [
+              {
+                venue: "pendle_yt_to_pt",
+                reversePath: `${pt}${market.slice(2)}0001${encodedInput}${yt.slice(2)}`,
+                tokens: [yt, pt],
+                pools: [market],
+                inputAmount: input.toString(),
+                outputAmount: output.toString(),
+              },
+            ],
+          },
+        })
+      )
+    );
+    const getCode = vi.fn(async ({ address }: { address: Address }) =>
+      address === executor ? "0x61" : "0x62"
+    );
+    const client = {
+      getCode,
+      getBlock: async () => ({ hash: blockHash, timestamp: 100n }),
+      readContract: async ({ functionName }: { functionName: string }) =>
+        functionName === "router" ? router : market,
+    } as unknown as PublicClient;
+    vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+      received: output,
+      gasUsed: 200_000n,
+      approvalGasUsed: 0n,
+      gas: 240_000n,
+      gasPrice: 100n,
+      effects: zeroAddress,
+    });
+    const [quote] = await fetchStrictExactOutput(
+      "https://flashprofits.example",
+      swap,
+      undefined,
+      client
+    );
+    expect(quote?.success).toBe(true);
+    expect(getCode).toHaveBeenCalledWith({ address: market });
+    expect(getCode).toHaveBeenCalledWith({ address: yt });
+    expect(getCode).toHaveBeenCalledWith({ address: staticRouter });
+    expect(simulateFlashprofitsTrade).toHaveBeenCalledTimes(verifyStatic ? 1 : 0);
+    if (verifyStatic) {
+      expect(quote).toHaveProperty("walletExecution");
+    } else {
+      expect(quote).not.toHaveProperty("walletExecution");
+    }
+  }
+);
