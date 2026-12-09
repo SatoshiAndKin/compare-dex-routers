@@ -5,12 +5,42 @@ artifact_name=debian-apt-snapshot
 timestamp_pattern='^[0-9]{8}T[0-9]{6}Z$'
 
 latest() {
-    local requested archive_url security_url
-    requested=$(date -u +%Y%m%dT%H%M%SZ)
-    archive_url=$(canonical_url debian "$requested")
-    security_url=$(canonical_url debian-security "$requested")
+    local archive_url security_url
+    archive_url=$(indexed_snapshot debian trixie trixie-updates)
+    security_url=$(indexed_snapshot debian-security trixie-security)
     emit "${archive_url#https://snapshot.debian.org/archive/debian/}" \
         "${security_url#https://snapshot.debian.org/archive/debian-security/}"
+}
+
+indexed_snapshot() {
+    local archive=$1
+    shift
+    local hours requested url last_url
+    last_url=''
+    # Snapshot metadata can show up before all package indices are available.
+    for hours in 0 12 24 48; do
+        requested=$(date -u -d "$hours hours ago" +%Y%m%dT%H%M%SZ)
+        url=$(canonical_url "$archive" "$requested") || continue
+        [[ "$url" != "$last_url" ]] || continue
+        last_url=$url
+        if snapshot_has_indices "$url" "$@"; then
+            printf '%s\n' "$url"
+            return
+        fi
+        printf 'Waiting for package indices at %s, trying an earlier snapshot.\n' "$url" >&2
+    done
+    printf 'No complete Debian snapshot found for %s.\n' "$archive" >&2
+    return 1
+}
+
+snapshot_has_indices() {
+    local base=$1 suite
+    shift
+    for suite in "$@"; do
+        curl --fail --silent --show-error --head --location --max-redirs 5 \
+            --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 12 \
+            --output /dev/null "${base}dists/$suite/main/binary-amd64/Packages.xz" || return 1
+    done
 }
 
 canonical_url() {
