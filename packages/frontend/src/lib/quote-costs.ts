@@ -39,6 +39,19 @@ export function quoteCostFields(
           : `${formatUsd(quote.approval_gas_cost_usd)}${quote.gas_cost_native === null ? "" : " (included above)"}`,
     ],
   ];
+  if (quote.wallet_setup) {
+    const setup = quote.setup_gas_cost_native;
+    const cost =
+      setup == null
+        ? "Unavailable"
+        : quote.setup_gas_cost_usd == null
+          ? `${setup} ${quote.native_currency}`
+          : formatUsd(quote.setup_gas_cost_usd);
+    fields.push([
+      quote.gas_used === null ? "Next setup step gas cost" : "Required deployment gas cost",
+      `${cost}${quote.gas_cost_native === null ? "" : " (included above)"}`,
+    ]);
+  }
   if (
     basis === "gas_adjusted" &&
     quote.gas_cost_native !== null &&

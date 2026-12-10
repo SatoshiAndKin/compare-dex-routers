@@ -15,6 +15,7 @@ function fixture({
   extraApproval = false,
   logsAvailable = true,
   plannedAllowance,
+  deployments = [],
 }: {
   received?: bigint;
   loggedReceived?: bigint;
@@ -23,6 +24,7 @@ function fixture({
   extraApproval?: boolean;
   logsAvailable?: boolean;
   plannedAllowance?: bigint;
+  deployments?: Array<{ status: "success" | "failure"; gasUsed: bigint }>;
 } = {}) {
   const log = {
     address: input,
@@ -67,6 +69,7 @@ function fixture({
     });
   const balance = (value: bigint) => ({ status: "success", data: toHex(value, { size: 32 }) });
   const calls = [
+    ...deployments,
     balance(100_000n),
     balance(20n),
     balance(0n),
@@ -102,6 +105,7 @@ function fixture({
     nativeExecutionCost: 0n,
     assets: [input, output],
     approvals: plannedAllowance === undefined ? [] : [{ token: input, spender: market }],
+    setup: deployments.map(() => ({ to: market, data: "0x0123" })),
   });
   return { simulation, simulateBlocks };
 }
@@ -120,6 +124,32 @@ describe("Flashprofits wallet simulation", () => {
       gas: 25_200n,
       gasPrice: 1n,
     });
+  });
+
+  it("counts each deployment before the wallet snapshot and swap", async () => {
+    const { simulation, simulateBlocks } = fixture({
+      deployments: [
+        { status: "success", gasUsed: 70_000n },
+        { status: "success", gasUsed: 30_000n },
+      ],
+    });
+    await expect(simulation).resolves.toMatchObject({
+      received: 30n,
+      gasUsed: 21_000n,
+      setupGasUsed: 100_000n,
+    });
+    const [request] = simulateBlocks.mock.lastCall ?? [];
+    expect(request.blocks[0].calls.slice(0, 2)).toEqual(
+      Array(2).fill({ from: wallet, to: market, data: "0x0123", gasPrice: 1n })
+    );
+  });
+
+  it("rejects first-trade gas if a setup transaction fails", async () => {
+    await expect(
+      fixture({
+        deployments: [{ status: "failure", gasUsed: 70_000n }],
+      }).simulation
+    ).rejects.toThrow("deployment failed in simulation");
   });
 
   it("accepts a logged allowance consumed by an observed transfer without a second Approval", async () => {

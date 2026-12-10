@@ -390,10 +390,14 @@ export interface components {
       gas_used: string | null;
       /** @description Remaining approval gas units; zero when unnecessary, null when unknown */
       approval_gas_used: string | null;
+      /** @description Gas units for required deployments when the first trade is simulated, or the next setup step when only that step can be estimated */
+      setup_gas_used?: string | null;
+      setup_gas_cost_native?: string | null;
+      setup_gas_cost_usd?: string | null;
       approval_gas_cost_native: string | null;
       gas_price_gwei: string | null;
       native_currency: string;
-      /** @description Estimated swap plus required approval cost in native currency */
+      /** @description Estimated swap, setup, and required approval cost in native currency */
       gas_cost_native: string | null;
       trade_value_native: string | null;
       net_value_native: string | null;

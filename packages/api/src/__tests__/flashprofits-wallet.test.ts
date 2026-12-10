@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  encodeAbiParameters,
   getCreate2Address,
   keccak256,
   toFunctionSelector,
@@ -7,7 +8,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem";
-import { flashprofitsRouteSetup, flashprofitsWallet } from "../flashprofits-wallet.js";
+import { flashprofitsRouteSetups, flashprofitsWallet } from "../flashprofits-wallet.js";
 import { sharedContracts, walletFactory } from "../flashprofits-wallet-factory.generated.js";
 
 const wallet = "0x1111111111111111111111111111111111111111";
@@ -111,7 +112,7 @@ describe("Flashprofits contract setup", () => {
   });
 
   it("offers the per-wallet executor setup after factory deployment", async () => {
-    expect(await flashprofitsWallet(fixture(factoryCodeFixture), wallet)).toEqual({
+    expect(await flashprofitsWallet(fixture(factoryCodeFixture), wallet)).toMatchObject({
       kind: "setup",
       action: {
         to: walletFactory.address,
@@ -121,21 +122,64 @@ describe("Flashprofits contract setup", () => {
     });
   });
 
+  it("plans the missing interpreter, factory, and per-wallet executor in order", async () => {
+    const client = fixture(undefined, deployerCode, false);
+    const executor = "0x9999999999999999999999999999999999999999";
+    const simulateBlocks = vi.fn(async () => [
+      {
+        calls: [
+          { status: "success", data: "0x" },
+          { status: "success", data: "0x" },
+          { status: "success", data: encodeAbiParameters([{ type: "address" }], [executor]) },
+        ],
+      },
+    ]);
+    Object.assign(client, { simulateBlocks });
+    const binding = await flashprofitsWallet(client, wallet);
+    expect(simulateBlocks).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        blocks: [
+          {
+            calls: [
+              { from: wallet, to: walletFactory.deployer, data: interpreter.deploymentData },
+              { from: wallet, to: walletFactory.deployer, data: walletFactory.deploymentData },
+              { from: wallet, to: walletFactory.address, data: expect.any(String) },
+            ],
+          },
+        ],
+      })
+    );
+    expect(binding).toMatchObject({
+      kind: "setup",
+      action: { contract: { address: interpreter.address } },
+      planned: {
+        wallet: { kind: "executor", account: executor },
+        steps: [
+          { contract: { address: interpreter.address } },
+          { contract: { address: walletFactory.address } },
+          { contract: { address: executor }, data: toFunctionSelector("create()") },
+        ],
+      },
+    });
+  });
+
   it("offers only missing, allowlisted contracts reported by the route", async () => {
     expect(
-      await flashprofitsRouteSetup(fixture(), [interpreter.address, callback.address])
-    ).toMatchObject({
-      contract: { kind: "shared", address: callback.address },
-      data: callback.deploymentData,
-    });
+      await flashprofitsRouteSetups(fixture(), [interpreter.address, callback.address])
+    ).toMatchObject([
+      {
+        contract: { kind: "shared", address: callback.address },
+        data: callback.deploymentData,
+      },
+    ]);
     const client = fixture();
     vi.mocked(client.getCode).mockResolvedValue(callbackCode);
-    await expect(flashprofitsRouteSetup(client, [callback.address])).resolves.toBeNull();
+    await expect(flashprofitsRouteSetups(client, [callback.address])).resolves.toEqual([]);
     vi.mocked(client.getCode).mockResolvedValue("0xffff");
-    await expect(flashprofitsRouteSetup(client, [callback.address])).rejects.toThrow(
+    await expect(flashprofitsRouteSetups(client, [callback.address])).rejects.toThrow(
       "Unexpected code"
     );
-    await expect(flashprofitsRouteSetup(client, [wallet])).rejects.toThrow(
+    await expect(flashprofitsRouteSetups(client, [wallet])).rejects.toThrow(
       "Unknown Flashprofits route contract"
     );
   });

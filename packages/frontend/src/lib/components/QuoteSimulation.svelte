@@ -34,7 +34,9 @@
     {#if balanceMessage}<span class="balance-status">{balanceMessage}</span>{/if}
     {#if !balanceOnly}
       {quote.simulation_status === "succeeded"
-        ? "Simulation passed. Wallet checks required."
+        ? quote.wallet_setup
+          ? "First trade simulated with required deployments. Complete setup before swapping."
+          : "Simulation passed. Wallet checks required."
         : quote.simulation_status === "failed"
           ? `Simulation failed. ${quote.simulation_reason ?? "Refresh to retry simulation."}`
           : `Not simulated. ${quote.simulation_reason ?? "Refresh to retry simulation."}`}

@@ -4,9 +4,10 @@ import { z } from "zod";
 import type { QuoteResult } from "./quote-response.js";
 import {
   FlashprofitsSetupError,
-  flashprofitsRouteSetup,
+  flashprofitsRouteSetups,
   flashprofitsTransaction,
   flashprofitsWallet,
+  type ExecutionWallet,
   type WalletBinding,
 } from "./flashprofits-wallet.js";
 import { simulateFlashprofitsTrade } from "./flashprofits-simulation.js";
@@ -19,6 +20,11 @@ const providers = {
 } as const;
 type Strategy = keyof typeof providers;
 type Provider = (typeof providers)[Strategy];
+type WalletSetup = NonNullable<QuoteResult["wallet_setup"]>;
+function executionWallet(wallet?: WalletBinding | null): ExecutionWallet | undefined {
+  if (wallet?.kind === "executor" || wallet?.kind === "delegation") return wallet;
+  return wallet?.kind === "setup" ? wallet.planned?.wallet : undefined;
+}
 
 const address = z.custom<Address>(
   (value) => typeof value === "string" && /^0x[0-9a-f]{40}$/i.test(value)
@@ -71,7 +77,8 @@ export type FlashprofitsPrice<QuoteProvider extends string = Provider> = {
   outputAmount: bigint;
   maxInputAmount?: bigint;
   route: QuoteResult["route"];
-  wallet_setup?: QuoteResult["wallet_setup"];
+  wallet_setup?: WalletSetup;
+  setupGasUsed?: bigint | null;
   wallet_setup_error?: string;
   walletExecution?: NonNullable<QuoteResult["execution"]>;
   walletSimulation?: { gasUsed: bigint; approvalGasUsed: bigint; outputAmount: bigint };
@@ -82,8 +89,9 @@ async function price(
   provider: Provider,
   result: z.infer<typeof routeResult>,
   swap: SwapParams,
-  client?: PublicClient,
-  wallet?: WalletBinding | null
+  client: PublicClient | undefined,
+  wallet: WalletBinding | null | undefined,
+  estimateSetup: (step: WalletSetup) => Promise<bigint | null>
 ): Promise<FlashprofitsPrice | FlashprofitsFailure> {
   if (result.status === "unavailable") {
     const reason =
@@ -120,20 +128,20 @@ async function price(
       })),
     },
   };
-  if (wallet?.kind === "setup") return { ...quote, wallet_setup: wallet.action };
   if (wallet?.kind === "blocked") return { ...quote, wallet_setup_error: wallet.reason };
+  const setup = wallet?.kind === "setup" ? [...(wallet.planned?.steps ?? [wallet.action])] : [];
+  const account = executionWallet(wallet);
   const plan = result.route.execution;
-  if (!wallet || !plan || !client || plan.account.toLowerCase() !== wallet.account.toLowerCase())
-    return quote;
+  if (!account || !plan || !client || plan.account.toLowerCase() !== account.account.toLowerCase())
+    return setupOnly(quote, setup[0], estimateSetup);
   try {
-    const setup = await flashprofitsRouteSetup(client, plan.requiredContracts ?? []);
-    if (setup) return { ...quote, wallet_setup: setup };
+    setup.push(...(await flashprofitsRouteSetups(client, plan.requiredContracts ?? [])));
   } catch (error) {
     return { ...quote, wallet_setup_error: setupError(error) };
   }
   try {
     const nativeExecutionCost = BigInt(plan.nativeExecutionCost);
-    const tx = flashprofitsTransaction(wallet, swap, inputAmount, nativeExecutionCost, plan.plan);
+    const tx = flashprofitsTransaction(account, swap, inputAmount, nativeExecutionCost, plan.plan);
     const simulation = await simulateFlashprofitsTrade({
       client,
       swap,
@@ -143,14 +151,20 @@ async function price(
       nativeExecutionCost,
       assets: nodes.map(({ token }) => token),
       approvals: plan.approvals,
+      setup: setup.map(({ to, data }) => ({ to: to as Address, data: data as Hex })),
     });
-    return {
+    const priced = {
       ...quote,
       walletSimulation: {
         gasUsed: simulation.gasUsed,
         approvalGasUsed: simulation.approvalGasUsed,
         outputAmount: simulation.received,
       },
+    };
+    if (setup[0])
+      return { ...priced, wallet_setup: setup[0], setupGasUsed: simulation.setupGasUsed };
+    return {
+      ...priced,
       walletExecution: {
         ...tx,
         value: tx.value.toString(),
@@ -163,8 +177,16 @@ async function price(
     };
   } catch (error) {
     logger.debug({ provider, error }, "Flashprofits wallet simulation failed");
-    return quote;
+    return setupOnly(quote, setup[0], estimateSetup);
   }
+}
+
+async function setupOnly(
+  quote: FlashprofitsPrice,
+  next: WalletSetup | undefined,
+  estimate: (step: WalletSetup) => Promise<bigint | null>
+): Promise<FlashprofitsPrice> {
+  return next ? { ...quote, wallet_setup: next, setupGasUsed: await estimate(next) } : quote;
 }
 
 function setupError(error: unknown): string {
@@ -193,8 +215,8 @@ export async function fetchFlashprofitsPrices(
     if (swap.mode === "targetOut") url.searchParams.set("outputAmount", String(swap.outputAmount));
     else url.searchParams.set("inputAmount", String(swap.inputAmount));
     if (maxHops !== undefined) url.searchParams.set("maxHops", String(maxHops));
-    if (wallet?.kind === "delegation" || wallet?.kind === "executor")
-      url.searchParams.set("executionAccount", wallet.account);
+    const account = executionWallet(wallet);
+    if (account) url.searchParams.set("executionAccount", account.account);
     else if (client) url.searchParams.set("rankingAccount", swap.swapperAccount);
     let response: Response;
     try {
@@ -217,9 +239,28 @@ export async function fetchFlashprofitsPrices(
     if (!response.ok) throw new Error(`Flashprofits request failed with status ${response.status}`);
     const result = responseSchema.safeParse(await response.json());
     if (!result.success) throw new Error("Flashprofits returned an invalid quote response");
+    const estimates = new Map<string, Promise<bigint | null>>();
+    const estimateSetup = (step: WalletSetup) => {
+      const key = `${step.to}:${step.data}`;
+      let estimate = estimates.get(key);
+      if (!estimate) {
+        estimate = Promise.resolve()
+          .then(() =>
+            client?.estimateGas({
+              account: swap.swapperAccount,
+              to: step.to as Address,
+              data: step.data as Hex,
+            })
+          )
+          .then((gas) => (gas && gas > 0n ? gas : null))
+          .catch(() => null);
+        estimates.set(key, estimate);
+      }
+      return estimate;
+    };
     return await Promise.all([
-      price(providers.electric, result.data.electric, swap, client, wallet),
-      price(providers.direct, result.data.direct, swap, client, wallet),
+      price(providers.electric, result.data.electric, swap, client, wallet, estimateSetup),
+      price(providers.direct, result.data.direct, swap, client, wallet, estimateSetup),
     ]);
   } catch (failure) {
     const error = failure instanceof Error ? failure : new Error(String(failure));

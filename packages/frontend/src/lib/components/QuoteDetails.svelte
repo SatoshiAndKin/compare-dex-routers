@@ -33,6 +33,10 @@
       ["Swap Gas Units", quote.gas_used],
       ["Required Approval Gas Units", quote.approval_gas_used],
       [
+        quote.gas_used === null ? "Next Setup Gas Units" : "Deployment Gas Units",
+        quote.setup_gas_used,
+      ],
+      [
         "Gas Price",
         (gasPriceGwei ?? quote.gas_price_gwei) === null
           ? null

@@ -1,4 +1,5 @@
 import {
+  decodeFunctionResult,
   encodeFunctionData,
   getAddress,
   isAddress,
@@ -42,9 +43,15 @@ const sharedByAddress = new Map<string, SharedContract>(
 );
 const factorySpec = { ...walletFactory, label: "shared wallet factory" };
 
+export type ExecutionWallet = { kind: "delegation" | "executor"; account: Address };
+
 export type WalletBinding =
-  | { kind: "delegation" | "executor"; account: Address }
-  | { kind: "setup"; action: WalletSetup }
+  | ExecutionWallet
+  | {
+      kind: "setup";
+      action: WalletSetup;
+      planned?: { wallet: ExecutionWallet; steps: WalletSetup[] };
+    }
   | { kind: "blocked"; reason: string };
 
 export class FlashprofitsSetupError extends Error {}
@@ -59,11 +66,14 @@ async function contractExists(client: PublicClient, contract: SharedContract): P
   return true;
 }
 
-async function deployShared(client: PublicClient, contract: SharedContract): Promise<WalletSetup> {
+async function deploySharedContracts(
+  client: PublicClient,
+  contracts: SharedContract[]
+): Promise<WalletSetup[]> {
   const code = await client.getCode({ address: walletFactory.deployer });
   if (!code || code === "0x" || keccak256(code) !== walletFactory.deployerCodeHash)
     throw new FlashprofitsSetupError("The Flashprofits contract deployer could not be verified.");
-  return {
+  return contracts.map((contract) => ({
     to: walletFactory.deployer,
     data: contract.deploymentData,
     contract: {
@@ -73,13 +83,13 @@ async function deployShared(client: PublicClient, contract: SharedContract): Pro
       deployer_code_hash: walletFactory.deployerCodeHash,
       label: contract.label,
     },
-  };
+  }));
 }
 
-export async function flashprofitsRouteSetup(
+export async function flashprofitsRouteSetups(
   client: PublicClient,
   requiredContracts: Address[]
-): Promise<WalletSetup | null> {
+): Promise<WalletSetup[]> {
   const contracts = [...new Set(requiredContracts.map((address) => address.toLowerCase()))].map(
     (address) => {
       const contract = sharedByAddress.get(address);
@@ -89,8 +99,8 @@ export async function flashprofitsRouteSetup(
     }
   );
   const deployed = await Promise.all(contracts.map((contract) => contractExists(client, contract)));
-  const missing = contracts.find((_, index) => !deployed[index]);
-  return missing ? deployShared(client, missing) : null;
+  const missing = contracts.filter((_, index) => !deployed[index]);
+  return missing.length ? deploySharedContracts(client, missing) : [];
 }
 
 export async function flashprofitsWallet(
@@ -104,13 +114,14 @@ export async function flashprofitsWallet(
     client.getCode({ address: wallet }),
     contractExists(client, interpreterSpec),
   ]);
-  if (!hasInterpreter)
-    return { kind: "setup", action: await deployShared(client, interpreterSpec) };
+  const missingShared = hasInterpreter ? [] : [interpreterSpec];
 
   if (walletCode?.toLowerCase() === `0xef0100${flashAccount.slice(2)}`) {
     const delegatedCode = await client.getCode({ address: flashAccount });
-    if (delegatedCode && keccak256(delegatedCode) === flashAccountHash)
-      return { kind: "delegation", account: wallet };
+    if (delegatedCode && keccak256(delegatedCode) === flashAccountHash) {
+      const steps = missingShared.length ? await deploySharedContracts(client, missingShared) : [];
+      return withSetup({ kind: "delegation", account: wallet }, steps);
+    }
   }
 
   const factoryAddress = process.env.FLASHPROFITS_WALLET_FACTORY;
@@ -131,18 +142,93 @@ export async function flashprofitsWallet(
       codeHash: factoryCodeHash as Hex,
     };
   }
-  if (!(await contractExists(client, factory))) {
+  const hasFactory = await contractExists(client, factory);
+  if (!hasFactory) {
     if (override)
       throw new FlashprofitsSetupError("The configured Flashprofits factory has no deployed code.");
-    return { kind: "setup", action: await deployShared(client, factory) };
+    missingShared.push(factory);
   }
-  return walletExecutor(client, factory.address, wallet);
+  const steps = missingShared.length ? await deploySharedContracts(client, missingShared) : [];
+  if (hasFactory) return walletExecutor(client, factory.address, wallet, steps);
+
+  const first = steps[0];
+  if (!first) throw new FlashprofitsSetupError("Flashprofits factory deployment is unavailable.");
+  // The factory address is deterministic. Read its executor address after
+  // deploying it in RPC simulation, without changing on-chain state.
+  const account = await executorAfterDeploy(client, wallet, factory.address, steps).catch(
+    () => undefined
+  );
+  if (!account) return { kind: "setup", action: first };
+  steps.push(createExecutor(factory.address, account));
+  return withSetup({ kind: "executor", account }, steps);
+}
+
+function withSetup(wallet: ExecutionWallet, steps: WalletSetup[]): WalletBinding {
+  return steps[0] ? { kind: "setup", action: steps[0], planned: { wallet, steps } } : wallet;
+}
+
+function createExecutor(factory: Address, account: Address): WalletSetup {
+  return {
+    to: factory,
+    data: encodeFunctionData({ abi: factoryAbi, functionName: "create" }),
+    contract: { kind: "executor", address: account, interpreter: amountFlow },
+  };
+}
+
+async function executorAfterDeploy(
+  client: PublicClient,
+  wallet: Address,
+  factory: Address,
+  steps: WalletSetup[]
+): Promise<Address> {
+  const deployments = steps.map(({ to, data }) => ({
+    from: wallet,
+    to: to as Address,
+    data: data as Hex,
+  }));
+  const [block] = await client.simulateBlocks({
+    blocks: [
+      {
+        calls: [
+          ...deployments,
+          {
+            from: wallet,
+            to: factory,
+            data: encodeFunctionData({
+              abi: factoryAbi,
+              functionName: "executorOf",
+              args: [wallet],
+            }),
+          },
+        ],
+      },
+    ],
+  });
+  const calls = block?.calls;
+  const prediction = calls?.at(-1);
+  if (
+    !calls ||
+    !prediction ||
+    calls.length !== deployments.length + 1 ||
+    calls.some((call) => call.status !== "success")
+  ) {
+    throw new FlashprofitsSetupError("Flashprofits deployments could not be simulated.");
+  }
+  const account = decodeFunctionResult({
+    abi: factoryAbi,
+    functionName: "executorOf",
+    data: prediction.data,
+  });
+  if (account === zeroAddress)
+    throw new FlashprofitsSetupError("The predicted Flashprofits executor is invalid.");
+  return account;
 }
 
 async function walletExecutor(
   client: PublicClient,
   factory: Address,
-  wallet: Address
+  wallet: Address,
+  steps: WalletSetup[]
 ): Promise<WalletBinding> {
   const [interpreter, account] = await Promise.all([
     client.readContract({ address: factory, abi: factoryAbi, functionName: "interpreter" }),
@@ -156,15 +242,9 @@ async function walletExecutor(
   if (interpreter.toLowerCase() !== amountFlow)
     throw new FlashprofitsSetupError("The Flashprofits factory uses a different interpreter.");
   const executorCode = await client.getCode({ address: account });
-  if (!executorCode || executorCode === "0x")
-    return {
-      kind: "setup",
-      action: {
-        to: factory,
-        data: encodeFunctionData({ abi: factoryAbi, functionName: "create" }),
-        contract: { kind: "executor", address: account, interpreter },
-      },
-    };
+  if (!executorCode || executorCode === "0x") {
+    return withSetup({ kind: "executor", account }, [...steps, createExecutor(factory, account)]);
+  }
   const [owner, executorInterpreter] = await Promise.all([
     client.readContract({ address: account, abi: executorAbi, functionName: "owner" }),
     client.readContract({ address: account, abi: executorAbi, functionName: "interpreter" }),
@@ -174,11 +254,11 @@ async function walletExecutor(
     executorInterpreter.toLowerCase() !== amountFlow
   )
     throw new FlashprofitsSetupError("The Flashprofits wallet executor could not be verified.");
-  return { kind: "executor", account };
+  return withSetup({ kind: "executor", account }, steps);
 }
 
 export function flashprofitsTransaction(
-  wallet: Extract<WalletBinding, { kind: "delegation" | "executor" }>,
+  wallet: ExecutionWallet,
   swap: SwapParams,
   inputAmount: bigint,
   nativeExecutionCost: bigint,

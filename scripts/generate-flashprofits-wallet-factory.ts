@@ -7,6 +7,7 @@ import {
   bytesToHex,
   concatHex,
   getAddress,
+  getContractAddress,
   getCreate2Address,
   hexToBytes,
   keccak256,
@@ -48,7 +49,7 @@ function deployment(
   name: string,
   salt: Hex,
   constructorArgs: Address[] = [],
-  immutables: Record<string, Address> = {}
+  immutables: Record<string, Address | ((address: Address) => Address)> = {}
 ) {
   const artifact = JSON.parse(
     readFileSync(join(project, "out", source, `${name}.json`), "utf8")
@@ -68,7 +69,8 @@ function deployment(
       ?.nodes?.filter((node) => node.mutability === "immutable") ?? [];
   for (const [id, refs] of Object.entries(artifact.deployedBytecode.immutableReferences ?? {})) {
     const declaration = declarations.find((node) => String(node.id) === id)?.name;
-    const value = declaration === "ORIGINAL" ? address : declaration && immutables[declaration];
+    const binding = declaration === "ORIGINAL" ? address : declaration && immutables[declaration];
+    const value = typeof binding === "function" ? binding(address) : binding;
     if (!value) throw new Error(`Unknown ${name} immutable declaration ${id}`);
     for (const { start, length } of refs) {
       if (
@@ -110,6 +112,8 @@ const factory = {
   deployerCodeHash,
   ...deployment("WalletAmountFlow.sol", "WalletAmountFlowFactory", zeroHash, [interpreter], {
     interpreter,
+    // The factory constructor makes one CREATE, at its initial nonce of 1.
+    implementation: (address) => getContractAddress({ from: address, nonce: 1n }),
   }),
 };
 

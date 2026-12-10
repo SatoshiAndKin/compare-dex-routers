@@ -168,6 +168,13 @@
               {quote.wallet_setup.contract.kind === "shared"
                 ? `Next: deploy the ${quote.wallet_setup.contract.label}. Your wallet pays gas.`
                 : "Next: create your wallet executor. Your wallet pays gas."}
+              {#if quote.setup_gas_cost_native != null}
+                {quote.gas_cost_native === null
+                  ? "Next step gas estimate:"
+                  : "Deployment gas estimate:"}
+                {quote.setup_gas_cost_native}
+                {quote.native_currency}.
+              {/if}
             </p>
           {:else if quote.wallet_setup_error}
             <p role="status">{quote.wallet_setup_error}</p>
