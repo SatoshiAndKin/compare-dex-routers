@@ -18,6 +18,7 @@ import { recordFlashprofitsRequest } from "./metrics.js";
 const provider = "Flashprofits Electric";
 const router = "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45";
 const threepool: Address = "0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7";
+const threepoolLp: Address = "0x6c3F90f043a72FA612cbac8115EE7e52BDe6E490";
 const threepoolCoins = [
   "0x6B175474E89094C44Da98b954EedeAC495271d0F",
   "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
@@ -61,6 +62,8 @@ const venues = {
   vault_withdraw: { id: 11, label: "ERC-4626 withdraw", encoding: "pool" },
   wrapped_ether: { id: 14, label: "Wrapped Ether", encoding: "pool" },
   curve_threepool: { id: 41, label: "Curve 3pool", encoding: "inverseHint" },
+  curve_threepool_mint: { id: 42, label: "Curve 3pool mint", encoding: "inverseHint" },
+  curve_threepool_burn: { id: 43, label: "Curve 3pool burn", encoding: "inverseHint" },
   curve_tricrypto2: { id: 40, label: "Curve Tricrypto2", encoding: "inverseHint" },
   curve_stable_ng: { id: 16, label: "Curve StableSwap NG", encoding: "inverseHint" },
   curve_tri_crypto_ng: { id: 19, label: "Curve Tricrypto NG", encoding: "inverseHint" },
@@ -154,6 +157,30 @@ function sameAddress(left: Address | undefined, right: Address): boolean {
   return left?.toLowerCase() === right.toLowerCase();
 }
 
+function validateThreepoolTokens(
+  venue: keyof typeof venues,
+  pool: Address | undefined,
+  i: number,
+  j: number,
+  input: Address,
+  output: Address
+): boolean {
+  switch (venue) {
+    case "curve_threepool":
+      return (
+        sameAddress(pool, threepool) &&
+        sameAddress(threepoolCoins[i], input) &&
+        sameAddress(threepoolCoins[j], output)
+      );
+    case "curve_threepool_mint":
+      return sameAddress(pool, threepool) && j === 3 && sameAddress(threepoolCoins[i], input);
+    case "curve_threepool_burn":
+      return sameAddress(pool, threepool) && j === 3 && sameAddress(threepoolCoins[i], output);
+    default:
+      return true;
+  }
+}
+
 function validSegment(
   { venue, tokens, pools, reversePath, inputAmount: branchInput }: Segment,
   inputToken: Address,
@@ -193,11 +220,8 @@ function validSegment(
       (sameAddress(pool, tricrypto2) &&
         (!sameAddress(inputToken, zeroAddress) || i === 2) &&
         (!sameAddress(outputToken, zeroAddress) || j === 2));
-    const validThreepool =
-      venue !== "curve_threepool" ||
-      (sameAddress(pool, threepool) &&
-        sameAddress(threepoolCoins[i], inputToken) &&
-        sameAddress(threepoolCoins[j], outputToken));
+    const threepoolLiquidity = venue === "curve_threepool_mint" || venue === "curve_threepool_burn";
+    const validThreepool = validateThreepoolTokens(venue, pool, i, j, inputToken, outputToken);
     const validLpEndpoints =
       venue === "pendle_sy_to_lp" || venue === "pendle_pt_to_lp"
         ? sameAddress(pool, outputToken)
@@ -208,7 +232,7 @@ function validSegment(
       lpMint || lpBurn
         ? i < j &&
           (fixedCoinCount === undefined ? j <= 8 : j === fixedCoinCount) &&
-          sameAddress(pool, lpMint ? outputToken : inputToken)
+          sameAddress(threepoolLiquidity ? threepoolLp : pool, lpMint ? outputToken : inputToken)
         : i < coins &&
           j < coins &&
           i !== j &&
