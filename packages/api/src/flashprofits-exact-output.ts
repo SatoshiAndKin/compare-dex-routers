@@ -31,6 +31,9 @@ const tricrypto2Coins = [
   "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599",
   "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
 ] as const;
+const monolithPsm: Address = "0x4ed5c72816aBc1b67ac31DdAbE31cff4a8c56a15";
+const usds: Address = "0xdC035D45d973E3EC169d2276DDab16f1e407384F";
+const swanUsd: Address = "0x9BF2B2F57A2968A0E81546Ed50cBbbb7C9d6e05E";
 const pendleLiquidityRouter: Address = "0x888888888889758F76e7103c6CbF23ABbF58F946";
 const pendleLiquidityRouterAbi = parseAbi([
   "function selectorToFacet(bytes4 selector) view returns (address)",
@@ -86,6 +89,7 @@ const venues = {
   pendle_pt_to_sy: { id: 20, label: "Pendle V2 PT to SY", encoding: "inverseHint" },
   curve_stable_ng_mint: { id: 26, label: "Curve StableSwap NG mint", encoding: "inverseHint" },
   curve_stable_ng_burn: { id: 27, label: "Curve StableSwap NG burn", encoding: "inverseHint" },
+  monolith_psm: { id: 46, label: "Monolith PSM", encoding: "pool" },
   sequence: { id: 25, label: "Mixed venue", encoding: "sequence" },
   curve_two_crypto_ng_mint: { id: 28, label: "Curve TwoCrypto NG mint", encoding: "inverseHint" },
   curve_two_crypto_ng_burn: { id: 29, label: "Curve TwoCrypto NG burn", encoding: "inverseHint" },
@@ -271,12 +275,22 @@ function validSegment(
   }
 
   if (encoding === "pool") {
+    const direction = path.slice(80, 82);
+    if (venue === "monolith_psm") {
+      const [input, output] = direction === "00" ? [usds, swanUsd] : [swanUsd, usds];
+      if (
+        !sameAddress(pools[0], monolithPsm) ||
+        !sameAddress(inputToken, input) ||
+        !sameAddress(outputToken, output)
+      )
+        return false;
+    }
     return (
       pools.length === 1 &&
       path.length === 122 &&
       path.slice(0, 40) === outputToken.slice(2).toLowerCase() &&
       path.slice(40, 80) === pools[0]?.slice(2).toLowerCase() &&
-      /^(00|01)$/.test(path.slice(80, 82)) &&
+      /^(00|01)$/.test(direction) &&
       path.slice(82) === inputToken.slice(2).toLowerCase()
     );
   }

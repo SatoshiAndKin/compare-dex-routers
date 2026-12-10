@@ -21,6 +21,9 @@ const usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
 const hook = "0x47F1c7c7d5Bd2039d9D3a997d91569869edF1080";
 const threepool = "0xbebc44782c7db0a1a60cb6fe97d0b483032ff1c7";
 const tricrypto2 = "0xd51a44d3fae010294c616388b506acda1bfaae46";
+const monolithPsm = "0x4ed5c72816abc1b67ac31ddabe31cff4a8c56a15";
+const usds = "0xdC035D45d973E3EC169d2276DDab16f1e407384F";
+const swanUsd = "0x9BF2B2F57A2968A0E81546Ed50cBbbb7C9d6e05E";
 const usdt = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
 const manager = "0x000000000004444c5dc75cB358380D2e3dE08A90";
 const router = "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45";
@@ -35,14 +38,15 @@ const swapAbi = parseAbi([
 function fixture(
   nativeInput: boolean,
   verifyHook = true,
-  venue: "uniswap_v4" | "curve_tricrypto2" | "curve_threepool" = "uniswap_v4",
+  venue: "uniswap_v4" | "curve_tricrypto2" | "curve_threepool" | "monolith_psm" = "uniswap_v4",
   threepoolIndices = "0102"
 ) {
   const legacy = venue === "curve_tricrypto2";
   const stableSwap = venue === "curve_threepool";
   const stable = legacy ? usdt : usdc;
   const pool = stableSwap ? threepool : legacy ? tricrypto2 : hook;
-  const target = stableSwap ? threepool : legacy ? tricrypto2 : manager;
+  const target =
+    venue === "monolith_psm" ? monolithPsm : stableSwap ? threepool : legacy ? tricrypto2 : manager;
   const swap: Extract<SwapParams, { mode: "targetOut" }> = {
     chainId: 1,
     mode: "targetOut",
@@ -345,6 +349,77 @@ it.each([
     path: reversePath.toLowerCase(),
   });
 });
+
+it.each([
+  { input: usds, output: swanUsd, direction: "00", pool: monolithPsm, succeeds: true },
+  { input: swanUsd, output: usds, direction: "01", pool: monolithPsm, succeeds: true },
+  { input: swanUsd, output: usds, direction: "00", pool: monolithPsm, succeeds: false },
+  { input: usds, output: swanUsd, direction: "00", pool: tricrypto2, succeeds: false },
+  { input: usdc, output: swanUsd, direction: "00", pool: monolithPsm, succeeds: false },
+] as const)(
+  "verifies Monolith PSM path direction $direction and input $input",
+  async ({ input, output, direction, pool, succeeds }) => {
+    const { client, getCode, swap: nativeSwap } = fixture(false, false, "monolith_psm");
+    const amount = 1000n * 10n ** 18n;
+    const outputAmount = amount - 1n;
+    const cap = (amount * 10_050n + 9_999n) / 10_000n;
+    const swap = { ...nativeSwap, inputToken: input, outputToken: output, outputAmount };
+    const reversePath = `${output}${pool.slice(2)}${direction}${input.slice(2)}`;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          blockNumber: 26_594_113,
+          blockHash,
+          route: {
+            inputAmount: amount.toString(),
+            outputAmount: outputAmount.toString(),
+            maxInputAmount: cap.toString(),
+            branches: [
+              {
+                venue: "monolith_psm",
+                reversePath,
+                tokens: [input, output],
+                pools: [pool],
+                inputAmount: amount.toString(),
+                outputAmount: outputAmount.toString(),
+              },
+            ],
+          },
+        })
+      )
+    );
+    vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+      received: outputAmount,
+      gasUsed: 200_000n,
+      approvalGasUsed: 0n,
+      gas: 240_000n,
+      gasPrice: 100n,
+      effects: zeroAddress,
+    });
+    const [quote] = await fetchStrictExactOutput(
+      "https://flashprofits.example",
+      swap,
+      undefined,
+      client
+    );
+    expect(quote?.success).toBe(succeeds);
+    if (!succeeds) {
+      expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
+      return;
+    }
+    expect(getCode).toHaveBeenCalledWith({ address: monolithPsm });
+    if (!quote?.success || !quote.walletExecution)
+      throw new Error("Missing Monolith wallet execution.");
+    const decoded = decodeFunctionData({ abi: swapAbi, data: quote.walletExecution.data as Hex });
+    expect(decoded.args?.slice(0, 4)).toEqual([input, output, outputAmount, cap]);
+    expect(decoded.args?.[5][0]).toEqual({
+      venue: 46,
+      path: reversePath.toLowerCase(),
+      output: outputAmount,
+    });
+  }
+);
 
 it.each([true, false])(
   "gates Pendle YT-to-PT on the static runtime hash=%s",
