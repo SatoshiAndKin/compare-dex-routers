@@ -83,6 +83,7 @@ function fixture({
   const simulateBlocks = vi.fn().mockResolvedValue([{ calls }]);
   const client = {
     getGasPrice: async () => 1n,
+    getBalance: async () => 10n ** 18n,
     getBlockNumber: async () => 100n,
     simulateBlocks,
   } as unknown as PublicClient;
@@ -113,7 +114,12 @@ function fixture({
 describe("Flashprofits wallet simulation", () => {
   it("checks deltas against logs and simulates the gas and calldata used for signing", async () => {
     const { simulation, simulateBlocks } = fixture();
-    await expect(simulation).resolves.toMatchObject({ received: 30n, gas: 25_200n, gasPrice: 1n });
+    await expect(simulation).resolves.toMatchObject({
+      received: 30n,
+      gas: 5_000_000n,
+      gasPrice: 1n,
+    });
+    expect(simulateBlocks).toHaveBeenCalledTimes(1);
     const [request] = simulateBlocks.mock.lastCall ?? [];
     expect(request).toMatchObject({ blockNumber: 100n, traceTransfers: true });
     expect(request.blocks[0].calls[3]).toEqual({
@@ -121,7 +127,7 @@ describe("Flashprofits wallet simulation", () => {
       to: wallet,
       data: "0x1234",
       value: 0n,
-      gas: 25_200n,
+      gas: 5_000_000n,
       gasPrice: 1n,
     });
   });

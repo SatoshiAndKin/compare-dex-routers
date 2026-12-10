@@ -13,6 +13,7 @@ export interface CompareParams {
   slippageBps: number;
   mode: "exactIn" | "exactOut";
   sender?: string;
+  provider?: string;
 }
 
 export async function requestQuotes(
@@ -57,6 +58,7 @@ class ComparisonStore {
       this.isLoading ||
       this.recommendationReason !== null
   );
+  private providerExpiry = new WeakMap<Quote, number>();
   private updatedAt = $state<number | null>(null);
   expiresAt = $derived(this.updatedAt === null ? 0 : this.updatedAt + 30_000);
   private abortController: AbortController | null = null;
@@ -107,7 +109,7 @@ class ComparisonStore {
   }
 
   isFresh(quote: Quote): boolean {
-    return this.isCurrent(quote) && Date.now() < this.expiresAt;
+    return this.isCurrent(quote) && Date.now() < (this.providerExpiry.get(quote) ?? this.expiresAt);
   }
 
   hasMatchingRefresh(quote: Quote): boolean {
@@ -127,6 +129,42 @@ class ComparisonStore {
 
   pendingWalletRefresh(quote: Quote): Promise<void> | null {
     return this.hasMatchingRefresh(quote) ? (this.refresh?.walletResult ?? null) : null;
+  }
+
+  async refreshProvider(quote: Quote): Promise<Quote> {
+    const params = this.params;
+    if (!params?.sender || !(this.isCurrent(quote) || this.hasMatchingRefresh(quote)))
+      throw new Error("Wallet or quote changed. Refresh quotes.");
+    if (this.isLoading) {
+      this.cancel();
+      this.params = params;
+      this.isStale = false;
+    }
+    const controller = new AbortController();
+    this.abortController = controller;
+    const tokenSafetyFilter = preferencesStore.tokenSafetyFilter;
+    try {
+      const data = await requestQuotes({ ...params, provider: quote.provider }, controller.signal);
+      if (
+        controller.signal.aborted ||
+        this.params !== params ||
+        tokenSafetyFilter !== preferencesStore.tokenSafetyFilter ||
+        !this.isCurrent(quote)
+      )
+        throw new Error("Wallet or quote changed. Refresh quotes.");
+      const fresh = data.quotes.find((candidate) => candidate.provider === quote.provider);
+      if (!fresh)
+        throw new Error(
+          `${quote.provider} is unavailable after refreshing. Select and review another route.`
+        );
+      const index = this.quotes.indexOf(quote);
+      this.quotes[index] = fresh;
+      const stored = this.quotes[index] ?? fresh;
+      this.providerExpiry.set(stored, Date.now() + 30_000);
+      return stored;
+    } finally {
+      if (this.abortController === controller) this.abortController = null;
+    }
   }
 
   compare(

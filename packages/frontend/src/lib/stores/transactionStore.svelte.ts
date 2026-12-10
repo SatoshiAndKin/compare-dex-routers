@@ -331,7 +331,7 @@ class TransactionStore {
     if (this.busy) return false;
     this.busy = true;
     autoRefreshStore.pause();
-    if (!keepRefresh) comparisonStore.cancel();
+    if (!keepRefresh && comparisonStore.isLoading) comparisonStore.cancel();
     return true;
   }
   private startTrade(action: "approve" | "swap", quote: Quote) {
@@ -380,28 +380,28 @@ class TransactionStore {
   private async refreshQuote(
     quote: Quote,
     provider: EIP1193Provider,
-    pendingRefresh: Promise<void> | null = null
+    pendingRefresh: Promise<void> | null = null,
+    force = false
   ): Promise<Quote> {
     if (!this.canStartTrade(quote) || walletStore.provider !== provider)
       throw new Error("Wallet or quote changed. Refresh quotes.");
     const epoch = this.epoch;
     comparisonStore.workflowProvider = quote.provider;
-    await (pendingRefresh ??
-      comparisonStore.compare({
-        chainId: quote.chainId,
-        from: quote.from,
-        to: quote.to,
-        amount: quote.amount,
-        slippageBps: quote.slippage_bps,
-        mode: quote.mode,
-        sender: sender(quote),
-      }));
-    if (epoch !== this.epoch) throw new Error("Wallet or trade changed. Review a fresh quote.");
-    const fresh = comparisonStore.quotes.find((candidate) => candidate.provider === quote.provider);
-    if (!fresh || comparisonStore.error)
-      throw new Error(
-        `${quote.provider} is unavailable after refreshing. Select and review another route.`
+    let fresh = quote;
+    if (pendingRefresh) {
+      await pendingRefresh;
+      const updated = comparisonStore.quotes.find(
+        (candidate) => candidate.provider === quote.provider
       );
+      if (!updated || comparisonStore.error)
+        throw new Error(
+          `${quote.provider} is unavailable after refreshing. Select and review another route.`
+        );
+      fresh = updated;
+    } else if (force || !comparisonStore.isFresh(quote)) {
+      fresh = await comparisonStore.refreshProvider(quote);
+    }
+    if (epoch !== this.epoch) throw new Error("Wallet or trade changed. Review a fresh quote.");
     await this.assertContext(fresh, provider);
     return fresh;
   }
@@ -454,9 +454,7 @@ class TransactionStore {
         this.allowances[allowanceId] = { amount: allowance, status: "idle" };
       apply({
         status: approval ? "approval" : "ready",
-        message: approval
-          ? "Approval required before swapping."
-          : "Wallet checks passed. The route will be refreshed before you continue.",
+        message: approval ? "Approval required before swapping." : "Wallet checks passed.",
       });
     } catch (error) {
       apply({
@@ -524,7 +522,7 @@ class TransactionStore {
       this.allowances[key] = { amount: confirmedAmount, status: "idle" };
       trade.progress.message = "Approval confirmed. Refreshing quote…";
       walletStore.setMessage("Approval confirmed", false, transaction);
-      await this.refreshQuote(quote, provider);
+      await this.refreshQuote(quote, provider, null, true);
       balanceStore.clearCache();
     } catch (error) {
       if (rejected(error)) comparisonStore.releaseWorkflow();
@@ -601,15 +599,7 @@ class TransactionStore {
       if (epoch !== this.epoch || !this.activeWallet(quote) || walletStore.provider !== provider)
         return;
       walletStore.setMessage(`Flashprofits ${label} ready. Refreshing quotes…`, false, reference);
-      await comparisonStore.compare({
-        chainId: quote.chainId,
-        from: quote.from,
-        to: quote.to,
-        amount: quote.amount,
-        slippageBps: quote.slippage_bps,
-        mode: quote.mode,
-        sender: sender(quote),
-      });
+      await comparisonStore.refreshProvider(quote);
       if (epoch === this.epoch)
         walletStore.setMessage(
           comparisonStore.error
@@ -746,7 +736,7 @@ class TransactionStore {
       if (!this.swapConfirmation) return;
       key = quoteKey(quote);
       preparing = false;
-      trade.progress.message = "Review the refreshed quote.";
+      trade.progress.message = "Review the verified quote.";
       this.swapConfirmation = { routerName, quote };
       if (!(await confirmation)) return;
       trade.progress.message = "Checking allowance, balance, and gas…";
@@ -758,18 +748,11 @@ class TransactionStore {
         this.requireTokenBalance(quote, provider),
       ]);
       const transaction = this.transaction(quote);
-      const estimate = quantity(
-        await provider.request({ method: "eth_estimateGas", params: [transaction] }),
-        "Swap gas estimate"
-      );
-      if (estimate <= 0n)
-        throw new Error("Wallet returned an invalid gas estimate. Refresh quotes.");
       const simulated = BigInt(quote.gas_used ?? "0");
       const walletSimulation = execution.wallet_simulation;
-      const gas = walletSimulation
-        ? BigInt(walletSimulation.gas)
-        : gasMargin(estimate > simulated ? estimate : simulated);
-      if (gas < estimate) throw new Error("Gas requirements changed. Review a fresh quote.");
+      if (simulated <= 0n)
+        throw new Error("Gas check unavailable. Refresh quotes before continuing.");
+      const gas = walletSimulation ? BigInt(walletSimulation.gas) : gasMargin(simulated);
       const [fees, native] = await Promise.all([
         transactionFees(provider, transaction, gas, true),
         readBalance(provider, sender(quote), NATIVE_TOKEN),
@@ -782,13 +765,6 @@ class TransactionStore {
         this.requireTokenBalance(quote, provider),
         this.requireSwapAllowance(quote, provider, "Approval required. Token allowance changed."),
       ]);
-      if (walletSimulation && quote.mode === "exactIn") {
-        trade.progress.message = "Rechecking the simulated swap…";
-        const fresh = await this.refreshQuote(quote, provider);
-        if (quoteKey(fresh) !== quoteKey(quote))
-          throw new Error("The simulated trade changed. Review the updated quote before signing.");
-        quote = fresh;
-      }
       await this.assertContext(quote, provider, true);
       trade.progress.message = "Confirm swap in your wallet.";
       this.swapStatus[key] = "pending";

@@ -81,7 +81,19 @@ test("a worse refreshed DeFiLlama price warns before the wallet receives the swa
   await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
   const swap = page.getByRole("button", { name: "Execute swap" });
   await expect(swap).toBeEnabled();
-  shortfallBps = 50;
+  const refreshPrice = async (shortfall: number) => {
+    shortfallBps = shortfall;
+    const response = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/quote" && url.searchParams.has("sender") && response.ok();
+    });
+    await page.getByRole("button", { name: "Refresh DEX quotes", exact: true }).click();
+    await response;
+    await expect(page.getByRole("status", { name: "Quote loading status" })).not.toHaveText(
+      "Refreshing…"
+    );
+  };
+  await refreshPrice(50);
   await swap.click();
   const dialog = page.getByRole("dialog", { name: "Confirm Swap" });
   const warning = dialog.getByRole("alert");
@@ -107,7 +119,7 @@ test("a worse refreshed DeFiLlama price warns before the wallet receives the swa
   await expect(warning).toHaveCount(0);
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
 
-  shortfallBps = 75;
+  await refreshPrice(75);
   await swap.click();
   await expect(warning).toContainText("0.75% below");
   await dialog.getByRole("button", { name: "Swap Anyway", exact: true }).click();

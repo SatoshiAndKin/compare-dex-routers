@@ -81,6 +81,7 @@ export type FlashprofitsPrice<QuoteProvider extends string = Provider> = {
   setupGasUsed?: bigint | null;
   wallet_setup_error?: string;
   walletExecution?: NonNullable<QuoteResult["execution"]>;
+  walletSimulationError?: Error;
   walletSimulation?: { gasUsed: bigint; approvalGasUsed: bigint; outputAmount: bigint };
 };
 export type FlashprofitsFailure = { success: false; provider: Provider; error: Error };
@@ -177,7 +178,14 @@ async function price(
     };
   } catch (error) {
     logger.debug({ provider, error }, "Flashprofits wallet simulation failed");
-    return setupOnly(quote, setup[0], estimateSetup);
+    return setupOnly(
+      {
+        ...quote,
+        walletSimulationError: error instanceof Error ? error : new Error(String(error)),
+      },
+      setup[0],
+      estimateSetup
+    );
   }
 }
 
@@ -200,7 +208,8 @@ export async function fetchFlashprofitsPrices(
   swap: SwapParams,
   signal?: AbortSignal,
   client?: PublicClient,
-  maxHops?: number
+  maxHops?: number,
+  onlyProvider?: Provider
 ): Promise<Array<FlashprofitsPrice | FlashprofitsFailure>> {
   try {
     const wallet =
@@ -217,7 +226,6 @@ export async function fetchFlashprofitsPrices(
     if (maxHops !== undefined) url.searchParams.set("maxHops", String(maxHops));
     const account = executionWallet(wallet);
     if (account) url.searchParams.set("executionAccount", account.account);
-    else if (client) url.searchParams.set("rankingAccount", swap.swapperAccount);
     let response: Response;
     try {
       response = await fetch(url, {
@@ -258,10 +266,14 @@ export async function fetchFlashprofitsPrices(
       }
       return estimate;
     };
-    return await Promise.all([
-      price(providers.electric, result.data.electric, swap, client, wallet, estimateSetup),
-      price(providers.direct, result.data.direct, swap, client, wallet, estimateSetup),
-    ]);
+    const strategies = (["electric", "direct"] as const).filter(
+      (strategy) => !onlyProvider || providers[strategy] === onlyProvider
+    );
+    return await Promise.all(
+      strategies.map((strategy) =>
+        price(providers[strategy], result.data[strategy], swap, client, wallet, estimateSetup)
+      )
+    );
   } catch (failure) {
     const error = failure instanceof Error ? failure : new Error(String(failure));
     return Object.values(providers).map((provider) => ({ success: false, provider, error }));

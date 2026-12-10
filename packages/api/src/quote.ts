@@ -14,6 +14,7 @@ export interface QuoteParams {
   slippageBps: number;
   maxHops?: number;
   sender?: string;
+  provider?: string;
   mode: QuoteMode;
 }
 
@@ -32,6 +33,7 @@ export function parseQuoteParams(searchParams: URLSearchParams): ParseResult {
   const amount = searchParams.get("amount");
   const slippageBpsStr = searchParams.get("slippageBps") ?? "50";
   const maxHops = searchParams.get("maxHops");
+  const provider = searchParams.get("provider");
   const sender = searchParams.get("sender") || undefined;
   const modeStr = searchParams.get("mode") || "exactIn";
 
@@ -80,6 +82,9 @@ export function parseQuoteParams(searchParams: URLSearchParams): ParseResult {
     return { success: false, error: "maxHops must be an integer from 1 to 5" };
   }
 
+  if (provider !== null && !/^[a-zA-Z0-9][a-zA-Z0-9 -]{0,63}$/.test(provider))
+    return { success: false, error: "Invalid provider name." };
+
   if (sender && !isValidAddress(sender)) {
     return { success: false, error: `Invalid sender address: ${sender}` };
   }
@@ -102,6 +107,7 @@ export function parseQuoteParams(searchParams: URLSearchParams): ParseResult {
       slippageBps,
       maxHops: maxHops === null ? undefined : Number(maxHops),
       sender,
+      ...(provider && { provider }),
       mode,
     },
   };

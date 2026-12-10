@@ -19,6 +19,17 @@ let actualAccount: string;
 function current(overrides: Parameters<typeof makeQuote>[0] = {}) {
   comparisonStore.quotes = [makeQuote(overrides)];
   comparisonStore.recommendation = comparisonStore.quotes[0]!.provider;
+  const quote = comparisonStore.quotes[0]!;
+  comparisonStore.params = {
+    chainId: quote.chainId,
+    from: quote.from,
+    to: quote.to,
+    amount: quote.amount,
+    slippageBps: quote.slippage_bps,
+    mode: quote.mode,
+    sender: quote.sender ?? undefined,
+  };
+  Reflect.set(comparisonStore, "updatedAt", Date.now());
   return comparisonStore.quotes[0]!;
 }
 function sent() {
@@ -299,93 +310,35 @@ describe("quote-bound wallet actions", () => {
     expect(comparisonStore.workflowProvider).toBeNull();
     expect(walletStore.messageTransaction).toEqual({ chainId: 1, hash: HASH });
   });
-  it.each([false, true])(
-    "rechecks Flashprofits effects before signing (changed: %s)",
-    async (changed) => {
-      allowance = 100000000n;
-      const execution = makeQuote().execution!;
-      const quote = current({
-        execution: {
-          ...execution,
-          wallet_simulation: { effects: "first", gas: "144000", gas_price: "10000000000" },
-        },
-      });
-      const reply = get.getMockImplementation()!;
-      get.mockImplementationOnce(reply);
-      get.mockImplementationOnce(async () => ({
-        data: makeComparison({
-          quotes: [
-            {
-              ...quote,
-              execution: {
-                ...execution,
-                wallet_simulation: {
-                  effects: changed ? "changed" : "first",
-                  gas: "144000",
-                  gas_price: "10000000000",
-                },
-              },
-            },
-          ],
-          recommendation: quote.provider,
-        }),
-        response: new Response(),
-      }));
-      const pending = transactions.swap("spandex", quote);
-      await confirmation();
-      expect(get).toHaveBeenCalledTimes(1);
-      transactions.confirmSwap();
-      await pending;
-      expect(get).toHaveBeenCalledTimes(2);
-      if (changed) {
-        expect(sent()).toHaveLength(0);
-        expect(walletStore.message).toContain("simulated trade changed");
-      } else {
-        expect(sent()[0]?.[0].params).toEqual([
-          expect.objectContaining({ gas: "0x23280", gasPrice: "0x2540be400" }),
-        ]);
-      }
-    }
-  );
-  it.each([
-    [100000n, "120001", 144002n],
-    [200001n, "120000", 240002n],
-    [200001n, null, 240002n],
-  ])("budgets gas from current estimate %s and simulation %s", async (estimate, simulated, gas) => {
+  it("reuses a fresh Flashprofits result and sends the exact tested gas", async () => {
     allowance = 100000000n;
-    const base = request.getMockImplementation()!;
-    request.mockImplementation((args) =>
-      args.method === "eth_estimateGas" ? Promise.resolve(`0x${estimate.toString(16)}`) : base(args)
-    );
-    const pending = transactions.swap("spandex", current({ gas_used: simulated }));
+    const execution = makeQuote().execution!;
+    const quote = current({
+      execution: {
+        ...execution,
+        wallet_simulation: { effects: "verified", gas: "144000", gas_price: "10000000000" },
+      },
+    });
+    const pending = transactions.swap("spandex", quote);
     await confirmation();
     transactions.confirmSwap();
     await pending;
+    expect(get).not.toHaveBeenCalled();
+    expect(request.mock.calls.some(([args]) => args.method === "eth_estimateGas")).toBe(false);
     expect(sent()[0]?.[0].params).toEqual([
-      expect.objectContaining({ gas: `0x${gas.toString(16)}` }),
+      expect.objectContaining({ gas: "0x23280", gasPrice: "0x2540be400" }),
     ]);
   });
-  it.each(["account", "chain", "quote", "revert", "invalid"])(
-    "blocks submission when gas estimation encounters %s",
-    async (problem) => {
-      allowance = 100000000n;
-      const base = request.getMockImplementation()!;
-      request.mockImplementation(async (args) => {
-        if (args.method !== "eth_estimateGas") return base(args);
-        if (problem === "account") actualAccount = ROUTER;
-        if (problem === "chain") actualChain = "0x2105";
-        if (problem === "quote") comparisonStore.invalidate();
-        if (problem === "revert") throw new Error("execution reverted");
-        return problem === "invalid" ? "0x0" : "0x1d4c0";
-      });
-      const pending = transactions.swap("spandex", current());
-      await confirmation();
-      transactions.confirmSwap();
-      await pending;
-      expect(sent()).toEqual([]);
-      expect(transactions.busy).toBe(false);
-    }
-  );
+
+  it("adds the normal gas margin to another provider's measured gas", async () => {
+    allowance = 100000000n;
+    const pending = transactions.swap("spandex", current({ gas_used: "120001" }));
+    await confirmation();
+    transactions.confirmSwap();
+    await pending;
+    expect(sent()[0]?.[0].params).toEqual([expect.objectContaining({ gas: "0x23282" })]);
+  });
+
   it.each(["account", "chain", "form", "quote", "provider"])(
     "blocks a %s change while the confirmation is open",
     async (field) => {
@@ -430,7 +383,9 @@ describe("quote-bound wallet actions", () => {
   it("cannot confirm early and can cancel while the quote is refreshing", async () => {
     const response = deferred<{ data: ReturnType<typeof makeComparison>; response: Response }>();
     get.mockReturnValueOnce(response.promise);
-    const pending = transactions.swap("0x", current());
+    const quote = current();
+    Reflect.set(comparisonStore, "updatedAt", 0);
+    const pending = transactions.swap("0x", quote);
     expect(transactions.swapConfirmation?.refreshing).toBe(true);
     transactions.confirmSwap();
     expect(transactions.swapConfirmation?.refreshing).toBe(true);
@@ -550,12 +505,13 @@ describe("quote-bound wallet actions", () => {
     expect(request.mock.calls.some(([args]) => args.method === "eth_call")).toBe(false);
     expect(sent()[0]?.[0].params).toEqual([expect.objectContaining({ value: "0x64" })]);
   });
-  it("refreshes before approval and after its receipt without changing provider", async () => {
+  it("refreshes only the selected provider after its approval receipt", async () => {
     await transactions.approve("0x", current());
-    expect(get).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenCalledTimes(1);
     for (const [path, options] of get.mock.calls) {
       expect(path).toBe("/quote");
       expect(options.params.query.sender).toBe(SENDER);
+      expect(options.params.query.provider).toBe("0x");
     }
     expect(comparisonStore.workflowProvider).toBe("0x");
   });
@@ -563,7 +519,7 @@ describe("quote-bound wallet actions", () => {
     const quote = current({ provider: "curve" });
     get.mockResolvedValue({ data: makeComparison(), response: new Response() });
     await transactions.approve("curve", quote);
-    expect(comparisonStore.recommendation).toBe("0x");
+    expect(comparisonStore.recommendation).toBe("curve");
     expect(comparisonStore.activeQuote?.provider).toBe("curve");
     expect(transactions.getApproveStatus(comparisonStore.activeQuote!)).toBe("confirmed");
     await comparisonStore.compare({
@@ -594,7 +550,9 @@ describe("quote-bound wallet actions", () => {
       }),
       response: new Response(),
     });
-    const pending = transactions.swap("0x", current());
+    const quote = current();
+    Reflect.set(comparisonStore, "updatedAt", 0);
+    const pending = transactions.swap("0x", quote);
     await confirmation();
     expect(transactions.swapConfirmation?.quote.execution?.data).toBe("0x1234");
     transactions.confirmSwap();
@@ -607,7 +565,9 @@ describe("quote-bound wallet actions", () => {
       response: new Response(),
     });
     request.mockClear();
-    await transactions.swap("0x", current());
+    const expired = current();
+    Reflect.set(comparisonStore, "updatedAt", 0);
+    await transactions.swap("0x", expired);
     expect(sent()).toEqual([]);
     expect(walletStore.message).toContain("0x is unavailable");
     expect(comparisonStore.workflowProvider).toBe("0x");
@@ -653,6 +613,7 @@ describe("quote-bound wallet actions", () => {
 
 it("retains the selected provider and blocks sending when its wallet refresh fails simulation", async () => {
   const quote = current({ provider: "curve" });
+  Reflect.set(comparisonStore, "updatedAt", 0);
   get.mockResolvedValue({
     data: makeComparison({
       quotes: [

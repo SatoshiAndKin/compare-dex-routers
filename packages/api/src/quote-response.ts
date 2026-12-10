@@ -26,6 +26,8 @@ const QuoteSchema = z.object({
   output_amount: z.string(),
   input_amount_raw: quantity,
   output_amount_raw: quantity,
+  quoted_output_amount: z.string().optional(),
+  quoted_output_amount_raw: quantity.optional(),
   max_input_amount: z.string().optional().describe("Maximum token spend for Exact Output"),
   max_input_amount_raw: quantity.optional(),
   mode: z.enum(["exactIn", "exactOut"]),

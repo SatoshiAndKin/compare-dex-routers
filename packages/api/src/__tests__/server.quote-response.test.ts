@@ -5,6 +5,7 @@ import type { Quote, SimulatedQuote, SwapParams } from "@spandex/core";
 
 const mocks = vi.hoisted(() => ({
   quotes: vi.fn(),
+  filterProviders: vi.fn(),
   preview: vi.fn(),
   rate: vi.fn(),
   simulate: vi.fn(),
@@ -24,8 +25,15 @@ vi.mock("@spandex/core", async (original) => ({
     (
       (await (args.swap.swapperAccount === PREVIEW && args.swap.outputToken === WETH
         ? mocks.rate(args)
-        : mocks.quotes(args))) as Quote[]
-    ).map(args.mapFn),
+        : mocks.quotes(args))) as Array<Quote | Promise<Quote>>
+    )
+      .filter(
+        (quote) =>
+          !mocks.filterProviders() ||
+          quote instanceof Promise ||
+          args.config.aggregators.some((provider) => provider.name() === quote.provider)
+      )
+      .map(async (pending) => args.mapFn(await pending)),
   simulateQuote: mocks.simulate,
 }));
 vi.mock("../usd-price.js", async (original) => ({
@@ -96,6 +104,7 @@ async function call(query: Record<string, string | number> = {}, path = "/quote"
 beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
+  mocks.filterProviders.mockReturnValue(false);
   mocks.gas.mockResolvedValue(1000000000n);
   mocks.usd.mockResolvedValue({
     native: { price: 2000, timestamp: Math.floor(Date.now() / 1000) },
@@ -125,6 +134,46 @@ afterEach(async () => {
 });
 
 describe("unified quote contract", () => {
+  it("starts the available route while a second provider is still quoting", async () => {
+    const slow = Promise.withResolvers<ReturnType<typeof quote>>();
+    mocks.quotes.mockResolvedValue([slow.promise, quote("nordstern")]);
+    mocks.simulate.mockImplementation(async ({ quote: candidate }: { quote: SimulatedQuote }) => {
+      if (candidate.provider === "nordstern") slow.resolve(quote("kyberswap"));
+      return candidate;
+    });
+    const { body } = await call();
+    expect(body.quotes.map((quote: Quote) => quote.provider)).toContain("nordstern");
+    expect(mocks.simulate).toHaveBeenCalledTimes(2);
+  });
+
+  it("ranks simulated output and retains the original quote", async () => {
+    mocks.quotes.mockResolvedValue([
+      quote("kyberswap", 1000000n, 2n * 10n ** 18n),
+      quote("nordstern"),
+    ]);
+    mocks.simulate.mockImplementation(async ({ quote }: { quote: SimulatedQuote }) =>
+      quote.provider === "kyberswap"
+        ? { ...quote, simulation: { success: true, outputAmount: 10n ** 17n, gasUsed: 10000n } }
+        : quote
+    );
+    const { body } = await call();
+    expect(body.recommendation).toBe("nordstern");
+    expect(
+      body.quotes.find((candidate: Quote) => candidate.provider === "kyberswap")
+    ).toMatchObject({
+      quoted_output_amount: "2",
+      output_amount: "0.1",
+    });
+  });
+
+  it("only simulates the requested provider when refreshing a route", async () => {
+    mocks.quotes.mockResolvedValue([quote(), quote("nordstern")]);
+    mocks.filterProviders.mockReturnValue(true);
+    const { body } = await call({ provider: "kyberswap" });
+    expect(body.quotes.map((quote: Quote) => quote.provider)).toEqual(["kyberswap"]);
+    expect(mocks.simulate).toHaveBeenCalledTimes(1);
+  });
+
   it("excludes blocked intermediate tokens before ranking and annotates opt-out routes", async () => {
     const address = "0xce3f08e664693ca792cace4af1364d5e220827b2";
     const extensions = {
@@ -242,11 +291,10 @@ describe("unified quote contract", () => {
     expect(response.status).toBe(400);
   });
 
-  it("sends a connected account for gas ranking when it has no Flashprofits wallet", async () => {
+  it("requests Flashprofits prices without an execution account when the wallet has no executor", async () => {
     const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
     vi.stubEnv("FLASHPROFITS_BASE_URL", base);
     const remote = vi.fn((url: URL) => {
-      expect(url.searchParams.get("rankingAccount")).toBe(SENDER);
       expect(url.searchParams.has("executionAccount")).toBe(false);
       const noRoute = { status: "unavailable", reason: "no route" };
       return Response.json({
@@ -297,7 +345,6 @@ describe("unified quote contract", () => {
     });
     const remote = vi.fn((url: URL) => {
       expect(url.searchParams.get("executionAccount")).toBe(ROUTER);
-      expect(url.searchParams.has("rankingAccount")).toBe(false);
       return Response.json({
         blockNumber: 100,
         blockHash: `0x${"a".repeat(64)}`,
@@ -393,7 +440,8 @@ describe("unified quote contract", () => {
       to: ROUTER,
       data: "0x1234",
     });
-    expect(result.recommendation_basis).toBe("raw_amount");
+    expect(result.recommendation).toBeNull();
+    expect(result.recommendation_basis).toBe("none");
     expect(result.quotes).toHaveLength(2);
     for (const resultQuote of result.quotes)
       expect(resultQuote).toMatchObject({
@@ -655,8 +703,9 @@ describe("unified quote contract", () => {
         gas_used: null,
       });
       expect(body.failures).toEqual([]);
-      expect(body.recommendation_basis).toBe("raw_amount");
-      expect(body.recommendation_reason).toContain("Best quoted price — unverified");
+      expect(body.recommendation_basis).toBe("none");
+      expect(body.recommendation).toBeNull();
+      expect(body.recommendation_reason).toContain("No verified route");
       expect(mocks.preview).not.toHaveBeenCalled();
     }
   );

@@ -89,6 +89,9 @@ const QuoteQuerySchema = z.object({
     description: "Account bound to execution data. Omit for a preview with no execution data.",
   }),
   mode: ModeParam,
+  provider: z.string().optional().openapi({
+    description: "Return and simulate only the named provider.",
+  }),
   tokenSafetyFilter: TokenSafetyFilterParam,
 });
 

@@ -39,7 +39,7 @@ describe("preview prices", () => {
     expect(canQuoteWallet({ ...params, sender: undefined }, required, 18)).toBe(false);
   });
   it.each(["exactIn", "exactOut"] as const)(
-    "ranks combined unverified %s prices using raw amounts",
+    "sorts combined unverified %s prices without promoting them to a recommendation",
     (mode) => {
       const preview = makeComparison({
         mode,
@@ -66,10 +66,15 @@ describe("preview prices", () => {
           }),
         ],
       });
-      const result = mergePreview(preview, wallet);
-      expect(result.recommendation).toBe(mode === "exactIn" ? "0x" : "curve");
-      expect(result.recommendation_basis).toBe("raw_amount");
-      expect(result.recommendation_reason).toContain("unverified");
+      const result = mergePreview(preview, {
+        ...wallet,
+        recommendation: null,
+        recommendation_basis: "none",
+        recommendation_reason: "No verified route.",
+      });
+      expect(result.recommendation).toBeNull();
+      expect(result.recommendation_basis).toBe("none");
+      expect(result.recommendation_reason).toBe("No verified route.");
     }
   );
   it("prefers the wallet price even after simulation failure", () => {

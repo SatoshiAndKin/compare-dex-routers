@@ -78,6 +78,8 @@
             <span class="refresh-error">{autoRefreshStore.errorMessage}</span>
           {:else if autoRefreshStore.paused}
             Waiting for transaction.
+          {:else if comparisonStore.quotes.length && !comparisonStore.recommendation}
+            {comparisonStore.recommendationReason ?? "No verified route"}
           {/if}
         </div>
       {/snippet}
@@ -104,7 +106,9 @@
               {:else}<p class="quote-error" role="alert">
                   {comparisonStore.workflowProvider || comparisonStore.selectedProvider
                     ? `${comparisonStore.activeProvider} is unavailable for this workflow. Select and review a route to continue.`
-                    : "No successful quotes. Review provider failures below."}
+                    : comparisonStore.quotes.length
+                      ? "No verified route. Review provider prices below."
+                      : "No successful quotes. Review provider failures below."}
                 </p>{/if}
             </div>
           {/if}
