@@ -107,6 +107,10 @@ through the cutover. Verify the CDR release candidate against Flashprofits
 `/api/v2/exact-output` in a test environment. Check that CDR shows the exact
 receive amount, estimated input, and maximum input separately. Run the pinned
 USDC-to-10-wstETH split in that environment and check actual spend and refund.
+At Ethereum block 26,594,113, also quote and simulate crvUSD to exactly 10
+fxSAVE. The Curve lending AMM route spends 11.741020478340677664 crvUSD
+before gas at this block. Check the exact wallet receipt and confirm the
+transaction rejects a cap one raw unit below the quoted spend.
 
 Set `FLASHPROFITS_EXACT_OUTPUT_ADDRESS`, `FLASHPROFITS_EXACT_OUTPUT_CODE_HASH`,
 and `FLASHPROFITS_EXACT_OUTPUT_ROUTER_CODE_HASH` only after verifying the

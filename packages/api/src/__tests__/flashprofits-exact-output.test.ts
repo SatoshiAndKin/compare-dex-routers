@@ -21,6 +21,11 @@ const usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
 const hook = "0x47F1c7c7d5Bd2039d9D3a997d91569869edF1080";
 const threepool = "0xbebc44782c7db0a1a60cb6fe97d0b483032ff1c7";
 const tricrypto2 = "0xd51a44d3fae010294c616388b506acda1bfaae46";
+const skyLitePsm = "0xf6e72db5454dd049d0788e411b06cfaf16853042";
+const fxSaveLlamma = "0x9d529d110c1339e9216c8781d56006440930f99b";
+const crvUsd = "0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E";
+const fxSave = "0x7743e50F534a7f9F1791DdE7dCD89F7783Eefc39";
+const dai = "0x6B175474E89094C44Da98b954EedeAC495271d0F";
 const monolithPsm = "0x4ed5c72816abc1b67ac31ddabe31cff4a8c56a15";
 const usds = "0xdC035D45d973E3EC169d2276DDab16f1e407384F";
 const swanUsd = "0x9BF2B2F57A2968A0E81546Ed50cBbbb7C9d6e05E";
@@ -39,14 +44,22 @@ function fixture(
   nativeInput: boolean,
   verifyHook = true,
   venue: "uniswap_v4" | "curve_tricrypto2" | "curve_threepool" | "monolith_psm" = "uniswap_v4",
-  threepoolIndices = "0102"
+  threepoolIndices = "0102",
+  fixedTarget?: Address
 ) {
   const legacy = venue === "curve_tricrypto2";
   const stableSwap = venue === "curve_threepool";
   const stable = legacy ? usdt : usdc;
   const pool = stableSwap ? threepool : legacy ? tricrypto2 : hook;
   const target =
-    venue === "monolith_psm" ? monolithPsm : stableSwap ? threepool : legacy ? tricrypto2 : manager;
+    fixedTarget ??
+    (venue === "monolith_psm"
+      ? monolithPsm
+      : stableSwap
+        ? threepool
+        : legacy
+          ? tricrypto2
+          : manager);
   const swap: Extract<SwapParams, { mode: "targetOut" }> = {
     chainId: 1,
     mode: "targetOut",
@@ -350,16 +363,65 @@ it.each([
   });
 });
 
-it.each([
-  { input: usds, output: swanUsd, direction: "00", pool: monolithPsm, succeeds: true },
-  { input: swanUsd, output: usds, direction: "01", pool: monolithPsm, succeeds: true },
-  { input: swanUsd, output: usds, direction: "00", pool: monolithPsm, succeeds: false },
-  { input: usds, output: swanUsd, direction: "00", pool: tricrypto2, succeeds: false },
-  { input: usdc, output: swanUsd, direction: "00", pool: monolithPsm, succeeds: false },
-] as const)(
-  "verifies Monolith PSM path direction $direction and input $input",
-  async ({ input, output, direction, pool, succeeds }) => {
-    const { client, getCode, swap: nativeSwap } = fixture(false, false, "monolith_psm");
+const fixedMarkets = [
+  { venue: "monolith_psm", id: 46, pool: monolithPsm, first: usds, second: swanUsd },
+  { venue: "sky_lite_psm", id: 47, pool: skyLitePsm, first: dai, second: usdc },
+  { venue: "curve_fx_save_llamma", id: 48, pool: fxSaveLlamma, first: crvUsd, second: fxSave },
+] as const;
+it.each(
+  fixedMarkets.flatMap(
+    (market) =>
+      [
+        {
+          market,
+          input: market.first,
+          output: market.second,
+          direction: "00",
+          pool: market.pool,
+          succeeds: true,
+        },
+        {
+          market,
+          input: market.second,
+          output: market.first,
+          direction: "01",
+          pool: market.pool,
+          succeeds: true,
+        },
+        {
+          market,
+          input: market.second,
+          output: market.first,
+          direction: "00",
+          pool: market.pool,
+          succeeds: false,
+        },
+        {
+          market,
+          input: market.first,
+          output: market.second,
+          direction: "00",
+          pool: tricrypto2,
+          succeeds: false,
+        },
+        {
+          market,
+          input: usdt,
+          output: market.second,
+          direction: "00",
+          pool: market.pool,
+          succeeds: false,
+        },
+      ] as const
+  )
+)(
+  "verifies $market.venue path direction $direction and input $input",
+  async ({ market, direction, pool, succeeds, input, output }) => {
+    const {
+      client,
+      getCode,
+      swap: nativeSwap,
+    } = fixture(false, false, "monolith_psm", undefined, market.pool);
     const amount = 1000n * 10n ** 18n;
     const outputAmount = amount - 1n;
     const cap = (amount * 10_050n + 9_999n) / 10_000n;
@@ -377,7 +439,7 @@ it.each([
             maxInputAmount: cap.toString(),
             branches: [
               {
-                venue: "monolith_psm",
+                venue: market.venue,
                 reversePath,
                 tokens: [input, output],
                 pools: [pool],
@@ -408,13 +470,13 @@ it.each([
       expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
       return;
     }
-    expect(getCode).toHaveBeenCalledWith({ address: monolithPsm });
+    expect(getCode).toHaveBeenCalledWith({ address: market.pool });
     if (!quote?.success || !quote.walletExecution)
-      throw new Error("Missing Monolith wallet execution.");
+      throw new Error("Missing fixed-pool wallet execution.");
     const decoded = decodeFunctionData({ abi: swapAbi, data: quote.walletExecution.data as Hex });
     expect(decoded.args?.slice(0, 4)).toEqual([input, output, outputAmount, cap]);
     expect(decoded.args?.[5][0]).toEqual({
-      venue: 46,
+      venue: market.id,
       path: reversePath.toLowerCase(),
       output: outputAmount,
     });

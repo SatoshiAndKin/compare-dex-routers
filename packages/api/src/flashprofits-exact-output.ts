@@ -19,11 +19,9 @@ const provider = "Flashprofits Electric";
 const router = "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45";
 const threepool: Address = "0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7";
 const threepoolLp: Address = "0x6c3F90f043a72FA612cbac8115EE7e52BDe6E490";
-const threepoolCoins = [
-  "0x6B175474E89094C44Da98b954EedeAC495271d0F",
-  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-  "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-] as const;
+const dai: Address = "0x6B175474E89094C44Da98b954EedeAC495271d0F";
+const usdc: Address = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+const threepoolCoins = [dai, usdc, "0xdAC17F958D2ee523a2206206994597C13D831ec7"] as const;
 const tricrypto2: Address = "0xD51a44d3FaE010294C616388b506AcdA1bfAAE46";
 const tricrypto2Lp: Address = "0xc4AD29ba4B3c580e6D59105FFf484999997675Ff";
 const tricrypto2Coins = [
@@ -31,6 +29,10 @@ const tricrypto2Coins = [
   "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599",
   "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
 ] as const;
+const skyLitePsm: Address = "0xf6e72Db5454dd049d0788e411b06CfAF16853042";
+const fxSaveLlamma: Address = "0x9D529D110C1339e9216C8781d56006440930F99b";
+const crvUsd: Address = "0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E";
+const fxSave: Address = "0x7743e50F534a7f9F1791DdE7dCD89F7783Eefc39";
 const monolithPsm: Address = "0x4ed5c72816aBc1b67ac31DdAbE31cff4a8c56a15";
 const usds: Address = "0xdC035D45d973E3EC169d2276DDab16f1e407384F";
 const swanUsd: Address = "0x9BF2B2F57A2968A0E81546Ed50cBbbb7C9d6e05E";
@@ -90,6 +92,8 @@ const venues = {
   curve_stable_ng_mint: { id: 26, label: "Curve StableSwap NG mint", encoding: "inverseHint" },
   curve_stable_ng_burn: { id: 27, label: "Curve StableSwap NG burn", encoding: "inverseHint" },
   monolith_psm: { id: 46, label: "Monolith PSM", encoding: "pool" },
+  sky_lite_psm: { id: 47, label: "Sky LitePSM", encoding: "pool" },
+  curve_fx_save_llamma: { id: 48, label: "Curve fxSAVE lending AMM", encoding: "pool" },
   sequence: { id: 25, label: "Mixed venue", encoding: "sequence" },
   curve_two_crypto_ng_mint: { id: 28, label: "Curve TwoCrypto NG mint", encoding: "inverseHint" },
   curve_two_crypto_ng_burn: { id: 29, label: "Curve TwoCrypto NG burn", encoding: "inverseHint" },
@@ -204,6 +208,12 @@ const legacyCurveLpTokens: Partial<Record<keyof typeof venues, Address>> = {
   curve_tricrypto2_burn: tricrypto2Lp,
 };
 
+const fixedPoolPaths: Partial<Record<keyof typeof venues, readonly [Address, Address, Address]>> = {
+  monolith_psm: [monolithPsm, usds, swanUsd],
+  sky_lite_psm: [skyLitePsm, dai, usdc],
+  curve_fx_save_llamma: [fxSaveLlamma, crvUsd, fxSave],
+};
+
 function validSegment(
   { venue, tokens, pools, reversePath, inputAmount: branchInput }: Segment,
   inputToken: Address,
@@ -276,10 +286,12 @@ function validSegment(
 
   if (encoding === "pool") {
     const direction = path.slice(80, 82);
-    if (venue === "monolith_psm") {
-      const [input, output] = direction === "00" ? [usds, swanUsd] : [swanUsd, usds];
+    const fixedPool = fixedPoolPaths[venue];
+    if (fixedPool) {
+      const [expectedPool, first, second] = fixedPool;
+      const [input, output] = direction === "00" ? [first, second] : [second, first];
       if (
-        !sameAddress(pools[0], monolithPsm) ||
+        !sameAddress(pools[0], expectedPool) ||
         !sameAddress(inputToken, input) ||
         !sameAddress(outputToken, output)
       )
