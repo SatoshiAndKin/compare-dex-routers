@@ -17,6 +17,7 @@ import { recordFlashprofitsRequest } from "./metrics.js";
 
 const provider = "Flashprofits Electric";
 const router = "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45";
+const tricrypto2: Address = "0xD51a44d3FaE010294C616388b506AcdA1bfAAE46";
 const pendleLiquidityRouter: Address = "0x888888888889758F76e7103c6CbF23ABbF58F946";
 const pendleLiquidityRouterAbi = parseAbi([
   "function selectorToFacet(bytes4 selector) view returns (address)",
@@ -53,6 +54,7 @@ const venues = {
   vault_mint: { id: 10, label: "ERC-4626 mint", encoding: "pool" },
   vault_withdraw: { id: 11, label: "ERC-4626 withdraw", encoding: "pool" },
   wrapped_ether: { id: 14, label: "Wrapped Ether", encoding: "pool" },
+  curve_tricrypto2: { id: 40, label: "Curve Tricrypto2", encoding: "inverseHint" },
   curve_stable_ng: { id: 16, label: "Curve StableSwap NG", encoding: "inverseHint" },
   curve_tri_crypto_ng: { id: 19, label: "Curve Tricrypto NG", encoding: "inverseHint" },
   curve_tri_crypto_weth_ng: { id: 18, label: "Curve Tricrypto NG WETH", encoding: "inverseHint" },
@@ -162,7 +164,8 @@ function validSegment(
     venue === "uniswap_v4" ||
     venue === "wrapped_ether" ||
     venue === "uniswap_v1" ||
-    venue === "fluid";
+    venue === "fluid" ||
+    venue === "curve_tricrypto2";
   if (!allowsNative && tokens.includes(zeroAddress)) return false;
   const { encoding } = venues[venue];
   const path = reversePath.slice(2).toLowerCase();
@@ -178,6 +181,11 @@ function validSegment(
       : venue.startsWith("curve_tri_crypto_")
         ? 3
         : undefined;
+    const validTricrypto2 =
+      venue !== "curve_tricrypto2" ||
+      (sameAddress(pool, tricrypto2) &&
+        (!sameAddress(inputToken, zeroAddress) || i === 2) &&
+        (!sameAddress(outputToken, zeroAddress) || j === 2));
     const validLpEndpoints =
       venue === "pendle_sy_to_lp" || venue === "pendle_pt_to_lp"
         ? sameAddress(pool, outputToken)
@@ -199,6 +207,7 @@ function validSegment(
       path.slice(0, 40) === outputToken.slice(2).toLowerCase() &&
       path.slice(40, 80) === pools[0]?.slice(2).toLowerCase() &&
       validIndices &&
+      validTricrypto2 &&
       validLpEndpoints &&
       BigInt(`0x${path.slice(84, 148)}`) === branchInput &&
       path.slice(148) === inputToken.slice(2).toLowerCase()
