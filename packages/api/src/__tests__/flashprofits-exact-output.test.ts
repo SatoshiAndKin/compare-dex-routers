@@ -237,76 +237,114 @@ it("rejects a 3pool path with an index that selects the wrong input token", asyn
   expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
 });
 
+const legacyLiquiditySamples = {
+  stableMint: {
+    venue: "curve_threepool_mint",
+    id: 42,
+    input: usdc,
+    output: "0x6c3F90f043a72FA612cbac8115EE7e52BDe6E490",
+    index: "01",
+    amount: 1_000_000_000n,
+    outputAmount: 961_816_938_437_265_776_419n,
+    validationVenue: "curve_threepool",
+  },
+  stableBurn: {
+    venue: "curve_threepool_burn",
+    id: 43,
+    input: "0x6c3F90f043a72FA612cbac8115EE7e52BDe6E490",
+    output: usdt,
+    index: "02",
+    amount: 961_525_928_497_386_362_181n,
+    outputAmount: 1_000_000_000n,
+    validationVenue: "curve_threepool",
+  },
+  cryptoMint: {
+    venue: "curve_tricrypto2_mint",
+    id: 44,
+    input: usdt,
+    output: "0xc4AD29ba4B3c580e6D59105FFf484999997675Ff",
+    index: "00",
+    amount: 1_000_000_000n,
+    outputAmount: 727_797_963_634_548_123n,
+    validationVenue: "curve_tricrypto2",
+  },
+  cryptoBurn: {
+    venue: "curve_tricrypto2_burn",
+    id: 45,
+    input: "0xc4AD29ba4B3c580e6D59105FFf484999997675Ff",
+    output: usdt,
+    index: "00",
+    amount: 1_000_000_000_000_000_000n,
+    outputAmount: 1_373_095_811n,
+    validationVenue: "curve_tricrypto2",
+  },
+} as const;
+
 it.each([
-  { mint: true, pool: threepool, succeeds: true },
-  { mint: false, pool: threepool, succeeds: true },
-  { mint: false, pool: tricrypto2, succeeds: false },
-])(
-  "binds 3pool liquidity mint=$mint to its own pool and LP token",
-  async ({ mint, pool, succeeds }) => {
-    const lp = "0x6c3F90f043a72FA612cbac8115EE7e52BDe6E490";
-    const input: Address = mint ? usdc : lp;
-    const output: Address = mint ? lp : usdt;
-    const index = mint ? "01" : "02";
-    const amount = mint ? 1_000_000_000n : 961_525_928_497_386_362_181n;
-    const cap = (amount * 10_050n + 9_999n) / 10_000n;
-    const outputAmount = mint ? 961_816_938_437_265_776_419n : 1_000_000_000n;
-    const { client, swap: nativeSwap } = fixture(false, false, "curve_threepool");
-    const swap = { ...nativeSwap, inputToken: input, outputToken: output, outputAmount };
-    const reversePath = `${output}${pool.slice(2)}${index}03${amount.toString(16).padStart(64, "0")}${input.slice(2)}`;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        Response.json({
-          blockNumber: 26_594_113,
-          blockHash,
-          route: {
-            inputAmount: amount.toString(),
-            outputAmount: outputAmount.toString(),
-            maxInputAmount: cap.toString(),
-            branches: [
-              {
-                venue: mint ? "curve_threepool_mint" : "curve_threepool_burn",
-                reversePath,
-                tokens: [input, output],
-                pools: [pool],
-                inputAmount: amount.toString(),
-                outputAmount: outputAmount.toString(),
-              },
-            ],
-          },
-        })
-      )
-    );
-    vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
-      received: outputAmount,
-      gasUsed: 200_000n,
-      approvalGasUsed: 0n,
-      gas: 240_000n,
-      gasPrice: 100n,
-      effects: zeroAddress,
-    });
-    const [quote] = await fetchStrictExactOutput(
-      "https://flashprofits.example",
-      swap,
-      undefined,
-      client
-    );
-    expect(quote?.success).toBe(succeeds);
-    if (!succeeds) {
-      expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
-      return;
-    }
-    if (!quote?.success || !quote.walletExecution)
-      throw new Error("Missing 3pool liquidity execution.");
-    const decoded = decodeFunctionData({ abi: swapAbi, data: quote.walletExecution.data as Hex });
-    expect(decoded.args?.slice(0, 4)).toEqual([input, output, outputAmount, cap]);
-    expect(decoded.args?.[5][0]).toMatchObject({
-      venue: mint ? 42 : 43,
-      path: reversePath.toLowerCase(),
-    });
+  { sample: legacyLiquiditySamples.stableMint, pool: threepool, succeeds: true },
+  { sample: legacyLiquiditySamples.stableBurn, pool: threepool, succeeds: true },
+  { sample: legacyLiquiditySamples.stableBurn, pool: tricrypto2, succeeds: false },
+  { sample: legacyLiquiditySamples.cryptoMint, pool: tricrypto2, succeeds: true },
+  { sample: legacyLiquiditySamples.cryptoBurn, pool: tricrypto2, succeeds: true },
+  { sample: legacyLiquiditySamples.cryptoBurn, pool: threepool, succeeds: false },
+])("binds $sample.venue at $pool to its pool and LP token", async ({ sample, pool, succeeds }) => {
+  const { venue, id, input, output, index, amount, outputAmount, validationVenue } = sample;
+  const cap = (amount * 10_050n + 9_999n) / 10_000n;
+  const { client, swap: nativeSwap } = fixture(false, false, validationVenue);
+  const swap = { ...nativeSwap, inputToken: input, outputToken: output, outputAmount };
+  const reversePath = `${output}${pool.slice(2)}${index}03${amount.toString(16).padStart(64, "0")}${input.slice(2)}`;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        blockNumber: 26_594_113,
+        blockHash,
+        route: {
+          inputAmount: amount.toString(),
+          outputAmount: outputAmount.toString(),
+          maxInputAmount: cap.toString(),
+          branches: [
+            {
+              venue,
+              reversePath,
+              tokens: [input, output],
+              pools: [pool],
+              inputAmount: amount.toString(),
+              outputAmount: outputAmount.toString(),
+            },
+          ],
+        },
+      })
+    )
+  );
+  vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+    received: outputAmount,
+    gasUsed: 200_000n,
+    approvalGasUsed: 0n,
+    gas: 240_000n,
+    gasPrice: 100n,
+    effects: zeroAddress,
+  });
+  const [quote] = await fetchStrictExactOutput(
+    "https://flashprofits.example",
+    swap,
+    undefined,
+    client
+  );
+  expect(quote?.success).toBe(succeeds);
+  if (!succeeds) {
+    expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
+    return;
   }
-);
+  if (!quote?.success || !quote.walletExecution)
+    throw new Error("Missing legacy Curve liquidity execution.");
+  const decoded = decodeFunctionData({ abi: swapAbi, data: quote.walletExecution.data as Hex });
+  expect(decoded.args?.slice(0, 4)).toEqual([input, output, outputAmount, cap]);
+  expect(decoded.args?.[5][0]).toMatchObject({
+    venue: id,
+    path: reversePath.toLowerCase(),
+  });
+});
 
 it.each([true, false])(
   "gates Pendle YT-to-PT on the static runtime hash=%s",

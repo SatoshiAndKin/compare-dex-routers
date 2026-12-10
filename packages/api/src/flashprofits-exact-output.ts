@@ -25,6 +25,12 @@ const threepoolCoins = [
   "0xdAC17F958D2ee523a2206206994597C13D831ec7",
 ] as const;
 const tricrypto2: Address = "0xD51a44d3FaE010294C616388b506AcdA1bfAAE46";
+const tricrypto2Lp: Address = "0xc4AD29ba4B3c580e6D59105FFf484999997675Ff";
+const tricrypto2Coins = [
+  "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+  "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599",
+  "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+] as const;
 const pendleLiquidityRouter: Address = "0x888888888889758F76e7103c6CbF23ABbF58F946";
 const pendleLiquidityRouterAbi = parseAbi([
   "function selectorToFacet(bytes4 selector) view returns (address)",
@@ -65,6 +71,8 @@ const venues = {
   curve_threepool_mint: { id: 42, label: "Curve 3pool mint", encoding: "inverseHint" },
   curve_threepool_burn: { id: 43, label: "Curve 3pool burn", encoding: "inverseHint" },
   curve_tricrypto2: { id: 40, label: "Curve Tricrypto2", encoding: "inverseHint" },
+  curve_tricrypto2_mint: { id: 44, label: "Curve Tricrypto2 mint", encoding: "inverseHint" },
+  curve_tricrypto2_burn: { id: 45, label: "Curve Tricrypto2 burn", encoding: "inverseHint" },
   curve_stable_ng: { id: 16, label: "Curve StableSwap NG", encoding: "inverseHint" },
   curve_tri_crypto_ng: { id: 19, label: "Curve Tricrypto NG", encoding: "inverseHint" },
   curve_tri_crypto_weth_ng: { id: 18, label: "Curve Tricrypto NG WETH", encoding: "inverseHint" },
@@ -157,7 +165,7 @@ function sameAddress(left: Address | undefined, right: Address): boolean {
   return left?.toLowerCase() === right.toLowerCase();
 }
 
-function validateThreepoolTokens(
+function validateLegacyCurveTokens(
   venue: keyof typeof venues,
   pool: Address | undefined,
   i: number,
@@ -176,10 +184,21 @@ function validateThreepoolTokens(
       return sameAddress(pool, threepool) && j === 3 && sameAddress(threepoolCoins[i], input);
     case "curve_threepool_burn":
       return sameAddress(pool, threepool) && j === 3 && sameAddress(threepoolCoins[i], output);
+    case "curve_tricrypto2_mint":
+      return sameAddress(pool, tricrypto2) && j === 3 && sameAddress(tricrypto2Coins[i], input);
+    case "curve_tricrypto2_burn":
+      return sameAddress(pool, tricrypto2) && j === 3 && sameAddress(tricrypto2Coins[i], output);
     default:
       return true;
   }
 }
+
+const legacyCurveLpTokens: Partial<Record<keyof typeof venues, Address>> = {
+  curve_threepool_mint: threepoolLp,
+  curve_threepool_burn: threepoolLp,
+  curve_tricrypto2_mint: tricrypto2Lp,
+  curve_tricrypto2_burn: tricrypto2Lp,
+};
 
 function validSegment(
   { venue, tokens, pools, reversePath, inputAmount: branchInput }: Segment,
@@ -220,8 +239,8 @@ function validSegment(
       (sameAddress(pool, tricrypto2) &&
         (!sameAddress(inputToken, zeroAddress) || i === 2) &&
         (!sameAddress(outputToken, zeroAddress) || j === 2));
-    const threepoolLiquidity = venue === "curve_threepool_mint" || venue === "curve_threepool_burn";
-    const validThreepool = validateThreepoolTokens(venue, pool, i, j, inputToken, outputToken);
+    const shareToken = legacyCurveLpTokens[venue] ?? pool;
+    const validLegacyCurve = validateLegacyCurveTokens(venue, pool, i, j, inputToken, outputToken);
     const validLpEndpoints =
       venue === "pendle_sy_to_lp" || venue === "pendle_pt_to_lp"
         ? sameAddress(pool, outputToken)
@@ -232,7 +251,7 @@ function validSegment(
       lpMint || lpBurn
         ? i < j &&
           (fixedCoinCount === undefined ? j <= 8 : j === fixedCoinCount) &&
-          sameAddress(threepoolLiquidity ? threepoolLp : pool, lpMint ? outputToken : inputToken)
+          sameAddress(shareToken, lpMint ? outputToken : inputToken)
         : i < coins &&
           j < coins &&
           i !== j &&
@@ -244,7 +263,7 @@ function validSegment(
       path.slice(40, 80) === pools[0]?.slice(2).toLowerCase() &&
       validIndices &&
       validTricrypto2 &&
-      validThreepool &&
+      validLegacyCurve &&
       validLpEndpoints &&
       BigInt(`0x${path.slice(84, 148)}`) === branchInput &&
       path.slice(148) === inputToken.slice(2).toLowerCase()
