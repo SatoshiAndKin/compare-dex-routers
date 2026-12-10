@@ -253,8 +253,10 @@ cannot quote the wallet. No additional provider fallback requests are made.
 CDR requests the versioned Flashprofits execution handoff for Exact Output.
 Flashprofits selects the route and encodes the settlement transaction. CDR checks
 its quote terms, wallet, pinned block, expiry and configured executor runtime.
-It sends the calldata unchanged to wallet simulation. The previous response format
-remains available during rollout.
+It sends the calldata unchanged to wallet simulation. If the preferred plan
+fails, CDR tries the alternate Flashprofits plan and shows its own quoted spend
+and cap if the simulation passes. The previous response format remains available
+during rollout.
 
 Ethereum Velora BUY quotes use the verified Augustus 6.2 generic
 exact-output executor. The API checks the route tokens, encoded receive amount,

@@ -392,38 +392,38 @@ const displaySegmentSchema = z.object({
   pools: z.array(address).min(1).max(6),
   inputAmount: raw,
 });
+const handoffRoute = z.object({
+  inputAmount: raw,
+  outputAmount: raw,
+  maxInputAmount: raw,
+  branches: z
+    .array(
+      displaySegmentSchema.extend({
+        segments: z.array(displaySegmentSchema).min(2).max(6).optional(),
+      })
+    )
+    .min(1)
+    .max(2),
+  execution: z
+    .object({
+      account: address,
+      to: address,
+      data: z.custom<Hex>(
+        (value) => typeof value === "string" && /^0x(?:[0-9a-f]{2}){4,8192}$/i.test(value)
+      ),
+      value: z.union([z.literal("0").transform(() => 0n), raw]),
+      expiresAt: z.number().int().positive(),
+      approval: approvalSchema.nullable(),
+      simulationApprovals: z.array(approvalSchema).max(12),
+    })
+    .nullable(),
+});
 const handoffSchema = z.object({
   executionVersion: z.literal(1),
   blockNumber: z.number().int().positive(),
   blockHash: hash,
-  route: z
-    .object({
-      inputAmount: raw,
-      outputAmount: raw,
-      maxInputAmount: raw,
-      branches: z
-        .array(
-          displaySegmentSchema.extend({
-            segments: z.array(displaySegmentSchema).min(2).max(6).optional(),
-          })
-        )
-        .min(1)
-        .max(2),
-      execution: z
-        .object({
-          account: address,
-          to: address,
-          data: z.custom<Hex>(
-            (value) => typeof value === "string" && /^0x(?:[0-9a-f]{2}){4,8192}$/i.test(value)
-          ),
-          value: z.union([z.literal("0").transform(() => 0n), raw]),
-          expiresAt: z.number().int().positive(),
-          approval: approvalSchema.nullable(),
-          simulationApprovals: z.array(approvalSchema).max(12),
-        })
-        .nullable(),
-    })
-    .nullable(),
+  route: handoffRoute.nullable(),
+  fallback: handoffRoute.optional(),
 });
 
 async function consumeExecution(
@@ -556,7 +556,18 @@ export async function fetchStrictExactOutput(
       throw new Error(`Flashprofits Exact Output request failed with status ${response.status}`);
     const payload: unknown = await response.json();
     if (payload && typeof payload === "object" && "executionVersion" in payload) {
-      return [await consumeExecution(handoffSchema.parse(payload), swap, client, signal)];
+      const handoff = handoffSchema.parse(payload);
+      const quote = await consumeExecution(handoff, swap, client, signal);
+      if (client && !quote.walletExecution && handoff.fallback && !signal?.aborted) {
+        const alternate = await consumeExecution(
+          { ...handoff, route: handoff.fallback },
+          swap,
+          client,
+          signal
+        );
+        if (alternate.walletExecution) return [alternate];
+      }
+      return [quote];
     }
     const { route, blockHash, blockNumber } = schema.parse(payload);
     if (!route) throw new Error("No native Exact Output route is available.");

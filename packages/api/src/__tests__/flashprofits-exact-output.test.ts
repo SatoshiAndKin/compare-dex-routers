@@ -133,12 +133,15 @@ afterEach(() => {
 });
 
 describe("Flashprofits execution handoff", () => {
-  it.each([true, false])(
-    "uses opaque calldata only for the requested wallet=%s",
-    async (matchingAccount) => {
+  it.each(["matching account", "wrong account", "fallback"])(
+    "consumes opaque calldata for %s",
+    async (scenario) => {
       const { swap, client, cap, input, output } = fixture(false);
       const calldata = "0x12345678abcd";
       const approval = { token: input, spender: executor };
+      const fallbackData = "0x87654321ef";
+      const fallbackInput = 1_510_721n;
+      const fallbackCap = (fallbackInput * 10_050n + 9_999n) / 10_000n;
       vi.stubGlobal(
         "fetch",
         vi.fn(async () =>
@@ -159,7 +162,7 @@ describe("Flashprofits execution handoff", () => {
                 },
               ],
               execution: {
-                account: matchingAccount ? wallet : hook,
+                account: scenario === "wrong account" ? hook : wallet,
                 to: executor,
                 data: calldata,
                 value: "0",
@@ -168,6 +171,32 @@ describe("Flashprofits execution handoff", () => {
                 simulationApprovals: [],
               },
             },
+            ...(scenario === "fallback"
+              ? {
+                  fallback: {
+                    inputAmount: fallbackInput.toString(),
+                    outputAmount: swap.outputAmount.toString(),
+                    maxInputAmount: fallbackCap.toString(),
+                    branches: [
+                      {
+                        venue: "standalone venue",
+                        tokens: [input, output],
+                        pools: [hook],
+                        inputAmount: fallbackInput.toString(),
+                      },
+                    ],
+                    execution: {
+                      account: wallet,
+                      to: executor,
+                      data: fallbackData,
+                      value: "0",
+                      expiresAt: 280,
+                      approval,
+                      simulationApprovals: [],
+                    },
+                  },
+                }
+              : {}),
           })
         )
       );
@@ -180,6 +209,9 @@ describe("Flashprofits execution handoff", () => {
         gas: 100_000n,
         gasPrice: 1n,
       });
+      if (scenario === "fallback") {
+        vi.mocked(simulateFlashprofitsTrade).mockRejectedValueOnce(new Error("SpendLimit"));
+      }
       const [quote] = await fetchStrictExactOutput(
         "https://flashprofits.example",
         swap,
@@ -187,7 +219,7 @@ describe("Flashprofits execution handoff", () => {
         client
       );
       expect(quote?.success).toBe(true);
-      if (matchingAccount) {
+      if (scenario === "matching account") {
         expect(simulateFlashprofitsTrade).toHaveBeenCalledWith(
           expect.objectContaining({
             tx: { to: executor, data: calldata, value: 0n, approval },
@@ -196,6 +228,13 @@ describe("Flashprofits execution handoff", () => {
           })
         );
         expect(quote).toMatchObject({ walletExecution: { data: calldata, to: executor } });
+      } else if (scenario === "fallback") {
+        expect(simulateFlashprofitsTrade).toHaveBeenCalledTimes(2);
+        expect(quote).toMatchObject({
+          inputAmount: fallbackInput,
+          maxInputAmount: fallbackCap,
+          walletExecution: { data: fallbackData, to: executor },
+        });
       } else {
         expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
         expect(quote).not.toHaveProperty("walletExecution");
