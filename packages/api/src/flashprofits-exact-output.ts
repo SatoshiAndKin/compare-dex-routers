@@ -17,6 +17,12 @@ import { recordFlashprofitsRequest } from "./metrics.js";
 
 const provider = "Flashprofits Electric";
 const router = "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45";
+const threepool: Address = "0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7";
+const threepoolCoins = [
+  "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+  "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+] as const;
 const tricrypto2: Address = "0xD51a44d3FaE010294C616388b506AcdA1bfAAE46";
 const pendleLiquidityRouter: Address = "0x888888888889758F76e7103c6CbF23ABbF58F946";
 const pendleLiquidityRouterAbi = parseAbi([
@@ -54,6 +60,7 @@ const venues = {
   vault_mint: { id: 10, label: "ERC-4626 mint", encoding: "pool" },
   vault_withdraw: { id: 11, label: "ERC-4626 withdraw", encoding: "pool" },
   wrapped_ether: { id: 14, label: "Wrapped Ether", encoding: "pool" },
+  curve_threepool: { id: 41, label: "Curve 3pool", encoding: "inverseHint" },
   curve_tricrypto2: { id: 40, label: "Curve Tricrypto2", encoding: "inverseHint" },
   curve_stable_ng: { id: 16, label: "Curve StableSwap NG", encoding: "inverseHint" },
   curve_tri_crypto_ng: { id: 19, label: "Curve Tricrypto NG", encoding: "inverseHint" },
@@ -186,6 +193,11 @@ function validSegment(
       (sameAddress(pool, tricrypto2) &&
         (!sameAddress(inputToken, zeroAddress) || i === 2) &&
         (!sameAddress(outputToken, zeroAddress) || j === 2));
+    const validThreepool =
+      venue !== "curve_threepool" ||
+      (sameAddress(pool, threepool) &&
+        sameAddress(threepoolCoins[i], inputToken) &&
+        sameAddress(threepoolCoins[j], outputToken));
     const validLpEndpoints =
       venue === "pendle_sy_to_lp" || venue === "pendle_pt_to_lp"
         ? sameAddress(pool, outputToken)
@@ -208,6 +220,7 @@ function validSegment(
       path.slice(40, 80) === pools[0]?.slice(2).toLowerCase() &&
       validIndices &&
       validTricrypto2 &&
+      validThreepool &&
       validLpEndpoints &&
       BigInt(`0x${path.slice(84, 148)}`) === branchInput &&
       path.slice(148) === inputToken.slice(2).toLowerCase()

@@ -19,6 +19,7 @@ vi.mock("../flashprofits-simulation.js", () => ({
 const native = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
 const usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
 const hook = "0x47F1c7c7d5Bd2039d9D3a997d91569869edF1080";
+const threepool = "0xbebc44782c7db0a1a60cb6fe97d0b483032ff1c7";
 const tricrypto2 = "0xd51a44d3fae010294c616388b506acda1bfaae46";
 const usdt = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
 const manager = "0x000000000004444c5dc75cB358380D2e3dE08A90";
@@ -31,27 +32,35 @@ const swapAbi = parseAbi([
   "function swap(address inputToken, address outputToken, uint256 exactOutput, uint256 maxInput, uint256 deadline, Branch[] branches) payable returns (uint256 spent)",
 ]);
 
-function fixture(nativeInput: boolean, verifyHook = true, legacy = false) {
+function fixture(
+  nativeInput: boolean,
+  verifyHook = true,
+  venue: "uniswap_v4" | "curve_tricrypto2" | "curve_threepool" = "uniswap_v4",
+  threepoolIndices = "0102"
+) {
+  const legacy = venue === "curve_tricrypto2";
+  const stableSwap = venue === "curve_threepool";
   const stable = legacy ? usdt : usdc;
-  const pool = legacy ? tricrypto2 : hook;
-  const target = legacy ? tricrypto2 : manager;
+  const pool = stableSwap ? threepool : legacy ? tricrypto2 : hook;
+  const target = stableSwap ? threepool : legacy ? tricrypto2 : manager;
   const swap: Extract<SwapParams, { mode: "targetOut" }> = {
     chainId: 1,
     mode: "targetOut",
     inputToken: nativeInput ? native : stable,
-    outputToken: nativeInput ? stable : native,
-    outputAmount: nativeInput ? 1_000_000n : 1_000_000_000_000_000n,
+    outputToken: stableSwap ? usdt : nativeInput ? stable : native,
+    outputAmount: stableSwap ? 1_000_000_000n : nativeInput ? 1_000_000n : 1_000_000_000_000_000n,
     swapperAccount: wallet,
     slippageBps: 50,
   };
-  const quoted = nativeInput ? 662_924_523_140_824n : 1_510_720n;
+  const quoted = stableSwap ? 999_713_420n : nativeInput ? 662_924_523_140_824n : 1_510_720n;
   const cap = (quoted * 10_050n + 9_999n) / 10_000n;
   const input = nativeInput ? zeroAddress : stable;
-  const output = nativeInput ? stable : zeroAddress;
-  const indices = nativeInput ? "0200" : "0002";
-  const reversePath = legacy
-    ? `${output}${pool.slice(2)}${indices}${quoted.toString(16).padStart(64, "0")}${input.slice(2)}`
-    : `${output}80000000003c${hook.slice(2)}${input.slice(2)}`;
+  const output = stableSwap ? usdt : nativeInput ? stable : zeroAddress;
+  const indices = stableSwap ? threepoolIndices : nativeInput ? "0200" : "0002";
+  const reversePath =
+    legacy || stableSwap
+      ? `${output}${pool.slice(2)}${indices}${quoted.toString(16).padStart(64, "0")}${input.slice(2)}`
+      : `${output}80000000003c${hook.slice(2)}${input.slice(2)}`;
   vi.stubEnv("FLASHPROFITS_EXACT_OUTPUT_ADDRESS", executor);
   vi.stubEnv("FLASHPROFITS_EXACT_OUTPUT_CODE_HASH", keccak256("0x61"));
   vi.stubEnv(
@@ -73,7 +82,7 @@ function fixture(nativeInput: boolean, verifyHook = true, legacy = false) {
           maxInputAmount: cap.toString(),
           branches: [
             {
-              venue: legacy ? "curve_tricrypto2" : "uniswap_v4",
+              venue,
               reversePath,
               tokens: [input, output],
               pools: [pool],
@@ -163,7 +172,11 @@ describe("Flashprofits native strict settlement", () => {
 it.each([true, false])(
   "simulates Tricrypto2 and uses the native funding cap=%s",
   async (nativeInput) => {
-    const { swap, client, getCode, cap, reversePath } = fixture(nativeInput, false, true);
+    const { swap, client, getCode, cap, reversePath } = fixture(
+      nativeInput,
+      false,
+      "curve_tricrypto2"
+    );
     vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
       received: swap.outputAmount,
       gasUsed: 200_000n,
@@ -186,6 +199,43 @@ it.each([true, false])(
     expect(decoded.args?.[5][0]).toMatchObject({ venue: 40, path: reversePath.toLowerCase() });
   }
 );
+
+it("simulates the verified 3pool swap with the capped USDC approval", async () => {
+  const { swap, client, getCode, cap, reversePath } = fixture(false, false, "curve_threepool");
+  vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+    received: swap.outputAmount,
+    gasUsed: 200_000n,
+    approvalGasUsed: 0n,
+    gas: 240_000n,
+    gasPrice: 100n,
+    effects: zeroAddress,
+  });
+  const [quote] = await fetchStrictExactOutput(
+    "https://flashprofits.example",
+    swap,
+    undefined,
+    client
+  );
+  if (!quote?.success || !quote.walletExecution) throw new Error("Missing 3pool transaction");
+  expect(getCode).toHaveBeenCalledWith({ address: threepool });
+  expect(quote.walletExecution.value).toBe("0");
+  expect(quote.walletExecution.approval).toEqual({ token: usdc, spender: executor });
+  const decoded = decodeFunctionData({ abi: swapAbi, data: quote.walletExecution.data as Hex });
+  expect(decoded.args?.slice(0, 4)).toEqual([usdc, usdt, swap.outputAmount, cap]);
+  expect(decoded.args?.[5][0]).toMatchObject({ venue: 41, path: reversePath.toLowerCase() });
+});
+
+it("rejects a 3pool path with an index that selects the wrong input token", async () => {
+  const { swap, client } = fixture(false, false, "curve_threepool", "0002");
+  const [quote] = await fetchStrictExactOutput(
+    "https://flashprofits.example",
+    swap,
+    undefined,
+    client
+  );
+  expect(quote?.success).toBe(false);
+  expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
+});
 
 it.each([true, false])(
   "gates Pendle YT-to-PT on the static runtime hash=%s",
