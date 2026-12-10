@@ -13,6 +13,7 @@
   import { transactionStore } from "../stores/transactionStore.svelte.js";
   import { walletStore } from "../stores/walletStore.svelte.js";
   import InfoPopover from "./InfoPopover.svelte";
+  import { formatUsd } from "../quote-costs.js";
   import { positiveSlippageLabel } from "../positive-slippage.js";
 
   interface Props {
@@ -173,7 +174,9 @@
                   ? "Next step gas estimate:"
                   : "Deployment gas estimate:"}
                 {quote.setup_gas_cost_native}
-                {quote.native_currency}.
+                {quote.native_currency}{quote.setup_gas_cost_usd == null
+                  ? ""
+                  : ` (≈${formatUsd(quote.setup_gas_cost_usd)})`}.
               {/if}
             </p>
           {:else if quote.wallet_setup_error}

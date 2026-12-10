@@ -25,6 +25,8 @@ test("reviews the better Electric quote and resumes deployment in the trade acti
       output_amount_raw: "100250000",
       gas_cost_native: null,
       net_value_native: null,
+      setup_gas_cost_native: step < 2 ? "0.000531052956694" : null,
+      setup_gas_cost_usd: step === 0 ? "1.2745270961" : null,
     };
     if (step < 2) {
       electric.execution = null;
@@ -94,7 +96,9 @@ test("reviews the better Electric quote and resumes deployment in the trade acti
   await review.click();
   await expect(region.getByText("Via Flashprofits Electric", { exact: true })).toBeVisible();
   await expect(region.locator("#selected-dex-actions")).toBeFocused();
-  await expect(region.getByText(/Next: deploy the AmountFlow interpreter/)).toBeVisible();
+  await expect(region.getByText(/Next: deploy the AmountFlow interpreter/)).toContainText(
+    "Next step gas estimate: 0.000531052956694 ETH (≈$1.27)."
+  );
   await expect(swap).toHaveCount(0);
 
   await page.evaluate(() => {
@@ -106,7 +110,9 @@ test("reviews the better Electric quote and resumes deployment in the trade acti
   await expect(page.getByText(/Flashprofits setup canceled/)).toBeVisible();
   expect(transactions).toBe(0);
   await deploy.click();
-  await expect(region.getByText(/Next: create your wallet executor/)).toBeVisible();
+  await expect(region.getByText(/Next: create your wallet executor/)).toContainText(
+    "Next step gas estimate: 0.000531052956694 ETH."
+  );
   expect(transactions).toBe(1);
 
   await page.reload();
