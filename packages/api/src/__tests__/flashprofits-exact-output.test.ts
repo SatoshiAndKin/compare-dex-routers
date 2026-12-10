@@ -132,6 +132,78 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+describe("Flashprofits execution handoff", () => {
+  it.each([true, false])(
+    "uses opaque calldata only for the requested wallet=%s",
+    async (matchingAccount) => {
+      const { swap, client, cap, input, output } = fixture(false);
+      const calldata = "0x12345678abcd";
+      const approval = { token: input, spender: executor };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          Response.json({
+            executionVersion: 1,
+            blockNumber: 26594113,
+            blockHash,
+            route: {
+              inputAmount: "1510720",
+              outputAmount: swap.outputAmount.toString(),
+              maxInputAmount: cap.toString(),
+              branches: [
+                {
+                  venue: "another exchange",
+                  tokens: [input, output],
+                  pools: [hook],
+                  inputAmount: "1510720",
+                },
+              ],
+              execution: {
+                account: matchingAccount ? wallet : hook,
+                to: executor,
+                data: calldata,
+                value: "0",
+                expiresAt: 280,
+                approval,
+                simulationApprovals: [],
+              },
+            },
+          })
+        )
+      );
+      vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+        gasUsed: 100_000n,
+        approvalGasUsed: 0n,
+        setupGasUsed: 0n,
+        received: swap.outputAmount,
+        effects: "0x",
+        gas: 100_000n,
+        gasPrice: 1n,
+      });
+      const [quote] = await fetchStrictExactOutput(
+        "https://flashprofits.example",
+        swap,
+        undefined,
+        client
+      );
+      expect(quote?.success).toBe(true);
+      if (matchingAccount) {
+        expect(simulateFlashprofitsTrade).toHaveBeenCalledWith(
+          expect.objectContaining({
+            tx: { to: executor, data: calldata, value: 0n, approval },
+            inputAmount: cap,
+            strictOutput: true,
+          })
+        );
+        expect(quote).toMatchObject({ walletExecution: { data: calldata, to: executor } });
+      } else {
+        expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
+        expect(quote).not.toHaveProperty("walletExecution");
+      }
+    }
+  );
+});
+
 describe("Flashprofits native strict settlement", () => {
   it.each([true, false])(
     "builds and simulates the native leg with native input=%s",
