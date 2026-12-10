@@ -201,9 +201,16 @@ All stores use Svelte 5 runes (`$state`, `$derived`).
 
 ## Request flow
 
+CDR owns wallet simulation. Flashprofits returns Electric and Direct separately and supplies their execution plans.
+Each provider can start simulation as soon as its quote arrives. The server returns the original
+quoted output and the simulated output in the same response. A fresh wallet result can go
+through confirmation without a new simulation. Indicated prices are still visible when every
+wallet simulation fails, and the response has no recommended route.
+
+
 1. The browser loads the SPA from nginx.
 2. Config, preferences, or URL parameters select token addresses. Comparison waits for actual token decimals.
-3. The SPA makes one `/api/quote` request. Vite or Traefik strips `/api` before forwarding it.
+3. The SPA requests `/api/quote`. An expired wallet quote refreshes only its provider during a trade workflow. Vite or Traefik strips `/api` before forwarding it.
 4. The API builds one Spandex provider set, including Curve when enabled. All providers use the same request parameters and simulation rules.
 5. The API filters failed quotes and simulations, formats the common `Quote` schema, and computes the recommendation using exact integer arithmetic and the chain's native asset.
 6. The SPA displays one recommended quote and an expandable list of provider results and failures. A request sequence prevents older responses from changing current state.

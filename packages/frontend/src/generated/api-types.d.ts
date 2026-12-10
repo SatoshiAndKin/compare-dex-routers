@@ -320,6 +320,8 @@ export interface components {
       output_amount: string;
       input_amount_raw: string;
       output_amount_raw: string;
+      quoted_output_amount?: string;
+      quoted_output_amount_raw?: string;
       /** @description Maximum token spend for Exact Output */
       max_input_amount?: string;
       max_input_amount_raw?: string;
@@ -602,6 +604,8 @@ export interface operations {
         amount: string;
         /** @description Quote mode. exactIn: specify input amount, get output amount. exactOut: specify desired output amount, get required input amount. */
         mode?: "exactIn" | "exactOut";
+        /** @description Return and simulate only the named provider. */
+        provider?: string;
         /** @description Assumed taker fee as a percentage, e.g. 0.6 means 0.6%. Omit for a before-fee estimate. No Coinbase One rebate is assumed. */
         takerFeePercent?: string;
       };
@@ -659,6 +663,8 @@ export interface operations {
         sender?: string;
         /** @description Quote mode. exactIn: specify input amount, get output amount. exactOut: specify desired output amount, get required input amount. */
         mode?: "exactIn" | "exactOut";
+        /** @description Return and simulate only the named provider. */
+        provider?: string;
         /** @description Set false to include listed tokens and return warnings for affected quotes. */
         tokenSafetyFilter?: boolean;
       };

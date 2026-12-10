@@ -27,6 +27,12 @@
       ["Router Calldata", quote.execution?.data],
       ["Router Value (wei)", quote.execution?.value],
       ["Input Amount (base units)", quote.input_amount_raw],
+      ...(quote.quoted_output_amount && quote.simulation_status === "succeeded"
+        ? [
+            ["Quoted output", `${quote.quoted_output_amount} ${quote.to_symbol}`],
+            ["Simulated output", `${quote.output_amount} ${quote.to_symbol}`],
+          ]
+        : []),
       ["Output Amount (base units)", quote.output_amount_raw],
       ["Approval Token", quote.execution?.approval?.token],
       ["Approval Spender", quote.execution?.approval?.spender],

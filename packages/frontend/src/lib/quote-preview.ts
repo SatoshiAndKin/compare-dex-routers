@@ -43,7 +43,6 @@ export function mergePreview(preview: QuoteResponse, wallet: QuoteResponse): Quo
       net_value_usd: null,
     });
   }
-  const verified = quotes.some((quote) => quote.simulation_status === "succeeded");
   const order = [...preview.quotes, ...wallet.quotes].map((quote) => quote.provider);
   const field = wallet.mode === "exactOut" ? "input_amount_raw" : "output_amount_raw";
   quotes.sort((a, b) => {
@@ -62,14 +61,5 @@ export function mergePreview(preview: QuoteResponse, wallet: QuoteResponse): Quo
     failures: wallet.failures.filter(
       (failure) => !quotes.some((quote) => quote.provider === failure.provider)
     ),
-    recommendation: verified ? wallet.recommendation : (quotes[0]?.provider ?? null),
-    recommendation_basis: verified
-      ? wallet.recommendation_basis
-      : quotes.length
-        ? "raw_amount"
-        : "none",
-    recommendation_reason: verified
-      ? wallet.recommendation_reason
-      : "Best quoted price — unverified. No route simulated successfully for this wallet.",
   };
 }
