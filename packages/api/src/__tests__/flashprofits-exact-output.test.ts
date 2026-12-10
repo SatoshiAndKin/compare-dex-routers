@@ -22,6 +22,12 @@ const hook = "0x47F1c7c7d5Bd2039d9D3a997d91569869edF1080";
 const threepool = "0xbebc44782c7db0a1a60cb6fe97d0b483032ff1c7";
 const tricrypto2 = "0xd51a44d3fae010294c616388b506acda1bfaae46";
 const skyLitePsm = "0xf6e72db5454dd049d0788e411b06cfaf16853042";
+const fxBase = "0x65C9A641afCEB9C0E6034e558A319488FA0FA3be";
+const fxUsd = "0x085780639CC2cACd35E474e71f4d000e2405d8f6";
+const fxBaseImplementation = "0x9cfefd90d4c8428d4cbac9baaa6d52c6ba7897f9";
+const ekuboCore = "0x00000000000014aA86C5d3c41765bb24e11bd701";
+const ekuboRouter = "0xd26f20001a72a18c002b00e6710000d68700ce00";
+const ekuboEthConfig = "00000000000000000000000000000000000000000020c49ba5e353f88000137c";
 const fxSaveLlamma = "0x9d529d110c1339e9216c8781d56006440930f99b";
 const crvUsd = "0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E";
 const fxSave = "0x7743e50F534a7f9F1791DdE7dCD89F7783Eefc39";
@@ -366,6 +372,161 @@ it.each([
     path: reversePath.toLowerCase(),
   });
 });
+
+it.each([
+  {
+    venue: "fx_base_deposit",
+    id: 49,
+    pool: fxBase,
+    input: fxUsd,
+    output: fxBase,
+    amount: 11357100876833864110n,
+    receive: 11222778043015857001n,
+    validPath: true,
+    validRuntime: true,
+  },
+  {
+    venue: "fx_base_deposit",
+    id: 49,
+    pool: fxBase,
+    input: fxUsd,
+    output: fxBase,
+    amount: 11357100876833864110n,
+    receive: 11222778043015857001n,
+    validPath: true,
+    validRuntime: false,
+  },
+  {
+    venue: "fx_base_deposit",
+    id: 49,
+    pool: fxBase,
+    input: fxBase,
+    output: fxUsd,
+    amount: 11222778043015857001n,
+    receive: 11357100876833864110n,
+    validPath: false,
+    validRuntime: true,
+  },
+  {
+    venue: "ekubo_v3",
+    id: 50,
+    pool: ekuboCore,
+    input: zeroAddress,
+    output: usdc,
+    amount: 66544085060362108n,
+    receive: 100000000n,
+    validPath: true,
+    validRuntime: true,
+  },
+  {
+    venue: "ekubo_v3",
+    id: 50,
+    pool: ekuboCore,
+    input: usdc,
+    output: zeroAddress,
+    amount: 15050633n,
+    receive: 10000000000000000n,
+    validPath: true,
+    validRuntime: true,
+  },
+  {
+    venue: "ekubo_v3",
+    id: 50,
+    pool: ekuboCore,
+    input: zeroAddress,
+    output: usdc,
+    amount: 66544085060362108n,
+    receive: 100000000n,
+    validPath: false,
+    validRuntime: true,
+  },
+] as const)(
+  "binds $venue path $input to $output and requires the verified runtime, path=$validPath runtime=$validRuntime",
+  async ({ venue, id, pool, input, output, amount, receive, validPath, validRuntime }) => {
+    const target = venue === "ekubo_v3" ? ekuboRouter : fxBase;
+    const { client, swap: defaults } = fixture(false, false, "monolith_psm", undefined, target);
+    vi.stubEnv(
+      "FLASHPROFITS_EXACT_OUTPUT_ROUTER_CODE_HASHES",
+      JSON.stringify({ [target]: keccak256("0x62"), [fxBaseImplementation]: keccak256("0x62") })
+    );
+    const implementationWord = `0x${fxBaseImplementation.slice(2).padStart(64, "0")}`;
+    const getStorageAt = vi.fn(async ({ blockNumber }: { blockNumber?: bigint }) =>
+      blockNumber || validRuntime ? implementationWord : `0x${"00".repeat(32)}`
+    );
+    const verifiedClient = Object.assign(client, {
+      getStorageAt,
+      getCode: vi.fn(async ({ address }: { address: Address }) =>
+        address.toLowerCase() === executor ? "0x61" : "0x62"
+      ),
+    });
+    const parameters =
+      venue === "fx_base_deposit"
+        ? `${fxBase.slice(2)}00`
+        : validPath
+          ? ekuboEthConfig
+          : `01${ekuboEthConfig.slice(2)}`;
+    const path = `${output}${parameters}${input.slice(2)}`;
+    const cap = (amount * 10_050n + 9_999n) / 10_000n;
+    const swap: typeof defaults = {
+      ...defaults,
+      inputToken: input === zeroAddress ? native : input,
+      outputToken: output === zeroAddress ? native : output,
+      outputAmount: receive,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          blockNumber: 26594113,
+          blockHash,
+          route: {
+            inputAmount: amount.toString(),
+            outputAmount: receive.toString(),
+            maxInputAmount: cap.toString(),
+            branches: [
+              {
+                venue,
+                reversePath: path,
+                pools: [pool],
+                tokens: [input, output],
+                inputAmount: amount.toString(),
+                outputAmount: receive.toString(),
+              },
+            ],
+          },
+        })
+      )
+    );
+    vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+      received: receive,
+      gasUsed: 220_000n,
+      approvalGasUsed: 0n,
+      setupGasUsed: 0n,
+      gas: 240_000n,
+      gasPrice: 100n,
+      effects: zeroAddress,
+    });
+    const [quote] = await fetchStrictExactOutput(
+      "https://flashprofits.example",
+      swap,
+      undefined,
+      verifiedClient
+    );
+    expect(quote?.success).toBe(validPath);
+    if (!validPath || !validRuntime) {
+      expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
+      if (quote?.success) expect(quote.walletExecution).toBeUndefined();
+      return;
+    }
+    if (!quote?.success || !quote.walletExecution)
+      throw new Error("Missing verified exact-output execution.");
+    const decoded = decodeFunctionData({ abi: swapAbi, data: quote.walletExecution.data as Hex });
+    expect(decoded.args?.slice(0, 4)).toEqual([input, output, receive, cap]);
+    expect(decoded.args?.[5][0]).toEqual({ venue: id, path: path.toLowerCase(), output: receive });
+    expect(quote.walletExecution.value).toBe(input === zeroAddress ? cap.toString() : "0");
+    if (venue === "fx_base_deposit") expect(getStorageAt).toHaveBeenCalledTimes(2);
+  }
+);
 
 const fixedMarkets = [
   { venue: "monolith_psm", id: 46, pool: monolithPsm, first: usds, second: swanUsd },

@@ -32,6 +32,12 @@ const tricrypto2Coins = [
 const skyLitePsm: Address = "0xf6e72Db5454dd049d0788e411b06CfAF16853042";
 const fxSaveLlamma: Address = "0x9D529D110C1339e9216C8781d56006440930F99b";
 const crvUsd: Address = "0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E";
+const fxBase: Address = "0x65C9A641afCEB9C0E6034e558A319488FA0FA3be";
+const fxUsd: Address = "0x085780639CC2cACd35E474e71f4d000e2405d8f6";
+const fxBaseImplementation: Address = "0x9cfefd90d4c8428d4cbac9baaa6d52c6ba7897f9";
+const implementationSlot = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
+const ekuboCore: Address = "0x00000000000014aA86C5d3c41765bb24e11bd701";
+const ekuboRouter: Address = "0xd26f20001a72a18C002b00e6710000d68700ce00";
 const fxSave: Address = "0x7743e50F534a7f9F1791DdE7dCD89F7783Eefc39";
 const monolithPsm: Address = "0x4ed5c72816aBc1b67ac31DdAbE31cff4a8c56a15";
 const usds: Address = "0xdC035D45d973E3EC169d2276DDab16f1e407384F";
@@ -94,6 +100,8 @@ const venues = {
   monolith_psm: { id: 46, label: "Monolith PSM", encoding: "pool" },
   sky_lite_psm: { id: 47, label: "Sky LitePSM", encoding: "pool" },
   curve_fx_save_llamma: { id: 48, label: "Curve fxSAVE lending AMM", encoding: "pool" },
+  fx_base_deposit: { id: 49, label: "f(x) base pool deposit", encoding: "pool" },
+  ekubo_v3: { id: 50, label: "Ekubo V3", encoding: "ekubo" },
   sequence: { id: 25, label: "Mixed venue", encoding: "sequence" },
   curve_two_crypto_ng_mint: { id: 28, label: "Curve TwoCrypto NG mint", encoding: "inverseHint" },
   curve_two_crypto_ng_burn: { id: 29, label: "Curve TwoCrypto NG burn", encoding: "inverseHint" },
@@ -232,7 +240,8 @@ function validSegment(
     venue === "wrapped_ether" ||
     venue === "uniswap_v1" ||
     venue === "fluid" ||
-    venue === "curve_tricrypto2";
+    venue === "curve_tricrypto2" ||
+    venue === "ekubo_v3";
   if (!allowsNative && tokens.includes(zeroAddress)) return false;
   const { encoding } = venues[venue];
   const path = reversePath.slice(2).toLowerCase();
@@ -286,6 +295,13 @@ function validSegment(
 
   if (encoding === "pool") {
     const direction = path.slice(80, 82);
+    if (
+      venue === "fx_base_deposit" &&
+      (!sameAddress(pools[0], fxBase) ||
+        !sameAddress(outputToken, fxBase) ||
+        !sameAddress(inputToken, direction === "00" ? fxUsd : usdc))
+    )
+      return false;
     const fixedPool = fixedPoolPaths[venue];
     if (fixedPool) {
       const [expectedPool, first, second] = fixedPool;
@@ -304,6 +320,17 @@ function validSegment(
       path.slice(40, 80) === pools[0]?.slice(2).toLowerCase() &&
       /^(00|01)$/.test(direction) &&
       path.slice(82) === inputToken.slice(2).toLowerCase()
+    );
+  }
+
+  if (encoding === "ekubo") {
+    return (
+      pools.length === 1 &&
+      sameAddress(pools[0], ekuboCore) &&
+      path.length === 144 &&
+      path.slice(0, 40) === outputToken.slice(2).toLowerCase() &&
+      /^0{40}$/.test(path.slice(40, 80)) &&
+      path.slice(104) === inputToken.slice(2).toLowerCase()
     );
   }
 
@@ -385,6 +412,33 @@ function validBranch(branch: Branch, input: Address, output: Address): boolean {
   );
 }
 
+async function verifyFxBaseImplementation(
+  client: PublicClient,
+  blockNumber: bigint,
+  expectedHashes: ReadonlyMap<string, string>
+): Promise<void> {
+  const expected = expectedHashes.get(fxBaseImplementation.toLowerCase());
+  const storage = { address: fxBase, slot: implementationSlot } as const;
+  const [pinnedSlot, latestSlot, pinnedCode, latestCode] = await Promise.all([
+    client.getStorageAt({ ...storage, blockNumber }),
+    client.getStorageAt(storage),
+    client.getCode({ address: fxBaseImplementation, blockNumber }),
+    client.getCode({ address: fxBaseImplementation }),
+  ]);
+  const implementationWord = `0x${fxBaseImplementation.slice(2).toLowerCase().padStart(64, "0")}`;
+  if (
+    !expected ||
+    pinnedSlot?.toLowerCase() !== implementationWord ||
+    latestSlot?.toLowerCase() !== implementationWord ||
+    !pinnedCode ||
+    !latestCode ||
+    keccak256(pinnedCode).toLowerCase() !== expected ||
+    keccak256(latestCode).toLowerCase() !== expected
+  ) {
+    throw new Error("f(x) base pool implementation could not be verified.");
+  }
+}
+
 export async function fetchStrictExactOutput(
   baseUrl: string,
   swap: Extract<SwapParams, { mode: "targetOut" }>,
@@ -419,10 +473,12 @@ export async function fetchStrictExactOutput(
     const expectedCap = (inputAmount * BigInt(10_000 + swap.slippageBps) + 9_999n) / 10_000n;
     const segments = branches.flatMap((branch) => branch.segments ?? [branch]);
     const liquidityKeys = segments.flatMap((segment) => {
-      if (segment.venue !== "uniswap_v4") return segment.pools.map((pool) => pool.toLowerCase());
+      if (segment.venue !== "uniswap_v4" && segment.venue !== "ekubo_v3") {
+        return segment.pools.map((pool) => pool.toLowerCase());
+      }
       const currencies = segment.tokens.map((token) => token.toLowerCase()).sort();
       const parameters = segment.reversePath.slice(42, -40).toLowerCase();
-      return [`uniswap_v4:${currencies.join(":")}:${parameters}`];
+      return [`${segment.venue}:${currencies.join(":")}:${parameters}`];
     });
     const validPaths = branches.every((branch) => validBranch(branch, inputToken, outputToken));
     if (
@@ -506,6 +562,24 @@ export async function fetchStrictExactOutput(
           })
         )
       );
+      if (
+        segments.some(
+          ({ venue }, index) => venue === "ekubo_v3" && !sameAddress(spenders[index], ekuboRouter)
+        )
+      ) {
+        throw new Error("Unexpected Ekubo exact-output router.");
+      }
+      if (segments.some(({ venue }) => venue === "fx_base_deposit")) {
+        if (
+          segments.some(
+            ({ venue }, index) =>
+              venue === "fx_base_deposit" && !sameAddress(spenders[index], fxBase)
+          )
+        ) {
+          throw new Error("Unexpected f(x) base pool.");
+        }
+        await verifyFxBaseImplementation(client, BigInt(blockNumber), expectedHashes);
+      }
       const uniqueSpenders = [
         ...new Set(spenders.map((spender) => spender.toLowerCase() as Address)),
       ];
