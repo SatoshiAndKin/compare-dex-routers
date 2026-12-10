@@ -26,7 +26,9 @@ const QuoteSchema = z.object({
   output_amount: z.string(),
   input_amount_raw: quantity,
   output_amount_raw: quantity,
-  mode: z.enum(["exactIn", "targetOut"]),
+  max_input_amount: z.string().optional().describe("Maximum token spend for Exact Output"),
+  max_input_amount_raw: quantity.optional(),
+  mode: z.enum(["exactIn", "exactOut"]),
   provider: z.string(),
   slippage_bps: z.number().int().min(0).max(10000),
   sender: address.nullable(),
@@ -137,7 +139,7 @@ export const QuoteResponseSchema = z.object({
   usd_conversion: UsdConversionSchema.nullable().describe(
     "Display-only native currency to USD conversion; timestamp in Unix seconds"
   ),
-  mode: z.enum(["exactIn", "targetOut"]),
+  mode: z.enum(["exactIn", "exactOut"]),
 });
 
 export type QuoteResult = z.infer<typeof QuoteSchema>;

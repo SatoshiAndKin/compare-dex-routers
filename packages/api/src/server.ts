@@ -13,7 +13,7 @@ import { serializeWithBigInt } from "@spandex/core";
 import { getCoinbaseEstimate, TakerFeePercentSchema } from "./coinbase.js";
 import { quoteRoutes } from "./quotes.js";
 import { redactText } from "./redaction.js";
-import { parseQuoteParams } from "./quote.js";
+import { InvalidExactOutputAmount, parseQuoteParams } from "./quote.js";
 import {
   closeCurve,
   warmCurve,
@@ -404,6 +404,10 @@ window.onload = function() {
       sendJson(res, 200, result);
     } catch (err) {
       if (res.destroyed) return;
+      if (err instanceof InvalidExactOutputAmount) {
+        sendError(res, 400, err.message);
+        return;
+      }
       const duration = Date.now() - startTime;
       logger.error({ err, chainId, from, to, duration }, "Quote failed");
       recordRequest("/quote", duration, true);

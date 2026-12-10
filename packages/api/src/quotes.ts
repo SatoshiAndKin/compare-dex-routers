@@ -17,12 +17,14 @@ import {
 } from "./config.js";
 import { getGasPriceWithCache } from "./gas-price.js";
 import { logger } from "./logger.js";
-import type { QuoteParams } from "./quote.js";
+import { InvalidExactOutputAmount, type QuoteParams } from "./quote.js";
 import type { QuoteResponse, QuoteResult, ProviderFailure } from "./quote-response.js";
 import { redact, redactText } from "./redaction.js";
 import { createApprovalGasEstimator } from "./approval-gas.js";
 import type { BlockedTokenlistSnapshot, BlockDetails } from "./blocked-tokenlist.js";
 import { fetchZeroXPrice, logZeroXFailure, type ZeroXPrice } from "./zero-x-price.js";
+import { canRequestVeloraBuy, fetchVeloraBuy, veloraProvider } from "./velora-exact-output.js";
+import { fetchStrictExactOutput } from "./flashprofits-exact-output.js";
 import { fetchFlashprofitsPrices, type FlashprofitsPrice } from "./flashprofits.js";
 import {
   compareDefiLlamaPrice,
@@ -43,7 +45,10 @@ const RATE_TTL_MS = 60_000;
 
 type IndicativePrice = Awaited<ReturnType<typeof fetchZeroXPrice>>;
 type ProviderQuote =
-  Quote | IndicativePrice | Awaited<ReturnType<typeof fetchFlashprofitsPrices>>[number];
+  | Quote
+  | IndicativePrice
+  | Awaited<ReturnType<typeof fetchFlashprofitsPrices>>[number]
+  | Awaited<ReturnType<typeof fetchVeloraBuy>>;
 type QuoteSimulation =
   | Pick<
       Extract<SimulationResult, { success: true }>,
@@ -83,93 +88,121 @@ async function requestQuotes(
     swapperAccount: (params.sender as Address | undefined) ?? PREVIEW_ACCOUNT,
   };
   const swap: SwapParams =
-    params.mode === "targetOut"
+    params.mode === "exactOut"
       ? { ...common, mode: "targetOut", outputAmount: parseUnits(params.amount, outputDecimals) }
       : { ...common, mode: "exactIn", inputAmount: parseUnits(params.amount, inputDecimals) };
   const client = getClient(params.chainId);
-  const minimumOutput = swap.mode === "targetOut" ? swap.outputAmount : 1n;
+  const exactOutput = swap.mode === "targetOut" ? swap.outputAmount : null;
+  const minimumOutput = exactOutput ?? 1n;
   const preview = !params.sender;
   const simulationReason = preview ? "Preview quote; wallet simulation not run." : null;
   const deadline = config.options.deadlineMs ?? 10_000;
   const flashprofitsUrl = process.env.FLASHPROFITS_BASE_URL;
   const flashprofits =
     flashprofitsUrl && swap.chainId === 1
-      ? fetchFlashprofitsPrices(
-          flashprofitsUrl,
-          swap,
-          signal,
-          preview ? undefined : client,
-          params.maxHops
-        )
+      ? swap.mode === "targetOut"
+        ? fetchStrictExactOutput(
+            flashprofitsUrl,
+            swap,
+            signal,
+            preview ? undefined : client,
+            params.maxHops
+          )
+        : fetchFlashprofitsPrices(
+            flashprofitsUrl,
+            swap,
+            signal,
+            preview ? undefined : client,
+            params.maxHops
+          )
       : null;
   const indicativePrice =
     preview && zeroXApiKey && swap.mode === "exactIn"
       ? fetchZeroXPrice(zeroXApiKey, swap, deadline)
       : null;
+  const veloraBuy =
+    swap.mode === "targetOut" && canRequestVeloraBuy(swap)
+      ? fetchVeloraBuy(client, swap, metadata, preview, deadline, signal, params.maxHops)
+      : null;
   const tradeConfig = preview ? previewConfig : config;
-  const quotes = tradeConfig.aggregators.length
-    ? await Promise.all(
-        await prepareQuotes({
-          config: tradeConfig,
-          swap,
-          mapFn: async (quote): Promise<PricedQuote> => {
-            if (!quote.success && quote.provider === "0x" && quote.error?.details) {
-              const details = quote.error.details as {
-                status?: unknown;
-                upstreamRequestId?: unknown;
-              };
-              if (typeof details.status === "number") {
-                logZeroXFailure(details.status, details.upstreamRequestId);
+  const quotes =
+    exactOutput === null && tradeConfig.aggregators.length
+      ? await Promise.all(
+          await prepareQuotes({
+            config: tradeConfig,
+            swap,
+            mapFn: async (quote): Promise<PricedQuote> => {
+              if (!quote.success && quote.provider === "0x" && quote.error?.details) {
+                const details = quote.error.details as {
+                  status?: unknown;
+                  upstreamRequestId?: unknown;
+                };
+                if (typeof details.status === "number") {
+                  logZeroXFailure(details.status, details.upstreamRequestId);
+                }
               }
-            }
-            if (preview || !usable(quote, minimumOutput))
-              return { ...quote, simulation: null, simulationReason, preview };
-            try {
-              const simulated = await simulateQuote({ client, swap, quote });
-              const simulation = simulated.simulation;
-              if (simulation.success && simulation.outputAmount < minimumOutput)
+              if (preview || !usable(quote, minimumOutput))
+                return { ...quote, simulation: null, simulationReason, preview };
+              try {
+                const simulated = await simulateQuote({ client, swap, quote });
+                const simulation = simulated.simulation;
+                if (simulation.success && simulation.outputAmount < minimumOutput)
+                  return {
+                    ...quote,
+                    simulation: {
+                      success: false,
+                      error: new Error("Simulated output is below the requested amount"),
+                    },
+                    simulationReason: null,
+                    preview: false,
+                  };
+                return { ...quote, simulation, simulationReason: null, preview: false };
+              } catch (error) {
                 return {
                   ...quote,
                   simulation: {
                     success: false,
-                    error: new Error("Simulated output is below the requested amount"),
+                    error: error instanceof Error ? error : new Error(String(error)),
                   },
                   simulationReason: null,
                   preview: false,
                 };
-              return { ...quote, simulation, simulationReason: null, preview: false };
-            } catch (error) {
-              return {
-                ...quote,
-                simulation: {
-                  success: false,
-                  error: error instanceof Error ? error : new Error(String(error)),
-                },
-                simulationReason: null,
-                preview: false,
-              };
-            }
-          },
-        })
-      )
-    : [];
+              }
+            },
+          })
+        )
+      : [];
   if (indicativePrice)
     quotes.push({ ...(await indicativePrice), simulation: null, simulationReason, preview: true });
-  if (flashprofits) {
-    for (const quote of await flashprofits) {
-      const walletSimulation = quote.success ? quote.walletSimulation : undefined;
-      quotes.push({
-        ...quote,
-        preview,
-        simulation: walletSimulation ? { success: true, ...walletSimulation } : null,
-        simulationReason: walletSimulation
-          ? null
-          : (simulationReason ?? "Wallet simulation is unavailable for this quote."),
-      });
-    }
+  const [flashprofitsQuotes, veloraQuote] = await Promise.all([flashprofits, veloraBuy]);
+  for (const quote of [...(flashprofitsQuotes ?? []), ...(veloraQuote ? [veloraQuote] : [])]) {
+    const walletSimulation = quote.success ? quote.walletSimulation : undefined;
+    quotes.push({
+      ...quote,
+      preview,
+      simulation: walletSimulation ? { success: true, ...walletSimulation } : null,
+      simulationReason: walletSimulation
+        ? null
+        : (simulationReason ?? "Wallet simulation is unavailable for this quote."),
+    });
   }
   const routeBlocks = new Map<PricedQuote, BlockDetails[]>();
-  const failures: ProviderFailure[] = [];
+  const failures: ProviderFailure[] =
+    exactOutput === null
+      ? []
+      : tradeConfig.aggregators
+          .filter((provider) => !veloraBuy || provider.name() !== veloraProvider)
+          .map((provider) => ({
+            provider: provider.name(),
+            stage: "quote",
+            error: {
+              name: "ExactOutputUnavailable",
+              message: "Exact Output is unavailable for this provider.",
+              code: "EXACT_OUTPUT_UNAVAILABLE",
+              details: null,
+              cause: null,
+            },
+          }));
   for (const quote of quotes) {
     if (!blocklist || !quote.success) continue;
     const blocks = blocklist.findAll(params.chainId, [
@@ -205,7 +238,9 @@ async function requestQuotes(
     quotes
       .filter(
         (quote): quote is PricedQuote & (SuccessfulQuote | ZeroXPrice | FlashprofitsPrice) =>
-          usable(quote, minimumOutput) && !(tokenSafetyFilter && routeBlocks.has(quote))
+          usable(quote, minimumOutput) &&
+          (exactOutput === null || (quote.success && quote.outputAmount === exactOutput)) &&
+          !(tokenSafetyFilter && routeBlocks.has(quote))
       )
       .map(async (quote): Promise<QuoteResult> => ({
         chainId: params.chainId,
@@ -225,6 +260,11 @@ async function requestQuotes(
           ? quote.simulation.outputAmount
           : quote.outputAmount
         ).toString(),
+        ...("maxInputAmount" in quote &&
+          quote.maxInputAmount !== undefined && {
+            max_input_amount: formatUnits(quote.maxInputAmount, inputDecimals),
+            max_input_amount_raw: quote.maxInputAmount.toString(),
+          }),
         slippage_bps: params.slippageBps,
         provider: quote.provider,
         sender: quote.preview ? null : (params.sender ?? null),
@@ -360,13 +400,18 @@ export async function quoteRoutes(
     getTokenSymbol(params.chainId, params.to),
   ]);
   const native = getNativeAsset(params.chainId);
-  const targetOut = params.mode === "targetOut";
+  const exactOut = params.mode === "exactOut";
+  if (exactOut && (params.amount.split(".")[1]?.replace(/0+$/, "").length ?? 0) > outputDecimals) {
+    throw new InvalidExactOutputAmount(
+      `Output amount has more than ${outputDecimals} decimal places.`
+    );
+  }
   // Trade quotes and their reference price do not depend on each other's results.
   const valuation = config.aggregators.length
     ? nativeRate(
         params.chainId,
-        targetOut ? params.from : params.to,
-        targetOut ? inputDecimals : outputDecimals
+        exactOut ? params.from : params.to,
+        exactOut ? inputDecimals : outputDecimals
       )
     : Promise.resolve(null);
   const [{ results, failures, account }, usdPrices, gas] = await Promise.all([
@@ -393,7 +438,7 @@ export async function quoteRoutes(
       quote.gas_used !== null && gas.gasPriceWei !== null && approvalCost !== null
         ? BigInt(quote.gas_used) * gas.gasPriceWei + approvalCost
         : null;
-    const amount = BigInt(targetOut ? quote.input_amount_raw : quote.output_amount_raw);
+    const amount = BigInt(exactOut ? quote.input_amount_raw : quote.output_amount_raw);
     const value = rate ? (amount * rate.nativeRaw) / rate.tokenRaw : null;
     quote.gas_cost_native = cost === null ? null : formatUnits(cost, native.decimals);
     quote.approval_gas_cost_native =
@@ -402,7 +447,7 @@ export async function quoteRoutes(
     if (cost !== null && rate !== null) {
       const numerator = amount * rate.nativeRaw;
       const gasNumerator = cost * rate.tokenRaw;
-      const net = targetOut ? numerator + gasNumerator : numerator - gasNumerator;
+      const net = exactOut ? numerator + gasNumerator : numerator - gasNumerator;
       values.set(quote, net);
       quote.net_value_native = formatUnits(net / rate.tokenRaw, native.decimals);
     }
@@ -418,7 +463,7 @@ export async function quoteRoutes(
     config.aggregators.map((provider, index) => [provider.name(), index])
   );
   results.sort((a, b) => (order.get(a.provider) ?? Infinity) - (order.get(b.provider) ?? Infinity));
-  const field = targetOut ? "input_amount_raw" : "output_amount_raw";
+  const field = exactOut ? "input_amount_raw" : "output_amount_raw";
   const value = (quote: QuoteResult) =>
     adjusted && quote.simulation_status === "succeeded"
       ? (values.get(quote) ?? BigInt(quote[field]))
@@ -429,7 +474,7 @@ export async function quoteRoutes(
     if (verification) return verification;
     const left = value(a),
       right = value(b);
-    return left === right ? 0 : (left < right ? -1 : 1) * (targetOut ? 1 : -1);
+    return left === right ? 0 : (left < right ? -1 : 1) * (exactOut ? 1 : -1);
   });
   // Display conversion never participates in ranking or transaction readiness.
   const conversion = nativeUsdConversion(usdPrices.native);
@@ -453,7 +498,7 @@ export async function quoteRoutes(
         gas_adjusted_rate: {
           native_raw_per_token: rate.nativeRaw.toString(),
           native_decimals: native.decimals,
-          token_decimals: targetOut ? inputDecimals : outputDecimals,
+          token_decimals: exactOut ? inputDecimals : outputDecimals,
         },
       }),
     recommendation_reason:
@@ -462,8 +507,8 @@ export async function quoteRoutes(
         : verified.length === 0
           ? "Best quoted price — unverified. No route simulated successfully for this wallet."
           : adjusted
-            ? `${targetOut ? "Lowest input plus estimated gas" : "Highest output after estimated gas"} in ${native.symbol}, including required approvals. Equal values use provider configuration order.`
-            : `Comparing simulated wallet routes by raw ${targetOut ? "input" : "output"} amounts because comparable gas or conversion data is unavailable. Equal values use provider configuration order.`,
+            ? `${exactOut ? "Lowest input plus estimated gas" : "Highest output after estimated gas"} in ${native.symbol}, including required approvals. Equal values use provider configuration order.`
+            : `Comparing simulated wallet routes by raw ${exactOut ? "input" : "output"} amounts because comparable gas or conversion data is unavailable. Equal values use provider configuration order.`,
     simulation_basis: "wallet_balance",
     simulation_account: account,
     wallet_readiness: "unchecked",

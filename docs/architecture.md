@@ -43,23 +43,23 @@ Plain `node:http` server. Runs via `tsx` so TypeScript files execute directly, n
 
 ### Modules
 
-| Module              | Responsibility                                                                                                                                                         |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `server.ts`         | HTTP request routing, response handling, token-list loading, quote orchestration                                                                                       |
+| Module              | Responsibility                                                                                                                                                 |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server.ts`         | HTTP request routing, response handling, token-list loading, quote orchestration                                                                               |
 | `config.ts`         | Chain definitions (7 chains), Spandex router setup with providers (0x, KyberSwap, Nordstern, LiFi, Relay, Velora), viem public clients, token metadata helpers |
-| `quote.ts`          | Query-parameter parsing and validation (`chainId`, `from`, `to`, `amount`, `slippageBps`, `sender`, `mode`)                                                            |
-| `quotes.ts`         | Unified provider quote formatting, simulation filtering, and recommendation arithmetic                                                                             |
-| `quote-response.ts` | Shared Zod response schemas and API types                                                                                                                              |
-| `redaction.ts`      | Credential removal before logs, errors, and Sentry                                                                                                                     |
-| `gas-price.ts`      | Exact chain-native gas prices from RPC with per-block caching                                                                                                          |
-| `analytics.ts`      | In-memory quote event tracking — success rates, latency, top pairs and chains                                                                                          |
-| `error-insights.ts` | Error pattern aggregation — counts, deduplication, and threshold alerting                                                                                              |
-| `metrics.ts`        | Prometheus-compatible metrics (request counts, durations, errors, uptime)                                                                                              |
-| `feature-flags.ts`  | Environment-based feature flags (`CURVE_ENABLED`, `METRICS_ENABLED`)                                                                                |
-| `logger.ts`         | Structured logging via pino with sensitive-value scrubbing (API keys, private keys, tokens)                                                                            |
-| `sentry.ts`         | Sentry initialization, scoped Pino reporting, and shutdown flush                                                                                                       |
-| `tracing.ts`        | `x-request-id` propagation — reads or generates a UUID per request                                                                                                     |
-| `env.ts`            | `.env` file loader (imported first, before any other module reads `process.env`)                                                                                       |
+| `quote.ts`          | Query-parameter parsing and validation (`chainId`, `from`, `to`, `amount`, `slippageBps`, `sender`, `mode`)                                                    |
+| `quotes.ts`         | Unified provider quote formatting, simulation filtering, and recommendation arithmetic                                                                         |
+| `quote-response.ts` | Shared Zod response schemas and API types                                                                                                                      |
+| `redaction.ts`      | Credential removal before logs, errors, and Sentry                                                                                                             |
+| `gas-price.ts`      | Exact chain-native gas prices from RPC with per-block caching                                                                                                  |
+| `analytics.ts`      | In-memory quote event tracking — success rates, latency, top pairs and chains                                                                                  |
+| `error-insights.ts` | Error pattern aggregation — counts, deduplication, and threshold alerting                                                                                      |
+| `metrics.ts`        | Prometheus-compatible metrics (request counts, durations, errors, uptime)                                                                                      |
+| `feature-flags.ts`  | Environment-based feature flags (`CURVE_ENABLED`, `METRICS_ENABLED`)                                                                                           |
+| `logger.ts`         | Structured logging via pino with sensitive-value scrubbing (API keys, private keys, tokens)                                                                    |
+| `sentry.ts`         | Sentry initialization, scoped Pino reporting, and shutdown flush                                                                                               |
+| `tracing.ts`        | `x-request-id` propagation — reads or generates a UUID per request                                                                                             |
+| `env.ts`            | `.env` file loader (imported first, before any other module reads `process.env`)                                                                               |
 
 Spandex owns Curve execution in a persistent Node worker thread, packaged with the SDK. The site registers normal `curve()` and has no worker protocol, loader, or provider-specific error handling. Shared SDK infrastructure owns request IDs, deadlines, serialized errors, crashes, cleanup, restart, and idle termination. Its synchronous catalog and route
 computation cannot block the HTTP event loop or make the network providers miss
@@ -71,21 +71,21 @@ alive.
 
 ### API endpoints
 
-| Method | Path                          | Description                                        |
-| ------ | ----------------------------- | -------------------------------------------------- |
-| `GET`  | `/health`                     | Health check                                       |
-| `GET`  | `/chains`                     | Supported chains list                              |
-| `GET`  | `/config`                     | Feature flags and runtime config                   |
-| `GET`  | `/quote`                      | All provider results, failures, and recommendation                          |
-| `GET`  | `/tokenlist`                  | Token lists                                        |
-| `GET`  | `/token-metadata`             | On-chain token metadata lookup                     |
-| `GET`  | `/allowed-tokenlist.json`     | Flashprofits routing graph tokens for the selectors |
-| `GET`  | `/blocked-tokenlist.json`     | Public mirror of the Flashprofits blocked list     |
-| `GET`  | `/metrics`                    | Prometheus-compatible metrics                      |
-| `GET`  | `/analytics`                  | Quote analytics summary                            |
-| `GET`  | `/errors`                     | Error pattern insights                             |
-| `GET`  | `/docs`                       | API documentation UI (Swagger)                     |
-| `GET`  | `/openapi.json`               | OpenAPI spec (also at `/openapi.yaml`)             |
+| Method | Path                      | Description                                         |
+| ------ | ------------------------- | --------------------------------------------------- |
+| `GET`  | `/health`                 | Health check                                        |
+| `GET`  | `/chains`                 | Supported chains list                               |
+| `GET`  | `/config`                 | Feature flags and runtime config                    |
+| `GET`  | `/quote`                  | All provider results, failures, and recommendation  |
+| `GET`  | `/tokenlist`              | Token lists                                         |
+| `GET`  | `/token-metadata`         | On-chain token metadata lookup                      |
+| `GET`  | `/allowed-tokenlist.json` | Flashprofits routing graph tokens for the selectors |
+| `GET`  | `/blocked-tokenlist.json` | Public mirror of the Flashprofits blocked list      |
+| `GET`  | `/metrics`                | Prometheus-compatible metrics                       |
+| `GET`  | `/analytics`              | Quote analytics summary                             |
+| `GET`  | `/errors`                 | Error pattern insights                              |
+| `GET`  | `/docs`                   | API documentation UI (Swagger)                      |
+| `GET`  | `/openapi.json`           | OpenAPI spec (also at `/openapi.yaml`)              |
 
 ### USD display values
 
@@ -145,7 +145,7 @@ A Svelte 5 SPA built with Vite. In production it is served as static files by ng
 | `CompareForm.svelte`            | Main form — ties together chain, token, and amount inputs |
 | `ChainSelector.svelte`          | Chain picker dropdown                                     |
 | `TokenInput.svelte`             | Token address input with metadata lookup                  |
-| `AmountFields.svelte`           | Swap amount and mode (exactIn / targetOut)                |
+| `AmountFields.svelte`           | Swap amount and mode (exactIn / exactOut)                 |
 | `SlippagePresets.svelte`        | Slippage tolerance selector                               |
 | `QuoteResults.svelte`           | Container for quote comparison results                    |
 | `QuoteCard.svelte`              | Individual quote summary card                             |
@@ -240,6 +240,14 @@ input. If at least one route is affordable, the browser automatically makes one
 wallet request. Both passes share one comparison lifecycle. The final response
 prefers wallet quotes and retains same-cycle preview prices for providers that
 cannot quote the wallet. No additional provider fallback requests are made.
+
+Ethereum Velora BUY quotes use the verified Augustus 6.2 generic
+exact-output executor. The API checks the route tokens, encoded receive amount,
+wallet, and maximum spend. Velora stays unavailable until the configured strict
+settlement runtime supports the requested venue. Native ETH uses venue 39
+and ERC-20 pairs use venue 38. For execution, wallet simulation must
+confirm exact receipt and spend within the cap. Velora shares the quote deadline
+with the other providers.
 
 The API requests all providers concurrently and delegates wallet simulation to
 Spandex. There is no token storage discovery or ERC-20 balance override. The SDK

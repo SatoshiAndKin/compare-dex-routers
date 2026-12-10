@@ -307,7 +307,7 @@ export interface components {
         updated_at: number;
       } | null;
       /** @enum {string} */
-      mode: "exactIn" | "targetOut";
+      mode: "exactIn" | "exactOut";
     };
     Quote: {
       chainId: number;
@@ -320,8 +320,11 @@ export interface components {
       output_amount: string;
       input_amount_raw: string;
       output_amount_raw: string;
+      /** @description Maximum token spend for Exact Output */
+      max_input_amount?: string;
+      max_input_amount_raw?: string;
       /** @enum {string} */
-      mode: "exactIn" | "targetOut";
+      mode: "exactIn" | "exactOut";
       provider: string;
       slippage_bps: number;
       sender: string | null;
@@ -591,10 +594,10 @@ export interface operations {
         from: string;
         /** @description Output token address */
         to: string;
-        /** @description Human-readable amount. For exactIn: input amount. For targetOut: desired output amount. */
+        /** @description Human-readable amount. For exactIn: input amount. For exactOut: desired output amount. */
         amount: string;
-        /** @description Quote mode. exactIn: specify input amount, get output amount. targetOut: specify desired output amount, get required input amount. */
-        mode?: "exactIn" | "targetOut";
+        /** @description Quote mode. exactIn: specify input amount, get output amount. exactOut: specify desired output amount, get required input amount. */
+        mode?: "exactIn" | "exactOut";
         /** @description Assumed taker fee as a percentage, e.g. 0.6 means 0.6%. Omit for a before-fee estimate. No Coinbase One rebate is assumed. */
         takerFeePercent?: string;
       };
@@ -642,7 +645,7 @@ export interface operations {
         from: string;
         /** @description Output token address */
         to: string;
-        /** @description Human-readable amount. For exactIn: input amount. For targetOut: desired output amount. */
+        /** @description Human-readable amount. For exactIn: input amount. For exactOut: desired output amount. */
         amount: string;
         /** @description Slippage tolerance in basis points */
         slippageBps?: number | null;
@@ -650,8 +653,8 @@ export interface operations {
         maxHops?: number;
         /** @description Account bound to execution data. Omit for a preview with no execution data. */
         sender?: string;
-        /** @description Quote mode. exactIn: specify input amount, get output amount. targetOut: specify desired output amount, get required input amount. */
-        mode?: "exactIn" | "targetOut";
+        /** @description Quote mode. exactIn: specify input amount, get output amount. exactOut: specify desired output amount, get required input amount. */
+        mode?: "exactIn" | "exactOut";
         /** @description Set false to include listed tokens and return warnings for affected quotes. */
         tokenSafetyFilter?: boolean;
       };

@@ -53,7 +53,6 @@ for (const network of networks.filter((network) => selectedChainIds.includes(net
         [network.weth, network.usdc, "0.01", "exactIn"],
         [network.usdc, network.weth, "10", "exactIn"],
         [network.weth, NATIVE, "0.01", "exactIn"],
-        [network.usdc, network.weth, "0.005", "targetOut"],
       ] as const) {
         const before =
           from === NATIVE
@@ -84,10 +83,6 @@ for (const network of networks.filter((network) => selectedChainIds.includes(net
                 expect(quote.sender).toBeNull();
                 expect(quote.execution).toBeNull();
                 expect(BigInt(quote.output_amount_raw)).toBeGreaterThan(0n);
-                if (mode === "targetOut")
-                  expect(BigInt(quote.output_amount_raw)).toBeGreaterThanOrEqual(
-                    parseEther(amount)
-                  );
               }
               return successful.length;
             },

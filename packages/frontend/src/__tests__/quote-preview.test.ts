@@ -38,7 +38,7 @@ describe("preview prices", () => {
     expect(canQuoteWallet(params, required, 18)).toBe(true);
     expect(canQuoteWallet({ ...params, sender: undefined }, required, 18)).toBe(false);
   });
-  it.each(["exactIn", "targetOut"] as const)(
+  it.each(["exactIn", "exactOut"] as const)(
     "ranks combined unverified %s prices using raw amounts",
     (mode) => {
       const preview = makeComparison({
@@ -87,7 +87,7 @@ describe("preview prices", () => {
 
 it("keeps server ordering for verified routes and raw ordering for all retained prices", () => {
   const wallet = makeComparison({
-    mode: "targetOut",
+    mode: "exactOut",
     recommendation: "curve",
     quotes: [
       makeQuote({ provider: "curve", input_amount_raw: "30" }),
@@ -101,7 +101,7 @@ it("keeps server ordering for verified routes and raw ordering for all retained 
     ],
   });
   const preview = makeComparison({
-    mode: "targetOut",
+    mode: "exactOut",
     quotes: [
       makeQuote({
         provider: "kyberswap",

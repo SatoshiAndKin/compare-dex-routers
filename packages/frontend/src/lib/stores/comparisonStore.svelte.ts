@@ -11,7 +11,7 @@ export interface CompareParams {
   to: string;
   amount: string;
   slippageBps: number;
-  mode: "exactIn" | "targetOut";
+  mode: "exactIn" | "exactOut";
   sender?: string;
 }
 
@@ -49,7 +49,7 @@ class ComparisonStore {
       ? null
       : (this.quotes.find((quote) => quote.provider === this.activeProvider) ?? null)
   );
-  mode = $state<"exactIn" | "targetOut">("exactIn");
+  mode = $state<"exactIn" | "exactOut">("exactIn");
   hasResults = $derived(
     this.quotes.length > 0 ||
       this.failures.length > 0 ||

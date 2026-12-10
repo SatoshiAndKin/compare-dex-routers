@@ -230,19 +230,19 @@ describe("parseQuoteParams", () => {
     });
   });
 
-  it("parses mode=targetOut", () => {
+  it("parses mode=exactOut", () => {
     const result = parseQuoteParams(
       makeParams({
         chainId: "8453",
         from: USDC_BASE,
         to: WETH_BASE,
         amount: "1",
-        mode: "targetOut",
+        mode: "exactOut",
       })
     );
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.mode).toBe("targetOut");
+      expect(result.data.mode).toBe("exactOut");
     }
   });
 
@@ -256,20 +256,17 @@ describe("parseQuoteParams", () => {
     }
   });
 
-  it("ignores invalid mode and defaults to exactIn", () => {
+  it.each(["invalid", "targetOut"])("rejects retired or invalid mode %s", (mode) => {
     const result = parseQuoteParams(
       makeParams({
         chainId: "8453",
         from: USDC_BASE,
         to: WETH_BASE,
         amount: "1",
-        mode: "invalid",
+        mode,
       })
     );
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.mode).toBe("exactIn");
-    }
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining("exactOut") });
   });
 
   it("rejects slippageBps over 10000", () => {

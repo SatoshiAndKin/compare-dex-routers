@@ -131,12 +131,12 @@
     return () => controller.abort();
   });
 
-  const targetOut = $derived(params?.mode === "targetOut");
-  const amountField = $derived(targetOut ? "input_amount_raw" : "output_amount_raw");
+  const exactOut = $derived(params?.mode === "exactOut");
+  const amountField = $derived(exactOut ? "input_amount_raw" : "output_amount_raw");
 
   function comparePrices(left: bigint, right: bigint): number {
     if (left === right) return 0;
-    return (targetOut ? left < right : left > right) ? -1 : 1;
+    return (exactOut ? left < right : left > right) ? -1 : 1;
   }
 
   const matchingDex = $derived.by(() => {
@@ -171,7 +171,7 @@
         return [
           {
             quote,
-            amount: targetOut ? value + (gas ?? 0n) : value - (gas ?? 0n),
+            amount: exactOut ? value + (gas ?? 0n) : value - (gas ?? 0n),
             provider: quote.provider,
             gasKnown: gas !== null,
           },
@@ -199,7 +199,7 @@
     const [dex, nextDex] = rankedDex;
     if (stale || loading || dexExpired || !dex) return null;
 
-    const coinbaseDecimals = targetOut ? result?.input_decimals : result?.output_decimals;
+    const coinbaseDecimals = exactOut ? result?.input_decimals : result?.output_decimals;
     const coinbaseAmount =
       result &&
       !error &&
@@ -209,7 +209,7 @@
         : 0n;
     const coinbase =
       coinbaseAmount > 0n ? { amount: coinbaseAmount, provider: "Coinbase", gasKnown: true } : null;
-    const shortfall = targetOut ? "higher cost" : "less value";
+    const shortfall = exactOut ? "higher cost" : "less value";
     if (coinbase) {
       const order = comparePrices(coinbase.amount, dex.amount);
       if (order === 0)
@@ -235,7 +235,7 @@
         : coinbase;
     const lead =
       runnerUp && runnerUp.amount > 0n && runnerUp.amount !== dex.amount
-        ? `${formatPriceDifference(dex.amount, runnerUp.amount)} ${targetOut ? "lower cost" : "more value"} vs ${runnerUp.provider}${dex.gasKnown && !runnerUp.gasKnown ? " (gas unknown)" : ""}`
+        ? `${formatPriceDifference(dex.amount, runnerUp.amount)} ${exactOut ? "lower cost" : "more value"} vs ${runnerUp.provider}${dex.gasKnown && !runnerUp.gasKnown ? " (gas unknown)" : ""}`
         : "";
     return {
       winner: coinbase ? "dex" : null,
@@ -278,7 +278,7 @@
         <span>{input}</span>
         <TokenSymbol {chainId} address={from} symbol={inputSymbol} />
       </strong>
-      {#if params?.mode === "targetOut"}<div class="price-difference">{difference}</div>{/if}
+      {#if params?.mode === "exactOut"}<div class="price-difference">{difference}</div>{/if}
     </div>
     <div>
       <span class="amount-label">Buy</span>
@@ -352,12 +352,12 @@
             </span><span>{bestDex.provider}</span>
           </div>
           <div class="venue-row">
-            <span class="row-label">{targetOut ? "Cost with gas" : "Value after gas"}</span>
+            <span class="row-label">{exactOut ? "Cost with gas" : "Value after gas"}</span>
             <span>
               {#if adjustedDexAmount === null}
                 Gas unavailable
               {:else}
-                ≈ {adjustedDexAmount} {targetOut ? bestDex.from_symbol : bestDex.to_symbol}
+                ≈ {adjustedDexAmount} {exactOut ? bestDex.from_symbol : bestDex.to_symbol}
               {/if}
             </span>
           </div>
@@ -423,7 +423,7 @@
                   <time datetime={result.as_of}>{new Date(result.as_of).toLocaleTimeString()}</time>
                 </span>
                 {#if rate && inverseRate}<span>
-                    {params.mode === "targetOut"
+                    {params.mode === "exactOut"
                       ? `1 ${result.input_symbol} = ${rate} ${result.output_symbol}`
                       : `1 ${result.output_symbol} = ${inverseRate} ${result.input_symbol}`}
                   </span>{/if}
@@ -450,7 +450,7 @@
                 <div role="group" aria-label="Coinbase average trade price" class="quote-rates">
                   <span class="row-label">Rate</span>
                   <span>
-                    {params.mode === "targetOut" && inverseRate
+                    {params.mode === "exactOut" && inverseRate
                       ? `1 ${result.output_symbol} = ${inverseRate} ${result.input_symbol}`
                       : `1 ${result.input_symbol} = ${rate} ${result.output_symbol}`}
                   </span>

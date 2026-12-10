@@ -21,7 +21,7 @@ class FormStore {
   toToken = $state<TokenInfo | null>(null);
   sellAmount = $state("");
   receiveAmount = $state("");
-  mode = $state<"exactIn" | "targetOut">("exactIn");
+  mode = $state<"exactIn" | "exactOut">("exactIn");
   slippageBps = $state(50); // default 50 bps (0.5%)
   isLoading = $state(false);
 

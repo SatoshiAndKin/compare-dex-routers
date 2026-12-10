@@ -311,12 +311,12 @@ test("filters blocked tokens from both selectors and explains a pasted address",
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-for (const mode of ["exactIn", "targetOut"] as const) {
+for (const mode of ["exactIn", "exactOut"] as const) {
   test(`swaps tokens and amounts while keeping ${mode}`, async ({ page }) => {
     const sellAmount = mode === "exactIn" ? "150" : "150.25";
     const buyAmount = mode === "exactIn" ? "149.75" : "150";
     const reverseSell = mode === "exactIn" ? buyAmount : "150.5";
-    const reverseBuy = mode === "targetOut" ? sellAmount : "150.75";
+    const reverseBuy = mode === "exactOut" ? sellAmount : "150.75";
     const reverseQuote = deferred<undefined>();
     await fixture(page, (comparison) => {
       for (const quote of comparison.quotes) {

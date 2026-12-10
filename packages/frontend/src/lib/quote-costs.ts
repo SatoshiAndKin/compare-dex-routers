@@ -46,7 +46,7 @@ export function quoteCostFields(
     quote.net_value_native !== null
   ) {
     fields.push([
-      quote.mode === "targetOut"
+      quote.mode === "exactOut"
         ? "Estimated input cost including gas"
         : "Estimated output value after gas",
       formatUsd(quote.net_value_usd),

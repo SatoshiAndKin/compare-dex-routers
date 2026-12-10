@@ -120,6 +120,10 @@ function sender(quote: Quote): string {
   if (!quote.sender) throw new Error("Quote has no connected account. Refresh quotes.");
   return quote.sender;
 }
+function maximumSpend(quote: Quote): bigint {
+  return BigInt(quote.max_input_amount_raw ?? quote.input_amount_raw);
+}
+
 function quoteKey(quote: Quote): string {
   return JSON.stringify([
     quote.provider,
@@ -131,6 +135,7 @@ function quoteKey(quote: Quote): string {
     quote.from,
     quote.to,
     quote.input_amount_raw,
+    quote.max_input_amount_raw,
     quote.execution,
   ]);
 }
@@ -230,7 +235,7 @@ class TransactionStore {
     const entry = this.allowances[key];
     if (!entry) return "idle";
     if (entry.status === "pending") return "pending";
-    return entry.amount !== null && entry.amount >= BigInt(quote.input_amount_raw)
+    return entry.amount !== null && entry.amount >= maximumSpend(quote)
       ? "confirmed"
       : entry.status;
   }
@@ -368,7 +373,7 @@ class TransactionStore {
   }
 
   private async requireTokenBalance(quote: Quote, provider: EIP1193Provider): Promise<void> {
-    if ((await readBalance(provider, sender(quote), quote.from)) < BigInt(quote.input_amount_raw))
+    if ((await readBalance(provider, sender(quote), quote.from)) < maximumSpend(quote))
       throw new Error(`Insufficient ${quote.from_symbol || "sell-token"} balance.`);
   }
 
@@ -443,7 +448,7 @@ class TransactionStore {
       if (native < BigInt(quote.execution.value) + fees.reserve)
         throw new Error("Insufficient gas balance for this swap.");
       await this.assertContext(quote, provider);
-      const approval = allowance !== null && allowance < BigInt(quote.input_amount_raw);
+      const approval = allowance !== null && allowance < maximumSpend(quote);
       const allowanceId = allowanceKey(quote);
       if (allowanceId && !this.busy && isLatest())
         this.allowances[allowanceId] = { amount: allowance, status: "idle" };
@@ -480,7 +485,7 @@ class TransactionStore {
       // Supersede a display-only allowance read that may still be in flight.
       this.allowanceRequests.set(key, (this.allowanceRequests.get(key) ?? 0) + 1);
       const amount = await this.readAllowance(quote, provider);
-      if (amount >= BigInt(quote.input_amount_raw)) {
+      if (amount >= maximumSpend(quote)) {
         await this.assertContext(quote, provider);
         this.allowances[key] = { amount, status: "idle" };
         return;
@@ -490,7 +495,7 @@ class TransactionStore {
         chainId: hex(quote.chainId),
         to: approval.token,
         value: "0x0",
-        data: `0x095ea7b3${approval.spender.slice(2).toLowerCase().padStart(64, "0")}${quote.execution?.wallet_simulation ? BigInt(quote.input_amount_raw).toString(16).padStart(64, "0") : MAX_UINT256}`,
+        data: `0x095ea7b3${approval.spender.slice(2).toLowerCase().padStart(64, "0")}${quote.execution?.wallet_simulation ? maximumSpend(quote).toString(16).padStart(64, "0") : MAX_UINT256}`,
       };
       const [estimate] = await Promise.all([
         provider.request({ method: "eth_estimateGas", params: [tx] }),
@@ -717,7 +722,7 @@ class TransactionStore {
   private async requireSwapAllowance(quote: Quote, provider: EIP1193Provider, message: string) {
     if (
       quote.execution?.approval &&
-      (await this.readAllowance(quote, provider)) < BigInt(quote.input_amount_raw)
+      (await this.readAllowance(quote, provider)) < maximumSpend(quote)
     )
       throw new Error(message);
   }
@@ -777,7 +782,7 @@ class TransactionStore {
         this.requireTokenBalance(quote, provider),
         this.requireSwapAllowance(quote, provider, "Approval required. Token allowance changed."),
       ]);
-      if (walletSimulation) {
+      if (walletSimulation && quote.mode === "exactIn") {
         trade.progress.message = "Rechecking the simulated swap…";
         const fresh = await this.refreshQuote(quote, provider);
         if (quoteKey(fresh) !== quoteKey(quote))

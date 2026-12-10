@@ -205,7 +205,7 @@ export async function getCoinbaseEstimate(
     const { product, book } = await loadMarket(id);
     validateMarket(product, book, id, pair);
     const buy = from.symbol === pair[1];
-    const targetBase = buy ? params.mode === "targetOut" : params.mode === "exactIn";
+    const targetBase = buy ? params.mode === "exactOut" : params.mode === "exactIn";
     const target = targetBase
       ? amount
       : buy

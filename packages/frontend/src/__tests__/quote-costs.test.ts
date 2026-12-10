@@ -15,7 +15,7 @@ describe("USD display", () => {
   ])("formats %s as %s", (value, expected) => {
     expect(formatUsd(value)).toBe(expected);
   });
-  it.each(["exactIn", "targetOut"] as const)(
+  it.each(["exactIn", "exactOut"] as const)(
     "keeps the %s comparison row when USD becomes unavailable",
     (mode) => {
       const quote = makeQuote({ mode, net_value_usd: null, gas_cost_usd: null });
