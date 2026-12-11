@@ -91,17 +91,18 @@ function deployment(
   };
 }
 
-// These are the shared contracts used by the Flashprofits wallet quote runtime.
-const specs = [
-  [
-    guarded ? "guarded_amount_flow_executor" : "amount_flow_executor",
-    "AmountFlowExecutor",
-    "AmountFlow interpreter",
-  ],
-  ["callback_swap_borrower", "CallbackSwapBorrower", "swap callback contract"],
-  ["uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
-] as const;
-const sharedContracts = (guarded ? specs.slice(0, 1) : specs).map(([key, name, label]) => {
+// Guarded wallet quotes may request the new V4 helper on demand.
+const specs = guarded
+  ? ([
+      ["guarded_amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
+      ["guarded_uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
+    ] as const)
+  : ([
+      ["amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
+      ["callback_swap_borrower", "CallbackSwapBorrower", "swap callback contract"],
+      ["uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
+    ] as const);
+const sharedContracts = specs.map(([key, name, label]) => {
   const spec = deployment(`${name}.sol`, name, manifestHex(deployments, `${key}_salt`));
   if (
     spec.address.toLowerCase() !== manifestHex(deployments, key) ||
