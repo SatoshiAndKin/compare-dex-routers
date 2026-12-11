@@ -108,11 +108,11 @@ async function price(
   const { nodes, legs } = result.route;
   const inputAmount = BigInt(result.route.inputAmount);
   const outputAmount = BigInt(result.route.outputAmount);
-  const strictOutput = swap.mode === "targetOut";
+  const targetOutput = swap.mode === "targetOut";
   const { maxInputAmount: cap, deadlineBlock } = result.route;
   const maxInputAmount = cap === undefined ? undefined : BigInt(cap);
   const expectedCap = (inputAmount * BigInt(10_000 + swap.slippageBps) + 9_999n) / 10_000n;
-  const matches = strictOutput
+  const matches = targetOutput
     ? outputAmount === swap.outputAmount &&
       maxInputAmount === expectedCap &&
       deadlineBlock !== undefined
@@ -128,7 +128,7 @@ async function price(
     provider,
     inputAmount,
     outputAmount,
-    ...(strictOutput && { maxInputAmount }),
+    ...(targetOutput && { maxInputAmount }),
     route: {
       nodes: nodes.map(({ token }) => ({ address: token })),
       edges: legs.map((leg) => ({
@@ -145,7 +145,7 @@ async function price(
   const plan = result.route.execution;
   if (!account || !plan || !client || plan.account.toLowerCase() !== account.account.toLowerCase())
     return setupOnly(quote, setup[0], estimateSetup);
-  if (strictOutput && (!plan.plan.startsWith("0x04") || !account.interpreter))
+  if (targetOutput && (!plan.plan.startsWith("0x04") || !account.interpreter))
     return {
       ...quote,
       wallet_setup_error: "Flashprofits did not return a guarded execution plan.",
@@ -173,8 +173,7 @@ async function price(
       inputAmount: funding,
       outputAmount,
       nativeExecutionCost,
-      strictOutput,
-      allowIntermediateRefunds: strictOutput,
+      allowIntermediateRefunds: targetOutput,
       assets: nodes.map(({ token }) => token),
       approvals: plan.approvals,
       setup: setup.map(({ to, data }) => ({ to: to as Address, data: data as Hex })),

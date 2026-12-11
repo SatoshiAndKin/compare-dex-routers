@@ -12,6 +12,7 @@ function fixture({
   loggedReceived = 30n,
   spent = 10n,
   strictOutput = false,
+  targetOutput = strictOutput,
   extraApproval = false,
   logsAvailable = true,
   plannedAllowance,
@@ -21,6 +22,7 @@ function fixture({
   loggedReceived?: bigint;
   spent?: bigint;
   strictOutput?: boolean;
+  targetOutput?: boolean;
   extraApproval?: boolean;
   logsAvailable?: boolean;
   plannedAllowance?: bigint;
@@ -94,7 +96,7 @@ function fixture({
       inputToken: input,
       outputToken: output,
       swapperAccount: wallet,
-      ...(strictOutput
+      ...(targetOutput
         ? { mode: "targetOut" as const, outputAmount: 30n }
         : { mode: "exactIn" as const, inputAmount: 10n }),
       slippageBps: 50,
@@ -163,6 +165,21 @@ describe("Flashprofits wallet simulation", () => {
       received: 30n,
     });
   });
+
+  it("accepts positive slippage for a guarded target-output trade", async () => {
+    await expect(
+      fixture({ targetOutput: true, loggedReceived: 31n, received: 31n }).simulation
+    ).resolves.toMatchObject({ received: 31n });
+  });
+
+  it.each([{ loggedReceived: 29n, received: 29n }, { spent: 11n }])(
+    "rejects a guarded target-output shortfall or excess spend %o",
+    async (options) => {
+      await expect(fixture({ targetOutput: true, ...options }).simulation).rejects.toThrow(
+        "Simulated trade amounts differ from the request"
+      );
+    }
+  );
 
   it("accepts exact receipt at the maximum spend", async () => {
     await expect(fixture({ strictOutput: true }).simulation).resolves.toMatchObject({

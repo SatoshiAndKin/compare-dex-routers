@@ -202,6 +202,8 @@ All stores use Svelte 5 runes (`$state`, `$derived`).
 ## Request flow
 
 CDR owns wallet simulation. Flashprofits returns Electric and Direct separately and supplies their execution plans.
+The guarded Exact Output path requires the requested minimum wallet receipt and caps input spend.
+The wallet keeps any extra output and receives unused funding.
 Each provider can start simulation as soon as its quote arrives. The server returns the original
 quoted output and the simulated output in the same response. A fresh wallet result can go
 through confirmation without a new simulation. Indicated prices are still visible when every
