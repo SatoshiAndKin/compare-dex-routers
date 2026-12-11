@@ -156,6 +156,7 @@ function checkBalances(args: {
   after: Map<string, bigint>;
   amounts: Map<string, bigint>;
   allowed: Set<string>;
+  refundOnly: Set<string>;
   gasPayer: string;
   fees: bigint;
 }) {
@@ -164,7 +165,7 @@ function checkBalances(args: {
     const delta = readState(args.after, id) - readState(args.before, id) + fee;
     if (delta !== (args.amounts.get(id) ?? 0n))
       throw new Error("Wallet balance changes do not match the transfer logs");
-    if (delta !== 0n && !args.allowed.has(id))
+    if (delta !== 0n && !args.allowed.has(id) && !(delta > 0n && args.refundOnly.has(id)))
       throw new Error("Simulation left unexpected balances in the wallet or executor");
   }
 }
@@ -206,6 +207,7 @@ function checkTradeAmounts(args: {
   outputAmount: bigint;
   nativeExecutionCost: bigint;
   strictOutput?: boolean;
+  allowNativeRefund?: boolean;
 }) {
   const { amounts, wallet, swap, inputAmount, outputAmount, nativeExecutionCost } = args;
   const input = asset(swap.inputToken);
@@ -214,7 +216,7 @@ function checkTradeAmounts(args: {
   if (
     input !== native &&
     output !== native &&
-    (nativeDelta > 0n || -nativeDelta > nativeExecutionCost)
+    ((nativeDelta > 0n && !args.allowNativeRefund) || -nativeDelta > nativeExecutionCost)
   )
     throw new Error("Unexpected native currency transfer");
   const sent = -(amounts.get(`${wallet}:${input}`) ?? 0n);
@@ -245,6 +247,7 @@ export async function simulateFlashprofitsTrade(args: {
   assets: Address[];
   approvals: Pair[];
   strictOutput?: boolean;
+  allowIntermediateRefunds?: boolean;
   setup?: ReadonlyArray<{ to: Address; data: Hex }>;
 }) {
   const { client, swap, tx, inputAmount, outputAmount, nativeExecutionCost } = args;
@@ -254,6 +257,14 @@ export async function simulateFlashprofitsTrade(args: {
   const input = asset(swap.inputToken);
   const output = asset(swap.outputToken);
   const assets = new Set<Address>([native, input, output, ...args.assets.map(asset)]);
+  const refundOnly = new Set(
+    args.allowIntermediateRefunds
+      ? args.assets
+          .map(asset)
+          .filter((token) => token !== input && token !== output)
+          .map((token) => `${wallet}:${token}`)
+      : []
+  );
   const balanceProbes = [...owners].flatMap((owner) =>
     [...assets].map((token) => balance(owner, token))
   );
@@ -344,6 +355,7 @@ export async function simulateFlashprofitsTrade(args: {
     after,
     amounts: observed.amounts,
     allowed: new Set([`${wallet}:${input}`, `${wallet}:${output}`, gasPayer]),
+    refundOnly,
     gasPayer,
     fees,
   });
@@ -363,6 +375,7 @@ export async function simulateFlashprofitsTrade(args: {
     outputAmount,
     nativeExecutionCost,
     strictOutput: args.strictOutput,
+    allowNativeRefund: refundOnly.has(gasPayer),
   });
   const effects = keccak256(
     stringToHex(

@@ -17,6 +17,7 @@ import { recordFlashprofitsRequest } from "./metrics.js";
 const providers = {
   electric: "Flashprofits Electric",
   direct: "Flashprofits Direct",
+  velora: "velora",
 } as const;
 type Strategy = keyof typeof providers;
 type Provider = (typeof providers)[Strategy];
@@ -40,6 +41,8 @@ const routeResult = z.discriminatedUnion("status", [
     route: z.object({
       inputAmount: amount,
       outputAmount: amount,
+      maxInputAmount: amount.optional(),
+      deadlineBlock: z.number().int().positive().optional(),
       nodes: z.array(z.object({ token: address })),
       legs: z
         .array(
@@ -68,6 +71,7 @@ const responseSchema = z.object({
   blockHash: z.string().regex(/^0x[0-9a-f]{64}$/i),
   electric: routeResult,
   direct: routeResult,
+  velora: routeResult.optional(),
 });
 
 export type FlashprofitsPrice<QuoteProvider extends string = Provider> = {
@@ -104,10 +108,15 @@ async function price(
   const { nodes, legs } = result.route;
   const inputAmount = BigInt(result.route.inputAmount);
   const outputAmount = BigInt(result.route.outputAmount);
-  const matches =
-    swap.mode === "targetOut"
-      ? outputAmount >= swap.outputAmount
-      : inputAmount === swap.inputAmount;
+  const strictOutput = swap.mode === "targetOut";
+  const { maxInputAmount: cap, deadlineBlock } = result.route;
+  const maxInputAmount = cap === undefined ? undefined : BigInt(cap);
+  const expectedCap = (inputAmount * BigInt(10_000 + swap.slippageBps) + 9_999n) / 10_000n;
+  const matches = strictOutput
+    ? outputAmount === swap.outputAmount &&
+      maxInputAmount === expectedCap &&
+      deadlineBlock !== undefined
+    : inputAmount === swap.inputAmount;
   if (!matches || inputAmount === 0n || outputAmount === 0n)
     return {
       success: false,
@@ -119,6 +128,7 @@ async function price(
     provider,
     inputAmount,
     outputAmount,
+    ...(strictOutput && { maxInputAmount }),
     route: {
       nodes: nodes.map(({ token }) => ({ address: token })),
       edges: legs.map((leg) => ({
@@ -135,6 +145,11 @@ async function price(
   const plan = result.route.execution;
   if (!account || !plan || !client || plan.account.toLowerCase() !== account.account.toLowerCase())
     return setupOnly(quote, setup[0], estimateSetup);
+  if (strictOutput && (!plan.plan.startsWith("0x04") || !account.interpreter))
+    return {
+      ...quote,
+      wallet_setup_error: "Flashprofits did not return a guarded execution plan.",
+    };
   try {
     setup.push(...(await flashprofitsRouteSetups(client, plan.requiredContracts ?? [])));
   } catch (error) {
@@ -142,14 +157,24 @@ async function price(
   }
   try {
     const nativeExecutionCost = BigInt(plan.nativeExecutionCost);
-    const tx = flashprofitsTransaction(account, swap, inputAmount, nativeExecutionCost, plan.plan);
+    const funding = maxInputAmount ?? inputAmount;
+    const tx = flashprofitsTransaction(
+      account,
+      swap,
+      funding,
+      nativeExecutionCost,
+      plan.plan,
+      deadlineBlock === undefined ? undefined : BigInt(deadlineBlock)
+    );
     const simulation = await simulateFlashprofitsTrade({
       client,
       swap,
       tx,
-      inputAmount,
+      inputAmount: funding,
       outputAmount,
       nativeExecutionCost,
+      strictOutput,
+      allowIntermediateRefunds: strictOutput,
       assets: nodes.map(({ token }) => token),
       approvals: plan.approvals,
       setup: setup.map(({ to, data }) => ({ to: to as Address, data: data as Hex })),
@@ -214,18 +239,26 @@ export async function fetchFlashprofitsPrices(
   try {
     const wallet =
       client &&
-      (await flashprofitsWallet(client, swap.swapperAccount).catch(
+      (await flashprofitsWallet(client, swap.swapperAccount, swap.mode === "targetOut").catch(
         (error: unknown): WalletBinding => ({ kind: "blocked", reason: setupError(error) })
       ));
     signal?.throwIfAborted();
     const url = new URL("/api/v2/swap-quote", baseUrl);
     url.searchParams.set("inputToken", swap.inputToken);
     url.searchParams.set("outputToken", swap.outputToken);
-    if (swap.mode === "targetOut") url.searchParams.set("outputAmount", String(swap.outputAmount));
-    else url.searchParams.set("inputAmount", String(swap.inputAmount));
+    if (swap.mode === "targetOut") {
+      url.searchParams.set("outputAmount", String(swap.outputAmount));
+      url.searchParams.set("slippageBps", String(swap.slippageBps));
+    } else {
+      url.searchParams.set("inputAmount", String(swap.inputAmount));
+    }
+    if (onlyProvider === providers.velora) url.searchParams.set("provider", "velora");
     if (maxHops !== undefined) url.searchParams.set("maxHops", String(maxHops));
     const account = executionWallet(wallet);
-    if (account) url.searchParams.set("executionAccount", account.account);
+    if (account) {
+      url.searchParams.set("executionAccount", account.account);
+      if (swap.mode === "targetOut") url.searchParams.set("walletOwner", swap.swapperAccount);
+    }
     let response: Response;
     try {
       response = await fetch(url, {
@@ -266,16 +299,27 @@ export async function fetchFlashprofitsPrices(
       }
       return estimate;
     };
-    const strategies = (["electric", "direct"] as const).filter(
-      (strategy) => !onlyProvider || providers[strategy] === onlyProvider
-    );
+    const strategies =
+      onlyProvider === providers.velora
+        ? (["velora"] as const)
+        : (["electric", "direct"] as const).filter(
+            (strategy) => !onlyProvider || providers[strategy] === onlyProvider
+          );
     return await Promise.all(
       strategies.map((strategy) =>
-        price(providers[strategy], result.data[strategy], swap, client, wallet, estimateSetup)
+        price(
+          providers[strategy],
+          result.data[strategy] ?? { status: "unavailable", reason: "No route" },
+          swap,
+          client,
+          wallet,
+          estimateSetup
+        )
       )
     );
   } catch (failure) {
     const error = failure instanceof Error ? failure : new Error(String(failure));
-    return Object.values(providers).map((provider) => ({ success: false, provider, error }));
+    const failed = onlyProvider ? [onlyProvider] : [providers.electric, providers.direct];
+    return failed.map((provider) => ({ success: false, provider, error }));
   }
 }

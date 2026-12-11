@@ -102,27 +102,23 @@ Set both `FLASHPROFITS_WALLET_FACTORY` and
 place of the default. Custom factory addresses must already contain the
 configured bytecode.
 
-For Exact Output, keep the existing Flashprofits Target Output request running
-through the cutover. Verify the CDR release candidate against Flashprofits
-`/api/v2/exact-output` in a test environment. Check that CDR shows the exact
-receive amount, estimated input, and maximum input separately. Run the pinned
-USDC-to-10-wstETH split in that environment and check actual spend and refund.
-At Ethereum block 26,594,113, also quote and simulate crvUSD to exactly 10
-fxSAVE. The Curve lending AMM route spends 11.741020478340677664 crvUSD
-before gas at this block. Check the exact wallet receipt and confirm the
-transaction rejects a cap one raw unit below the quoted spend.
+Stage guarded AmountFlow Exact Output after Flashprofits serves both modes at
+`/api/v2/swap-quote`. The generated guarded factory uses a separate
+interpreter and immutable wallet proxies. Exact Input can still use the
+existing factory or its configured override. CDR presents missing guarded
+deployments through the ordinary wallet setup flow.
 
-Set `FLASHPROFITS_EXACT_OUTPUT_ADDRESS`, `FLASHPROFITS_EXACT_OUTPUT_CODE_HASH`,
-and `FLASHPROFITS_EXACT_OUTPUT_ROUTER_CODE_HASH` only after verifying the
-deployed settlement runtime and its bound Uniswap V3 router. Set
-`FLASHPROFITS_EXACT_OUTPUT_ROUTER_CODE_HASHES` to a JSON object that maps each
-additional execution target address to its verified runtime hash. CDR checks
-the actual targets used by the quote. A quote with an unverified target
-still displays estimated spend and the cap. With no verified runtime,
-CDR can show the strict quote with execution unavailable. Before retiring the
-legacy Flashprofits request, check the deployed CDR version and verify that its
-Exact Output request uses the strict endpoint. Keep the legacy request through
-any rollback window that includes a CDR version that still needs it.
+Enable `FLASHPROFITS_AMOUNT_FLOW_EXACT_OUTPUT=true` in the test environment.
+Check the displayed receive amount, estimated input, and maximum input.
+Verify a direct route, a mixed multihop route, a split route, and Velora BUY
+through the CDR wallet flow. Check the recipient balance, cap, refunds, and
+setup gas. Confirm the quote stops offering execution when simulation fails.
+
+Keep the original Exact Output runtime configuration throughout the rollback
+window. Leave the flag disabled in production until the paired Flashprofits
+release and the wallet checks pass. Retire the legacy client and its runtime
+configuration after the guarded release passes production verification.
+
 
 Deploy the Flashprofits blocked-list endpoint before enabling the CDR mirror.
 CDR reads `/api/v1/blocked-tokenlist.json` from `FLASHPROFITS_BASE_URL`.

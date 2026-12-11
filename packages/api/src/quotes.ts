@@ -24,6 +24,7 @@ import { createApprovalGasEstimator } from "./approval-gas.js";
 import type { BlockedTokenlistSnapshot, BlockDetails } from "./blocked-tokenlist.js";
 import { fetchZeroXPrice, logZeroXFailure, type ZeroXPrice } from "./zero-x-price.js";
 import { canRequestVeloraBuy, fetchVeloraBuy, veloraProvider } from "./velora-exact-output.js";
+import { isEnabled } from "./feature-flags.js";
 import { fetchStrictExactOutput } from "./flashprofits-exact-output.js";
 import { fetchFlashprofitsPrices, type FlashprofitsPrice } from "./flashprofits.js";
 import {
@@ -99,6 +100,7 @@ async function requestQuotes(
   const deadline = config.options.deadlineMs ?? 10_000;
   const flashprofitsUrl = process.env.FLASHPROFITS_BASE_URL;
   const requestedProvider = params.provider;
+  const amountFlowExactOutput = isEnabled("amount_flow_exact_output");
   const flashprofitsProvider =
     requestedProvider === "Flashprofits Electric" || requestedProvider === "Flashprofits Direct"
       ? requestedProvider
@@ -107,10 +109,10 @@ async function requestQuotes(
   const flashprofits =
     flashprofitsUrl &&
     swap.chainId === 1 &&
-    (swap.mode === "targetOut"
+    (swap.mode === "targetOut" && !amountFlowExactOutput
       ? wants("Flashprofits Electric")
       : !requestedProvider || flashprofitsProvider)
-      ? swap.mode === "targetOut"
+      ? swap.mode === "targetOut" && !amountFlowExactOutput
         ? fetchStrictExactOutput(
             flashprofitsUrl,
             swap,
@@ -132,8 +134,21 @@ async function requestQuotes(
       ? fetchZeroXPrice(zeroXApiKey, swap, deadline)
       : null;
   const veloraBuy =
-    swap.mode === "targetOut" && wants(veloraProvider) && canRequestVeloraBuy(swap)
-      ? fetchVeloraBuy(client, swap, metadata, preview, deadline, signal, params.maxHops)
+    swap.mode === "targetOut" && wants(veloraProvider)
+      ? amountFlowExactOutput
+        ? flashprofitsUrl && swap.chainId === 1
+          ? fetchFlashprofitsPrices(
+              flashprofitsUrl,
+              swap,
+              signal,
+              preview ? undefined : client,
+              params.maxHops,
+              veloraProvider
+            ).then(([quote]) => quote)
+          : null
+        : canRequestVeloraBuy(swap)
+          ? fetchVeloraBuy(client, swap, metadata, preview, deadline, signal, params.maxHops)
+          : null
       : null;
   const baseConfig = preview ? previewConfig : config;
   const tradeConfig = {
