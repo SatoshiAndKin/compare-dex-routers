@@ -1,4 +1,4 @@
-// Generated from Flashprofits 6a589dda1fd16b9cbfb085f2cabbd1125030ca79 by scripts/generate-flashprofits-wallet-factory.ts.
+// Generated from Flashprofits 7cf7431456f4a8b3d83120bb3b278d8f0cbfd53b by scripts/generate-flashprofits-wallet-factory.ts.
 export const walletFactory = {
   interpreter: "0x8ab8ba044815b3ddd1c4b8f15911b4d4ed5031e4",
   deployer: "0x4e59b44847b379578588920cA78FbF26c0B4956C",
