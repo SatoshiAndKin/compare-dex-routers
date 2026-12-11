@@ -201,7 +201,14 @@ All stores use Svelte 5 runes (`$state`, `$derived`).
 
 ## Request flow
 
-CDR owns wallet simulation. Flashprofits returns Electric and Direct separately and supplies their execution plans.
+Flashprofits started as a flash-arbitrage system and now also supplies quotes
+and transaction data for general trading. CDR consumes that wallet quote service.
+It simulates the wallet transaction, and the user signs it. Flashprofits runs
+its own arbitrage pipeline separately, with its own funding and settlement.
+
+Flashprofits returns Electric and Direct separately and supplies their execution
+plans. Direct describes the quote's route shape. The execution payload identifies
+how the wallet transaction runs.
 The guarded Exact Output path requires the requested minimum wallet receipt and caps input spend.
 The wallet keeps any extra output and receives unused funding.
 Each provider can start simulation as soon as its quote arrives. The server returns the original
