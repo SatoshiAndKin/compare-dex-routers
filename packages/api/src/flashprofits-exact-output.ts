@@ -385,6 +385,151 @@ function validBranch(branch: Branch, input: Address, output: Address): boolean {
   );
 }
 
+const approvalSchema = z.object({ token: address, spender: address });
+const displaySegmentSchema = z.object({
+  venue: z.string().min(1).max(90),
+  tokens: z.array(address).min(2).max(7),
+  pools: z.array(address).min(1).max(6),
+  inputAmount: raw,
+});
+const handoffRoute = z.object({
+  inputAmount: raw,
+  outputAmount: raw,
+  maxInputAmount: raw,
+  branches: z
+    .array(
+      displaySegmentSchema.extend({
+        segments: z.array(displaySegmentSchema).min(2).max(6).optional(),
+      })
+    )
+    .min(1)
+    .max(2),
+  execution: z
+    .object({
+      account: address,
+      to: address,
+      data: z.custom<Hex>(
+        (value) => typeof value === "string" && /^0x(?:[0-9a-f]{2}){4,8192}$/i.test(value)
+      ),
+      value: z.union([z.literal("0").transform(() => 0n), raw]),
+      expiresAt: z.number().int().positive(),
+      approval: approvalSchema.nullable(),
+      simulationApprovals: z.array(approvalSchema).max(12),
+    })
+    .nullable(),
+});
+const handoffSchema = z.object({
+  executionVersion: z.literal(1),
+  blockNumber: z.number().int().positive(),
+  blockHash: hash,
+  route: handoffRoute.nullable(),
+  fallback: handoffRoute.optional(),
+});
+
+async function consumeExecution(
+  { route, blockHash, blockNumber }: z.infer<typeof handoffSchema>,
+  swap: Extract<SwapParams, { mode: "targetOut" }>,
+  client?: PublicClient,
+  signal?: AbortSignal
+): Promise<FlashprofitsPrice> {
+  if (!route) throw new Error("No native Exact Output route is available.");
+  const { inputAmount, outputAmount, maxInputAmount, execution } = route;
+  const cap = (inputAmount * BigInt(10_000 + swap.slippageBps) + 9_999n) / 10_000n;
+  if (outputAmount !== swap.outputAmount || maxInputAmount !== cap)
+    throw new Error("Flashprofits returned inconsistent Exact Output terms.");
+  const display = (token: Address): Address =>
+    token === zeroAddress ? "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" : token;
+  const legs = route.branches.flatMap((branch) => branch.segments ?? [branch]);
+  const assets = [...new Set(legs.flatMap(({ tokens }) => tokens.map(display)))];
+  const quote: FlashprofitsPrice = {
+    success: true,
+    provider,
+    inputAmount,
+    outputAmount,
+    maxInputAmount,
+    route: {
+      nodes: assets.map((address) => ({ address })),
+      edges: legs.flatMap((leg) =>
+        leg.pools.map((address, index) => {
+          const source = leg.tokens[index];
+          const target = leg.tokens[index + 1];
+          if (!source || !target) throw new Error("Flashprofits returned an incomplete path.");
+          return {
+            source: display(source),
+            target: display(target),
+            address,
+            key: leg.venue,
+            value: Number(leg.inputAmount),
+          };
+        })
+      ),
+    },
+  };
+  const executor = address.safeParse(process.env.FLASHPROFITS_EXACT_OUTPUT_ADDRESS);
+  const expectedCode = hash.safeParse(process.env.FLASHPROFITS_EXACT_OUTPUT_CODE_HASH);
+  if (!client || !execution || !executor.success || !expectedCode.success) return quote;
+  try {
+    const { account, to, data, value, expiresAt, approval, simulationApprovals } = execution;
+    const native = isNativeToken(swap.inputToken);
+    if (
+      !sameAddress(account, swap.swapperAccount) ||
+      !sameAddress(to, executor.data) ||
+      value !== (native ? cap : 0n) ||
+      (native
+        ? approval !== null
+        : !sameAddress(approval?.token, swap.inputToken) || !sameAddress(approval?.spender, to))
+    ) {
+      throw new Error("Flashprofits returned an execution plan for different wallet terms.");
+    }
+    const [pinned, latest, code] = await Promise.all([
+      client.getBlock({ blockNumber: BigInt(blockNumber) }),
+      client.getBlock(),
+      client.getCode({ address: to }),
+    ]);
+    if (
+      !sameAddress(pinned.hash ?? undefined, blockHash) ||
+      BigInt(expiresAt) <= latest.timestamp ||
+      !code ||
+      keccak256(code).toLowerCase() !== expectedCode.data.toLowerCase()
+    ) {
+      throw new Error("Exact Output runtime, deadline, or pinned block could not be verified.");
+    }
+    signal?.throwIfAborted();
+    const tx = { to, data, value, approval };
+    const simulation = await simulateFlashprofitsTrade({
+      client,
+      swap,
+      tx,
+      inputAmount: cap,
+      outputAmount,
+      nativeExecutionCost: 0n,
+      assets,
+      strictOutput: true,
+      approvals: simulationApprovals,
+    });
+    return {
+      ...quote,
+      walletSimulation: {
+        gasUsed: simulation.gasUsed,
+        approvalGasUsed: simulation.approvalGasUsed,
+        outputAmount: simulation.received,
+      },
+      walletExecution: {
+        ...tx,
+        value: value.toString(),
+        wallet_simulation: {
+          effects: simulation.effects,
+          gas: simulation.gas.toString(),
+          gas_price: simulation.gasPrice.toString(),
+        },
+      },
+    };
+  } catch (error) {
+    logger.debug({ error }, "Flashprofits Exact Output wallet simulation failed");
+    return quote;
+  }
+}
+
 export async function fetchStrictExactOutput(
   baseUrl: string,
   swap: Extract<SwapParams, { mode: "targetOut" }>,
@@ -398,6 +543,7 @@ export async function fetchStrictExactOutput(
     url.searchParams.set("outputToken", swap.outputToken);
     url.searchParams.set("outputAmount", String(swap.outputAmount));
     url.searchParams.set("slippageBps", String(swap.slippageBps));
+    url.searchParams.set("executionVersion", "1");
     if (client) url.searchParams.set("account", swap.swapperAccount);
     if (maxHops !== undefined) url.searchParams.set("maxHops", String(maxHops));
     const response = await fetch(url, {
@@ -408,7 +554,22 @@ export async function fetchStrictExactOutput(
     recordFlashprofitsRequest(response.status);
     if (!response.ok)
       throw new Error(`Flashprofits Exact Output request failed with status ${response.status}`);
-    const { route, blockHash, blockNumber } = schema.parse(await response.json());
+    const payload: unknown = await response.json();
+    if (payload && typeof payload === "object" && "executionVersion" in payload) {
+      const handoff = handoffSchema.parse(payload);
+      const quote = await consumeExecution(handoff, swap, client, signal);
+      if (client && !quote.walletExecution && handoff.fallback && !signal?.aborted) {
+        const alternate = await consumeExecution(
+          { ...handoff, route: handoff.fallback },
+          swap,
+          client,
+          signal
+        );
+        if (alternate.walletExecution) return [alternate];
+      }
+      return [quote];
+    }
+    const { route, blockHash, blockNumber } = schema.parse(payload);
     if (!route) throw new Error("No native Exact Output route is available.");
     const { inputAmount, outputAmount, maxInputAmount, branches } = route;
     const nativeInput = isNativeToken(swap.inputToken);

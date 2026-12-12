@@ -132,6 +132,117 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+describe("Flashprofits execution handoff", () => {
+  it.each(["matching account", "wrong account", "fallback"])(
+    "consumes opaque calldata for %s",
+    async (scenario) => {
+      const { swap, client, cap, input, output } = fixture(false);
+      const calldata = "0x12345678abcd";
+      const approval = { token: input, spender: executor };
+      const fallbackData = "0x87654321ef";
+      const fallbackInput = 1_510_721n;
+      const fallbackCap = (fallbackInput * 10_050n + 9_999n) / 10_000n;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          Response.json({
+            executionVersion: 1,
+            blockNumber: 26594113,
+            blockHash,
+            route: {
+              inputAmount: "1510720",
+              outputAmount: swap.outputAmount.toString(),
+              maxInputAmount: cap.toString(),
+              branches: [
+                {
+                  venue: "another exchange",
+                  tokens: [input, output],
+                  pools: [hook],
+                  inputAmount: "1510720",
+                },
+              ],
+              execution: {
+                account: scenario === "wrong account" ? hook : wallet,
+                to: executor,
+                data: calldata,
+                value: "0",
+                expiresAt: 280,
+                approval,
+                simulationApprovals: [],
+              },
+            },
+            ...(scenario === "fallback"
+              ? {
+                  fallback: {
+                    inputAmount: fallbackInput.toString(),
+                    outputAmount: swap.outputAmount.toString(),
+                    maxInputAmount: fallbackCap.toString(),
+                    branches: [
+                      {
+                        venue: "standalone venue",
+                        tokens: [input, output],
+                        pools: [hook],
+                        inputAmount: fallbackInput.toString(),
+                      },
+                    ],
+                    execution: {
+                      account: wallet,
+                      to: executor,
+                      data: fallbackData,
+                      value: "0",
+                      expiresAt: 280,
+                      approval,
+                      simulationApprovals: [],
+                    },
+                  },
+                }
+              : {}),
+          })
+        )
+      );
+      vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+        gasUsed: 100_000n,
+        approvalGasUsed: 0n,
+        setupGasUsed: 0n,
+        received: swap.outputAmount,
+        effects: "0x",
+        gas: 100_000n,
+        gasPrice: 1n,
+      });
+      if (scenario === "fallback") {
+        vi.mocked(simulateFlashprofitsTrade).mockRejectedValueOnce(new Error("SpendLimit"));
+      }
+      const [quote] = await fetchStrictExactOutput(
+        "https://flashprofits.example",
+        swap,
+        undefined,
+        client
+      );
+      expect(quote?.success).toBe(true);
+      if (scenario === "matching account") {
+        expect(simulateFlashprofitsTrade).toHaveBeenCalledWith(
+          expect.objectContaining({
+            tx: { to: executor, data: calldata, value: 0n, approval },
+            inputAmount: cap,
+            strictOutput: true,
+          })
+        );
+        expect(quote).toMatchObject({ walletExecution: { data: calldata, to: executor } });
+      } else if (scenario === "fallback") {
+        expect(simulateFlashprofitsTrade).toHaveBeenCalledTimes(2);
+        expect(quote).toMatchObject({
+          inputAmount: fallbackInput,
+          maxInputAmount: fallbackCap,
+          walletExecution: { data: fallbackData, to: executor },
+        });
+      } else {
+        expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
+        expect(quote).not.toHaveProperty("walletExecution");
+      }
+    }
+  );
+});
+
 describe("Flashprofits native strict settlement", () => {
   it.each([true, false])(
     "builds and simulates the native leg with native input=%s",
