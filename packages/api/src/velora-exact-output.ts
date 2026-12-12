@@ -366,6 +366,7 @@ async function quoteVeloraBuy(
       gasUsed: simulation.gasUsed,
       approvalGasUsed: simulation.approvalGasUsed,
       outputAmount: simulation.received,
+      inputAmount: simulation.sent,
     },
     walletExecution: {
       ...tx,

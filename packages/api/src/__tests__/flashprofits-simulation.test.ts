@@ -8,6 +8,8 @@ const output = "0x3333333333333333333333333333333333333333";
 const market = "0x4444444444444444444444444444444444444444";
 
 function fixture({
+  coldCap,
+  zeroFirst = false,
   received = 30n,
   loggedReceived = 30n,
   spent = 10n,
@@ -18,6 +20,8 @@ function fixture({
   plannedAllowance,
   deployments = [],
 }: {
+  coldCap?: bigint;
+  zeroFirst?: boolean;
   received?: bigint;
   loggedReceived?: bigint;
   spent?: bigint;
@@ -75,15 +79,66 @@ function fixture({
     balance(100_000n),
     balance(20n),
     balance(0n),
-    ...(plannedAllowance === undefined ? [] : [balance(0n)]),
+    ...(plannedAllowance === undefined && coldCap === undefined
+      ? []
+      : [balance(zeroFirst ? 1n : 0n)]),
+    ...(zeroFirst
+      ? [
+          {
+            status: "success",
+            gasUsed: 1000n,
+            logs: [
+              {
+                address: input,
+                topics: encodeEventTopics({
+                  abi: erc20Abi,
+                  eventName: "Approval",
+                  args: { owner: wallet, spender: wallet },
+                }),
+                data: toHex(0n, { size: 32 }),
+              },
+            ],
+          },
+        ]
+      : []),
+    ...(coldCap === undefined
+      ? []
+      : [
+          {
+            status: "success",
+            gasUsed: 1000n,
+            logs: [
+              {
+                address: input,
+                topics: encodeEventTopics({
+                  abi: erc20Abi,
+                  eventName: "Approval",
+                  args: { owner: wallet, spender: wallet },
+                }),
+                data: toHex(coldCap, { size: 32 }),
+              },
+            ],
+          },
+        ]),
     { status: "success", gasUsed: 21_000n, logs: logsAvailable ? logs : undefined },
-    balance(79_000n),
+    balance(coldCap === undefined ? 79_000n : zeroFirst ? 77_000n : 78_000n),
     balance(20n - spent),
     balance(received),
-    ...(plannedAllowance === undefined ? [] : [balance(plannedAllowance)]),
+    ...(coldCap !== undefined
+      ? [balance(coldCap - spent)]
+      : plannedAllowance === undefined
+        ? []
+        : [balance(plannedAllowance)]),
   ];
   const simulateBlocks = vi.fn().mockResolvedValue([{ calls }]);
+  if (zeroFirst)
+    simulateBlocks.mockResolvedValueOnce([
+      {
+        calls: [...calls.slice(0, deployments.length + 4), { status: "failure" }],
+      },
+    ]);
   const client = {
+    readContract: async () => (zeroFirst ? 1n : 0n),
     getGasPrice: async () => 1n,
     getBalance: async () => 10n ** 18n,
     getBlockNumber: async () => 100n,
@@ -101,8 +156,14 @@ function fixture({
         : { mode: "exactIn" as const, inputAmount: 10n }),
       slippageBps: 50,
     },
-    tx: { to: wallet, data: "0x1234", value: 0n, approval: null },
-    inputAmount: 10n,
+    tx: {
+      to: wallet,
+      data: "0x1234",
+      value: 0n,
+      approval: coldCap === undefined ? null : { token: input, spender: wallet },
+    },
+    venueDirect: coldCap !== undefined,
+    inputAmount: coldCap ?? 10n,
     outputAmount: 30n,
     strictOutput,
     nativeExecutionCost: 0n,
@@ -206,4 +267,25 @@ describe("Flashprofits wallet simulation", () => {
   ] as const)("blocks missing or inconsistent evidence for %o", async (options, error) => {
     await expect(fixture(options).simulation).rejects.toThrow(error);
   });
+});
+
+it("accepts a successful cold venue approval with unused allowance", async () => {
+  await expect(fixture({ coldCap: 11n, targetOutput: true }).simulation).resolves.toMatchObject({
+    received: 30n,
+    approvalGasUsed: 1000n,
+  });
+});
+
+it("simulates and prices the reset when an existing allowance cannot be replaced", async () => {
+  const { simulation, simulateBlocks } = fixture({
+    coldCap: 11n,
+    targetOutput: true,
+    zeroFirst: true,
+  });
+  await expect(simulation).resolves.toMatchObject({
+    sent: 10n,
+    approvalReset: true,
+    approvalGasUsed: 2000n,
+  });
+  expect(simulateBlocks).toHaveBeenCalledTimes(2);
 });

@@ -105,7 +105,12 @@ export type FlashprofitsPrice<QuoteProvider extends string = Provider> = {
   wallet_setup_error?: string;
   walletExecution?: NonNullable<QuoteResult["execution"]>;
   walletSimulationError?: Error;
-  walletSimulation?: { gasUsed: bigint; approvalGasUsed: bigint; outputAmount: bigint };
+  walletSimulation?: {
+    gasUsed: bigint;
+    approvalGasUsed: bigint;
+    outputAmount: bigint;
+    inputAmount?: bigint;
+  };
 };
 export type FlashprofitsFailure = { success: false; provider: Provider; error: Error };
 
@@ -217,6 +222,7 @@ async function price(
         gasUsed: simulation.gasUsed,
         approvalGasUsed: simulation.approvalGasUsed,
         outputAmount: simulation.received,
+        inputAmount: simulation.sent,
       },
     };
     if (setup[0])
@@ -226,6 +232,12 @@ async function price(
       walletExecution: {
         ...tx,
         value: tx.value.toString(),
+        ...(direct
+          ? { deadline_timestamp: direct.deadlineTimestamp }
+          : deadlineBlock === undefined
+            ? {}
+            : { deadline_block: deadlineBlock }),
+        ...(simulation.approvalReset && { approval_reset: true as const }),
         wallet_simulation: {
           effects: simulation.effects,
           gas: simulation.gas.toString(),
@@ -344,7 +356,8 @@ export async function fetchFlashprofitsPrices(
   signal?: AbortSignal,
   client?: PublicClient,
   maxHops?: number,
-  onlyProvider?: Provider
+  onlyProvider?: Provider,
+  approvalSpender?: string
 ): Promise<Array<FlashprofitsPrice | FlashprofitsFailure>> {
   try {
     const useVenue = client && swap.chainId === 1 && isEnabled("flashprofits_venue_direct");
@@ -353,7 +366,12 @@ export async function fetchFlashprofitsPrices(
       flashprofitsWallet(client, swap.swapperAccount, swap.mode === "targetOut").catch(
         (error: unknown): WalletBinding => ({ kind: "blocked", reason: setupError(error) })
       );
-    const wallet = useVenue || !client ? undefined : await resolveWallet();
+    const wallet = (useVenue && !approvalSpender) || !client ? undefined : await resolveWallet();
+    const lockedAccount = approvalSpender && executionWallet(wallet);
+    const lockedProxy =
+      lockedAccount && lockedAccount.account.toLowerCase() === approvalSpender?.toLowerCase()
+        ? lockedAccount
+        : undefined;
     signal?.throwIfAborted();
     const url = new URL("/api/v2/swap-quote", baseUrl);
     url.searchParams.set("inputToken", swap.inputToken);
@@ -366,12 +384,13 @@ export async function fetchFlashprofitsPrices(
     }
     if (onlyProvider === providers.velora) url.searchParams.set("provider", "velora");
     if (maxHops !== undefined) url.searchParams.set("maxHops", String(maxHops));
-    const account = executionWallet(wallet);
+    const account = useVenue ? lockedProxy : executionWallet(wallet);
     if (account) {
       url.searchParams.set("executionAccount", account.account);
       if (swap.mode === "targetOut") url.searchParams.set("walletOwner", swap.swapperAccount);
     }
     if (useVenue) {
+      if (approvalSpender) url.searchParams.set("walletSpender", approvalSpender);
       url.searchParams.set("walletExecution", "true");
       url.searchParams.set("walletOwner", swap.swapperAccount);
       url.searchParams.set("slippageBps", String(swap.slippageBps));
@@ -406,7 +425,8 @@ export async function fetchFlashprofitsPrices(
       const quote = result[strategy];
       return quote?.status === "quoted" && quote.route.walletExecution?.kind === "amountFlow";
     };
-    const flowWallet = useVenue && strategies.some(needsFlow) ? resolveWallet() : undefined;
+    const flowWallet =
+      useVenue && strategies.some(needsFlow) ? (wallet ?? resolveWallet()) : undefined;
     return await Promise.all(
       strategies.map(async (strategy) => {
         let route = result[strategy] ?? { status: "unavailable" as const, reason: "No route" };
@@ -440,7 +460,26 @@ export async function fetchFlashprofitsPrices(
             }
           }
         }
-        return price(providers[strategy], route, swap, client, binding, estimateSetup);
+        const priced = await price(
+          providers[strategy],
+          route,
+          swap,
+          client,
+          binding,
+          estimateSetup
+        );
+        if (
+          approvalSpender &&
+          priced.success &&
+          priced.walletExecution?.approval?.spender.toLowerCase() !== approvalSpender.toLowerCase()
+        ) {
+          return {
+            success: false,
+            provider: providers[strategy],
+            error: new Error("The approved spender has no executable quote."),
+          };
+        }
+        return priced;
       })
     );
   } catch (failure) {

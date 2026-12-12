@@ -217,7 +217,12 @@ Flashprofits execution account only for an AmountFlow route and requests a plan
 bound to the original quote head and route ID. It keeps indicative prices
 visible when no usable wallet transaction is available. An ERC-20 Uniswap V4
 router trade requires existing Permit2 permission for the router. CDR can
-prepare the token approval to Permit2 when needed.
+prepare the token approval to Permit2 when needed. When approval starts, the
+wallet workflow retains the spender during refreshes. CDR can simulate and
+request an allowance reset before raising an existing allowance. Verified
+Exact Output quotes display the simulated debit and rank by that debit plus
+gas. The wallet checks the execution deadline on the connected chain before
+submission.
 The guarded Exact Output path requires the requested minimum wallet receipt and caps input spend.
 The wallet keeps any extra output and receives unused funding.
 Each provider can start simulation as soon as its quote arrives. The server returns the original

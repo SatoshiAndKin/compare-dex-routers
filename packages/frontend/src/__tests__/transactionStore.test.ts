@@ -634,3 +634,44 @@ it("retains the selected provider and blocks sending when its wallet refresh fai
   expect(sent()).toEqual([]);
   expect(transactions.matches(comparisonStore.activeQuote!)).toBe(false);
 });
+
+it("blocks sending an expired venue quote within the browser freshness window", async () => {
+  allowance = 100000000n;
+  const quote = current({ execution: { ...makeQuote().execution!, deadline_timestamp: 100 } });
+  const wallet = request.getMockImplementation()!;
+  request.mockImplementation((args) =>
+    args.method === "eth_getBlockByNumber" ? Promise.resolve({ timestamp: "0x65" }) : wallet(args)
+  );
+  const pending = transactions.swap("spandex", quote);
+  await confirmation();
+  transactions.confirmSwap();
+  await pending;
+  expect(sent()).toHaveLength(0);
+  expect(transactions.getSwapStatus(quote)).toBe("failed");
+});
+
+it("refreshes under the approved spender and sends both zero-first approvals", async () => {
+  allowance = 1n;
+  const quote = current({
+    provider: "Flashprofits Direct",
+    execution: {
+      ...makeQuote().execution!,
+      approval_reset: true,
+      wallet_simulation: { effects: "verified", gas: "144000", gas_price: "10000000000" },
+    },
+  });
+  await transactions.approve(quote.provider, quote);
+  expect(sent()).toHaveLength(2);
+  expect(sent()[0]?.[0].params).toEqual([
+    expect.objectContaining({
+      data: expect.stringMatching(/0{64}$/),
+    }),
+  ]);
+  expect(get).toHaveBeenCalledWith(
+    "/quote",
+    expect.objectContaining({
+      params: { query: expect.objectContaining({ approvalSpender: ROUTER.toLowerCase() }) },
+    })
+  );
+  expect(comparisonStore.activeQuote?.execution?.approval?.spender).toBe(ROUTER);
+});

@@ -319,6 +319,67 @@ describe("unified quote contract", () => {
     ]);
   });
 
+  it("displays and ranks Exact Output quotes by verified debit while retaining the spend cap", async () => {
+    const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
+    vi.stubEnv("FLASHPROFITS_BASE_URL", base);
+    const flags = await import("../feature-flags.js");
+    vi.spyOn(flags, "isEnabled").mockImplementation((flag) => flag === "amount_flow_exact_output");
+    const wallet = await import("../flashprofits-wallet.js");
+    vi.spyOn(wallet, "flashprofitsWallet").mockResolvedValue({
+      kind: "executor",
+      account: ROUTER,
+      interpreter: TO,
+    });
+    const simulation = await import("../flashprofits-simulation.js");
+    vi.spyOn(simulation, "simulateFlashprofitsTrade").mockImplementation(
+      async ({ inputAmount }) => ({
+        effects: "0x",
+        gas: 60_000n,
+        gasPrice: 1_000_000_000n,
+        gasUsed: 50_000n,
+        approvalGasUsed: 0n,
+        approvalReset: false,
+        setupGasUsed: 0n,
+        sent: inputAmount === 1_005_000n ? 1_004_000n : 1_002_000n,
+        received: 10n ** 18n,
+      })
+    );
+    const route = (inputAmount: string, maxInputAmount: string) => ({
+      status: "quoted",
+      route: {
+        inputAmount,
+        maxInputAmount,
+        deadlineBlock: 103,
+        outputAmount: "1000000000000000000",
+        nodes: [{ token: FROM }, { token: WETH }],
+        legs: [{ inputToken: FROM, outputToken: WETH, inputAmount, source: "pool" }],
+        execution: { account: ROUTER, plan: "0x04", nativeExecutionCost: "0", approvals: [] },
+      },
+    });
+    const original = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+      String(input).startsWith(`${base}/api/v2/swap-quote?`)
+        ? Promise.resolve(
+            Response.json({
+              blockNumber: 100,
+              blockHash: `0x${"a".repeat(64)}`,
+              electric: route("1000000", "1005000"),
+              direct: route("1001000", "1006005"),
+              velora: { status: "unavailable", reason: "No route" },
+            })
+          )
+        : original(input, init)
+    );
+    const { body } = await call({ mode: "exactOut" });
+    const result = QuoteResponseSchema.parse(body);
+    expect(result.recommendation).toBe("Flashprofits Direct");
+    expect(result.quotes[0]).toMatchObject({
+      provider: "Flashprofits Direct",
+      input_amount_raw: "1002000",
+      max_input_amount_raw: "1006005",
+    });
+  });
+
   it("ranks first trades with deployment gas and keeps the swap unavailable until deployment", async () => {
     const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
     vi.stubEnv("FLASHPROFITS_BASE_URL", base);
@@ -341,6 +402,8 @@ describe("unified quote contract", () => {
       gasUsed: 50_000n,
       approvalGasUsed: 45_000n,
       setupGasUsed: 220_000n,
+      approvalReset: false,
+      sent: 1_000_000n,
       received: 1_000_100_000_000_000_000n,
     });
     const remote = vi.fn((url: URL) => {

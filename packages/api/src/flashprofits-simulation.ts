@@ -177,6 +177,7 @@ function checkAllowances(args: {
   expected: Map<string, bigint>;
   outbound: Map<string, bigint>;
   funding?: string;
+  approvedFunding?: bigint;
 }) {
   const effects: string[] = [];
   for (const { id } of args.probes) {
@@ -184,7 +185,10 @@ function checkAllowances(args: {
     const previous = readState(args.before, id);
     const current = readState(args.after, id);
     if (id === args.funding) {
-      if (current > previous || (logged !== undefined && current !== logged))
+      if (
+        current > (args.approvedFunding ?? previous) ||
+        (logged !== undefined && current !== logged)
+      )
         throw new Error("Unexpected wallet funding allowance after simulation");
     } else {
       const baseline = logged ?? previous;
@@ -310,13 +314,38 @@ export async function simulateFlashprofitsTrade(args: {
   const affordableGas = (nativeBalance - tx.value) / gasPrice;
   const gas = affordableGas < WALLET_TRADE_GAS_LIMIT ? affordableGas : WALLET_TRADE_GAS_LIMIT;
   const trade = { from: wallet, to: tx.to, data: tx.data, value: tx.value, gasPrice, gas };
-  const [block] = await client.simulateBlocks({
-    blockNumber,
-    traceTransfers: true,
-    blocks: [{ calls: [...setup, ...calls, ...approve, trade, ...calls] }],
-  });
-  const results = block?.calls;
+  const simulate = async (approvals: Call[]) => {
+    const [block] = await client.simulateBlocks({
+      blockNumber,
+      traceTransfers: true,
+      blocks: [{ calls: [...setup, ...calls, ...approvals, trade, ...calls] }],
+    });
+    return block?.calls;
+  };
   const approvalIndex = setup.length + calls.length;
+  let results = await simulate(approve);
+  const approvalReset = Boolean(
+    args.venueDirect &&
+    tx.approval &&
+    funded > 0n &&
+    approve.length &&
+    results?.[approvalIndex]?.status === "failure"
+  );
+  if (approvalReset && tx.approval) {
+    const reset = {
+      ...approve[0],
+      from: wallet,
+      to: tx.approval.token,
+      gasPrice,
+      data: encodeFunctionData({
+        abi: erc20Abi,
+        functionName: "approve",
+        args: [tx.approval.spender, 0n],
+      }),
+    };
+    approve.unshift(reset);
+    results = await simulate(approve);
+  }
   const tradeIndex = approvalIndex + approve.length;
   const execution = results?.[tradeIndex];
   if (
@@ -331,24 +360,25 @@ export async function simulateFlashprofitsTrade(args: {
   if (deployments.some((deployment) => deployment.status !== "success" || deployment.gasUsed <= 0n))
     throw new Error("Flashprofits deployment failed in simulation");
   const setupGasUsed = deployments.reduce((sum, deployment) => sum + deployment.gasUsed, 0n);
-  const approval = approve.length ? results[approvalIndex] : undefined;
-  if (approve.length && approval?.status !== "success")
+  const approvals = results.slice(approvalIndex, tradeIndex);
+  if (approvals.some((approval) => approval.status !== "success"))
     throw new Error("Simulated funding approval failed");
   const before = snapshot(probes, results.slice(setup.length, setup.length + calls.length));
   const after = snapshot(probes, results.slice(tradeIndex + 1));
   const tracked = new Set(before.keys());
   const observed = expectedEffects(execution.logs ?? [], owners, tracked);
-  if (approval) {
+  for (const [index, approval] of approvals.entries()) {
     if (!approval.logs || !funding) throw new Error("Simulation is missing funding approval logs");
     const changes = expectedEffects(approval.logs, owners, tracked);
     if (
       changes.movements.length ||
       changes.approvals.size !== 1 ||
-      changes.approvals.get(funding.id) !== inputAmount
+      changes.approvals.get(funding.id) !== (approvalReset && index === 0 ? 0n : inputAmount)
     )
       throw new Error("Simulated funding approval had unexpected effects");
   }
-  const fees = (execution.gasUsed + (approval?.gasUsed ?? 0n)) * gasPrice;
+  const approvalGasUsed = approvals.reduce((gas, approval) => gas + approval.gasUsed, 0n);
+  const fees = (execution.gasUsed + approvalGasUsed) * gasPrice;
   const gasPayer = `${wallet}:${native}`;
   checkBalances({
     probes: balanceProbes,
@@ -367,6 +397,7 @@ export async function simulateFlashprofitsTrade(args: {
     expected: observed.approvals,
     outbound: observed.outbound,
     funding: funding?.id,
+    approvedFunding: approvals.length ? inputAmount : undefined,
   });
   const { sent, received } = checkTradeAmounts({
     amounts: observed.amounts,
@@ -393,7 +424,9 @@ export async function simulateFlashprofitsTrade(args: {
     gas,
     gasPrice,
     gasUsed: execution.gasUsed,
-    approvalGasUsed: approval?.gasUsed ?? 0n,
+    approvalGasUsed,
+    approvalReset,
+    sent,
     setupGasUsed,
     received,
   };

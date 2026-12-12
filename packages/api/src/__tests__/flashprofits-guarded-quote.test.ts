@@ -115,6 +115,8 @@ const simulation = {
   gasUsed: 100_000n,
   approvalGasUsed: 0n,
   setupGasUsed: 0n,
+  approvalReset: false,
+  sent: 200n,
   received: 102n,
 } as const;
 
