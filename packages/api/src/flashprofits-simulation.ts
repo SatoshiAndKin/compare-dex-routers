@@ -247,12 +247,13 @@ export async function simulateFlashprofitsTrade(args: {
   assets: Address[];
   approvals: Pair[];
   strictOutput?: boolean;
+  venueDirect?: boolean;
   allowIntermediateRefunds?: boolean;
   setup?: ReadonlyArray<{ to: Address; data: Hex }>;
 }) {
   const { client, swap, tx, inputAmount, outputAmount, nativeExecutionCost } = args;
   const wallet = swap.swapperAccount.toLowerCase() as Address;
-  const account = tx.to.toLowerCase() as Address;
+  const account = args.venueDirect ? wallet : (tx.to.toLowerCase() as Address);
   const owners = new Set([wallet, account]);
   const input = asset(swap.inputToken);
   const output = asset(swap.outputToken);

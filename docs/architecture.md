@@ -209,6 +209,15 @@ its own arbitrage pipeline separately, with its own funding and settlement.
 Flashprofits returns Electric and Direct separately and supplies their execution
 plans. Direct describes the quote's route shape. The execution payload identifies
 how the wallet transaction runs.
+
+With `FLASHPROFITS_VENUE_DIRECT=true`, CDR requests wallet execution
+classification before resolving any proxy. A venue-direct response is
+simulated as a transaction from the connected wallet. CDR resolves the
+Flashprofits execution account only for an AmountFlow route and requests a plan
+bound to the original quote head and route ID. It keeps indicative prices
+visible when no usable wallet transaction is available. An ERC-20 Uniswap V4
+router trade requires existing Permit2 permission for the router. CDR can
+prepare the token approval to Permit2 when needed.
 The guarded Exact Output path requires the requested minimum wallet receipt and caps input spend.
 The wallet keeps any extra output and receives unused funding.
 Each provider can start simulation as soon as its quote arrives. The server returns the original
