@@ -40,7 +40,6 @@ beforeEach(() => {
   formStore.fromToken = { address: FROM, chainId: 1, decimals: 6, symbol: "USDC" };
   formStore.toToken = { address: TO, chainId: 1, decimals: 6, symbol: "USDT" };
   configStore.nativeAssets = {};
-  configStore.flags = { compare_endpoint: true, curve_enabled: true };
   get.mockReset().mockResolvedValue({ data: makeComparison(), response: new Response() });
 });
 afterEach(() => {

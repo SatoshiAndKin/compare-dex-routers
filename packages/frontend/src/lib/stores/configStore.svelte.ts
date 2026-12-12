@@ -19,7 +19,6 @@ export interface ChainInfo {
 
 class ConfigStore {
   walletConnectProjectId = $state("");
-  flags = $state<Record<string, boolean>>({ curve_enabled: true });
   supportedChains = $state<ChainInfo[]>([]);
   nativeAssets = $state<Record<string, NativeAsset>>({});
   defaultTokens = $state<Record<string, { from: string; to: string }>>({});
@@ -34,11 +33,9 @@ class ConfigStore {
       if (!response.ok) return;
       const data = (await response.json()) as {
         walletConnectProjectId?: string;
-        flags?: Record<string, boolean>;
         nativeAssets?: Record<string, NativeAsset>;
         defaultTokens?: Record<string, { from: string; to: string }>;
       };
-      this.flags = data.flags ?? { curve_enabled: true };
       this.walletConnectProjectId = data.walletConnectProjectId ?? "";
       this.nativeAssets = data.nativeAssets ?? {};
       this.defaultTokens = data.defaultTokens ?? {};
