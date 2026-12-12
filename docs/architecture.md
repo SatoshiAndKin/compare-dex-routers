@@ -210,7 +210,7 @@ Flashprofits returns Electric and Direct separately and supplies their execution
 plans. Direct describes the quote's route shape. The execution payload identifies
 how the wallet transaction runs.
 
-With `FLASHPROFITS_VENUE_DIRECT=true`, CDR requests wallet execution
+For wallet quotes, CDR requests execution
 classification before resolving any proxy. A venue-direct response is
 simulated as a transaction from the connected wallet. CDR resolves the
 Flashprofits execution account only for an AmountFlow route and requests a plan
@@ -280,21 +280,13 @@ wallet request. Both passes share one comparison lifecycle. The final response
 prefers wallet quotes and retains same-cycle preview prices for providers that
 cannot quote the wallet. No additional provider fallback requests are made.
 
-CDR requests the versioned Flashprofits execution handoff for Exact Output.
-Flashprofits selects the route and encodes the settlement transaction. CDR checks
-its quote terms, wallet, pinned block, expiry and configured executor runtime.
-It sends the calldata unchanged to wallet simulation. If the preferred plan
-fails, CDR tries the alternate Flashprofits plan and shows its own quoted spend
-and cap if the simulation passes. The previous response format remains available
-during rollout.
+CDR simulates each Flashprofits Exact Output candidate and ranks executable
+candidates by verified debit plus gas. A failed simulation leaves the price
+visible and makes that candidate ineligible for execution.
 
-Ethereum Velora BUY quotes use the verified Augustus 6.2 generic
-exact-output executor. The API checks the route tokens, encoded receive amount,
-wallet, and maximum spend. Velora stays unavailable until the configured strict
-settlement runtime supports the requested venue. Native ETH uses venue 39
-and ERC-20 pairs use venue 38. For execution, wallet simulation must
-confirm exact receipt and spend within the cap. Velora shares the quote deadline
-with the other providers.
+Ethereum Velora BUY prices come from the same Flashprofits quote API. When
+Flashprofits returns an indicative route, CDR displays the price without
+offering a wallet transaction.
 
 The API requests all providers concurrently and delegates wallet simulation to
 Spandex. There is no token storage discovery or ERC-20 balance override. The SDK

@@ -23,10 +23,7 @@ import { redact, redactText } from "./redaction.js";
 import { createApprovalGasEstimator } from "./approval-gas.js";
 import type { BlockedTokenlistSnapshot, BlockDetails } from "./blocked-tokenlist.js";
 import { fetchZeroXPrice, logZeroXFailure, type ZeroXPrice } from "./zero-x-price.js";
-import { canRequestVeloraBuy, fetchVeloraBuy, veloraProvider } from "./velora-exact-output.js";
-import { isEnabled } from "./feature-flags.js";
-import { fetchStrictExactOutput } from "./flashprofits-exact-output.js";
-import { fetchFlashprofitsPrices, type FlashprofitsPrice } from "./flashprofits.js";
+import { fetchFlashprofitsPrices, veloraProvider, type FlashprofitsPrice } from "./flashprofits.js";
 import {
   compareDefiLlamaPrice,
   getQuoteUsdPrices,
@@ -46,10 +43,7 @@ const RATE_TTL_MS = 60_000;
 
 type IndicativePrice = Awaited<ReturnType<typeof fetchZeroXPrice>>;
 type ProviderQuote =
-  | Quote
-  | IndicativePrice
-  | Awaited<ReturnType<typeof fetchFlashprofitsPrices>>[number]
-  | Awaited<ReturnType<typeof fetchVeloraBuy>>;
+  Quote | IndicativePrice | Awaited<ReturnType<typeof fetchFlashprofitsPrices>>[number];
 type QuoteSimulation =
   | Pick<
       Extract<SimulationResult, { success: true }>,
@@ -98,58 +92,39 @@ async function requestQuotes(
   const preview = !params.sender;
   const simulationReason = preview ? "Preview quote; wallet simulation not run." : null;
   const deadline = config.options.deadlineMs ?? 10_000;
-  const flashprofitsUrl = process.env.FLASHPROFITS_BASE_URL;
+  const flashprofitsUrl = swap.chainId === 1 ? process.env.FLASHPROFITS_BASE_URL : undefined;
   const requestedProvider = params.provider;
-  const amountFlowExactOutput = isEnabled("amount_flow_exact_output");
   const flashprofitsProvider =
     requestedProvider === "Flashprofits Electric" || requestedProvider === "Flashprofits Direct"
       ? requestedProvider
       : undefined;
   const wants = (provider: string) => !requestedProvider || requestedProvider === provider;
   const flashprofits =
-    flashprofitsUrl &&
-    swap.chainId === 1 &&
-    (swap.mode === "targetOut" && !amountFlowExactOutput
-      ? wants("Flashprofits Electric")
-      : !requestedProvider || flashprofitsProvider)
-      ? swap.mode === "targetOut" && !amountFlowExactOutput
-        ? fetchStrictExactOutput(
-            flashprofitsUrl,
-            swap,
-            signal,
-            preview ? undefined : client,
-            params.maxHops
-          )
-        : fetchFlashprofitsPrices(
-            flashprofitsUrl,
-            swap,
-            signal,
-            preview ? undefined : client,
-            params.maxHops,
-            flashprofitsProvider,
-            params.approvalSpender
-          )
+    flashprofitsUrl && (!requestedProvider || flashprofitsProvider)
+      ? fetchFlashprofitsPrices(
+          flashprofitsUrl,
+          swap,
+          signal,
+          preview ? undefined : client,
+          params.maxHops,
+          flashprofitsProvider,
+          params.approvalSpender
+        )
       : null;
   const indicativePrice =
     preview && zeroXApiKey && swap.mode === "exactIn" && wants("0x")
       ? fetchZeroXPrice(zeroXApiKey, swap, deadline)
       : null;
   const veloraBuy =
-    swap.mode === "targetOut" && wants(veloraProvider)
-      ? amountFlowExactOutput
-        ? flashprofitsUrl && swap.chainId === 1
-          ? fetchFlashprofitsPrices(
-              flashprofitsUrl,
-              swap,
-              signal,
-              preview ? undefined : client,
-              params.maxHops,
-              veloraProvider
-            ).then(([quote]) => quote)
-          : null
-        : canRequestVeloraBuy(swap)
-          ? fetchVeloraBuy(client, swap, metadata, preview, deadline, signal, params.maxHops)
-          : null
+    flashprofitsUrl && swap.mode === "targetOut" && wants(veloraProvider)
+      ? fetchFlashprofitsPrices(
+          flashprofitsUrl,
+          swap,
+          signal,
+          preview ? undefined : client,
+          params.maxHops,
+          veloraProvider
+        ).then(([quote]) => quote)
       : null;
   const baseConfig = preview ? previewConfig : config;
   const tradeConfig = {
