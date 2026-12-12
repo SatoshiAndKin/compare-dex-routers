@@ -210,7 +210,7 @@ Flashprofits returns Electric and Direct separately and supplies their execution
 plans. Direct describes the quote's route shape. The execution payload identifies
 how the wallet transaction runs.
 
-With `FLASHPROFITS_VENUE_DIRECT=true`, CDR requests wallet execution
+For wallet quotes, CDR requests execution
 classification before resolving any proxy. A venue-direct response is
 simulated as a transaction from the connected wallet. CDR resolves the
 Flashprofits execution account only for an AmountFlow route and requests a plan

@@ -1,7 +1,6 @@
 import { isNativeToken, type SwapParams } from "@spandex/core";
 import { parseAbi, zeroAddress, type Address, type Hex, type PublicClient } from "viem";
 import { z } from "zod";
-import { isEnabled } from "./feature-flags.js";
 import type { QuoteResult } from "./quote-response.js";
 import {
   FlashprofitsSetupError,
@@ -15,10 +14,12 @@ import { simulateFlashprofitsTrade } from "./flashprofits-simulation.js";
 import { logger } from "./logger.js";
 import { recordFlashprofitsRequest } from "./metrics.js";
 
+export const veloraProvider = "velora";
+
 const providers = {
   electric: "Flashprofits Electric",
   direct: "Flashprofits Direct",
-  velora: "velora",
+  velora: veloraProvider,
 } as const;
 type Strategy = keyof typeof providers;
 type Provider = (typeof providers)[Strategy];
@@ -360,14 +361,13 @@ export async function fetchFlashprofitsPrices(
   approvalSpender?: string
 ): Promise<Array<FlashprofitsPrice | FlashprofitsFailure>> {
   try {
-    const useVenue = client && swap.chainId === 1 && isEnabled("flashprofits_venue_direct");
     const resolveWallet = () =>
       client &&
       flashprofitsWallet(client, swap.swapperAccount, swap.mode === "targetOut").catch(
         (error: unknown): WalletBinding => ({ kind: "blocked", reason: setupError(error) })
       );
-    const wallet = (useVenue && !approvalSpender) || !client ? undefined : await resolveWallet();
-    const lockedAccount = approvalSpender && executionWallet(wallet);
+    const wallet = client && approvalSpender ? await resolveWallet() : undefined;
+    const lockedAccount = executionWallet(wallet);
     const lockedProxy =
       lockedAccount && lockedAccount.account.toLowerCase() === approvalSpender?.toLowerCase()
         ? lockedAccount
@@ -384,12 +384,8 @@ export async function fetchFlashprofitsPrices(
     }
     if (onlyProvider === providers.velora) url.searchParams.set("provider", "velora");
     if (maxHops !== undefined) url.searchParams.set("maxHops", String(maxHops));
-    const account = useVenue ? lockedProxy : executionWallet(wallet);
-    if (account) {
-      url.searchParams.set("executionAccount", account.account);
-      if (swap.mode === "targetOut") url.searchParams.set("walletOwner", swap.swapperAccount);
-    }
-    if (useVenue) {
+    if (lockedProxy) url.searchParams.set("executionAccount", lockedProxy.account);
+    if (client) {
       if (approvalSpender) url.searchParams.set("walletSpender", approvalSpender);
       url.searchParams.set("walletExecution", "true");
       url.searchParams.set("walletOwner", swap.swapperAccount);
@@ -426,13 +422,13 @@ export async function fetchFlashprofitsPrices(
       return quote?.status === "quoted" && quote.route.walletExecution?.kind === "amountFlow";
     };
     const flowWallet =
-      useVenue && strategies.some(needsFlow) ? (wallet ?? resolveWallet()) : undefined;
+      client && strategies.some(needsFlow) ? (wallet ?? resolveWallet()) : undefined;
     return await Promise.all(
       strategies.map(async (strategy) => {
         let route = result[strategy] ?? { status: "unavailable" as const, reason: "No route" };
-        let binding = wallet;
+        let binding: WalletBinding | undefined;
         if (
-          useVenue &&
+          client &&
           route.status === "quoted" &&
           route.route.walletExecution?.kind === "amountFlow"
         ) {

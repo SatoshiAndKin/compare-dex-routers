@@ -1,11 +1,9 @@
 import type { PublicClient } from "viem";
-import { isEnabled } from "../feature-flags.js";
 import { flashprofitsWallet } from "../flashprofits-wallet.js";
 import { simulateFlashprofitsTrade } from "../flashprofits-simulation.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { fetchFlashprofitsPrices } from "../flashprofits.js";
 
-vi.mock("../feature-flags.js", () => ({ isEnabled: vi.fn(() => false) }));
 vi.mock("../flashprofits-wallet.js", async (load) => ({
   ...(await load<typeof import("../flashprofits-wallet.js")>()),
   flashprofitsWallet: vi.fn(),
@@ -54,7 +52,6 @@ function mockQuote(overrides: Record<string, unknown> = {}, velora = false) {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetAllMocks();
-  vi.mocked(isEnabled).mockReturnValue(false);
 });
 
 it("uses the common wallet quote endpoint for exact output", async () => {
@@ -129,7 +126,6 @@ function directClient() {
 }
 
 it("simulates the official venue transaction without looking up a proxy", async () => {
-  vi.mocked(isEnabled).mockImplementation((flag) => flag === "flashprofits_venue_direct");
   vi.mocked(simulateFlashprofitsTrade).mockResolvedValue(simulation);
   const fetch = mockQuote({
     walletExecution: {
@@ -170,7 +166,6 @@ it("simulates the official venue transaction without looking up a proxy", async 
 });
 
 it("does not simulate a venue transaction that belongs to another wallet", async () => {
-  vi.mocked(isEnabled).mockReturnValue(true);
   mockQuote({
     walletExecution: {
       kind: "direct",
@@ -196,7 +191,6 @@ it("does not simulate a venue transaction that belongs to another wallet", async
 });
 
 it("resolves a proxy only for AmountFlow and requests the identified route and head", async () => {
-  vi.mocked(isEnabled).mockReturnValue(true);
   mockQuote({ walletExecution: { kind: "amountFlow", routeId } });
   const initialFetch = globalThis.fetch;
   const fetch = vi.fn(async (value: URL) => {
@@ -235,7 +229,6 @@ it("resolves a proxy only for AmountFlow and requests the identified route and h
 it.each([0n, 201n])(
   "checks existing Permit2 router permission before offering a trade (%s)",
   async (allowance) => {
-    vi.mocked(isEnabled).mockReturnValue(true);
     vi.mocked(simulateFlashprofitsTrade).mockResolvedValue(simulation);
     const permit2 = "0x000000000022d473030f116ddee9f6b43ac78ba3";
     mockQuote({

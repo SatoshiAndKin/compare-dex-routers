@@ -55,6 +55,8 @@ vi.mock("../config.js", async (original) => {
     getClient: () => ({
       getGasPrice: mocks.gas,
       getBlockNumber: async () => 100n,
+      getBlock: async () => ({ timestamp: 1000n }),
+      getCode: async () => "0x01",
       getBalance: mocks.balance,
       readContract: (args: { functionName: string }) =>
         args.functionName === "balanceOf" ? mocks.balance(args) : mocks.allowance(args),
@@ -322,8 +324,6 @@ describe("unified quote contract", () => {
   it("displays and ranks Exact Output quotes by verified debit while retaining the spend cap", async () => {
     const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
     vi.stubEnv("FLASHPROFITS_BASE_URL", base);
-    const flags = await import("../feature-flags.js");
-    vi.spyOn(flags, "isEnabled").mockImplementation((flag) => flag === "amount_flow_exact_output");
     const wallet = await import("../flashprofits-wallet.js");
     vi.spyOn(wallet, "flashprofitsWallet").mockResolvedValue({
       kind: "executor",
@@ -344,32 +344,68 @@ describe("unified quote contract", () => {
         received: 10n ** 18n,
       })
     );
+    const blockHash = `0x${"a".repeat(64)}`;
+    const routeId = `0x${"b".repeat(64)}`;
     const route = (inputAmount: string, maxInputAmount: string) => ({
-      status: "quoted",
-      route: {
-        inputAmount,
-        maxInputAmount,
-        deadlineBlock: 103,
-        outputAmount: "1000000000000000000",
-        nodes: [{ token: FROM }, { token: WETH }],
-        legs: [{ inputToken: FROM, outputToken: WETH, inputAmount, source: "pool" }],
-        execution: { account: ROUTER, plan: "0x04", nativeExecutionCost: "0", approvals: [] },
-      },
+      inputAmount,
+      maxInputAmount,
+      deadlineBlock: 103,
+      outputAmount: "1000000000000000000",
+      nodes: [{ token: FROM }, { token: WETH }],
+      legs: [{ inputToken: FROM, outputToken: WETH, inputAmount, source: "pool" }],
     });
+    const electric = {
+      ...route("1000000", "1005000"),
+      walletExecution: { kind: "amountFlow", routeId },
+    };
+    const direct = {
+      ...route("1001000", "1006005"),
+      walletExecution: {
+        kind: "direct",
+        wallet: SENDER,
+        deadlineTimestamp: 1036,
+        transaction: {
+          to: ROUTER,
+          data: "0x12345678",
+          value: "0",
+          approval: { token: FROM, spender: ROUTER },
+        },
+      },
+    };
     const original = globalThis.fetch;
-    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
-      String(input).startsWith(`${base}/api/v2/swap-quote?`)
-        ? Promise.resolve(
-            Response.json({
-              blockNumber: 100,
-              blockHash: `0x${"a".repeat(64)}`,
-              electric: route("1000000", "1005000"),
-              direct: route("1001000", "1006005"),
-              velora: { status: "unavailable", reason: "No route" },
-            })
-          )
-        : original(input, init)
-    );
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = new URL(String(input));
+      if (!String(url).startsWith(`${base}/api/v2/swap-quote?`)) return original(input, init);
+      expect(url.searchParams.get("walletExecution")).toBe("true");
+      expect(url.searchParams.get("walletOwner")).toBe(SENDER);
+      const followUp = url.searchParams.has("executeRoute");
+      if (followUp) {
+        expect(url.searchParams.get("executeRoute")).toBe(routeId);
+        expect(url.searchParams.get("quoteBlockHash")).toBe(blockHash);
+      }
+      return Promise.resolve(
+        Response.json({
+          blockNumber: 100,
+          blockHash,
+          electric: {
+            status: "quoted",
+            route: {
+              ...electric,
+              ...(followUp && {
+                execution: {
+                  account: ROUTER,
+                  plan: "0x04",
+                  nativeExecutionCost: "0",
+                  approvals: [],
+                },
+              }),
+            },
+          },
+          direct: { status: "quoted", route: direct },
+          velora: { status: "unavailable", reason: "No route" },
+        })
+      );
+    });
     const { body } = await call({ mode: "exactOut" });
     const result = QuoteResponseSchema.parse(body);
     expect(result.recommendation).toBe("Flashprofits Direct");
@@ -407,7 +443,9 @@ describe("unified quote contract", () => {
       received: 1_000_100_000_000_000_000n,
     });
     const remote = vi.fn((url: URL) => {
-      expect(url.searchParams.get("executionAccount")).toBe(ROUTER);
+      const routeId = `0x${"b".repeat(64)}`;
+      const followUp = url.searchParams.has("executeRoute");
+      expect(url.searchParams.get("executionAccount")).toBe(followUp ? ROUTER : null);
       return Response.json({
         blockNumber: 100,
         blockHash: `0x${"a".repeat(64)}`,
@@ -418,7 +456,10 @@ describe("unified quote contract", () => {
             outputAmount: "1000100000000000000",
             nodes: [{ token: FROM }, { token: WETH }],
             legs: [{ inputToken: FROM, outputToken: WETH, inputAmount: "1000000", source: "pool" }],
-            execution: { account: ROUTER, plan: "0x12", nativeExecutionCost: "0", approvals: [] },
+            walletExecution: { kind: "amountFlow", routeId },
+            ...(followUp && {
+              execution: { account: ROUTER, plan: "0x12", nativeExecutionCost: "0", approvals: [] },
+            }),
           },
         },
         direct: { status: "unavailable", reason: "No route" },
@@ -477,6 +518,7 @@ describe("unified quote contract", () => {
     const route = {
       status: "quoted",
       route: {
+        walletExecution: { kind: "amountFlow", routeId: `0x${"b".repeat(64)}` },
         inputAmount: "1000000",
         outputAmount: "1000000000000000000",
         nodes: [{ token: FROM }, { token: WETH }],
@@ -1004,91 +1046,53 @@ describe("unified quote contract", () => {
     expect(response.status).toBe(400);
     expect(body).toMatchObject({ error: expect.stringContaining("6 decimal places") });
   });
-  it.each([
-    ["uniswap_v3", "Uniswap V3", "000064"],
-    ["uniswap_v2", "Uniswap V2", ""],
-    ["fluid", "Fluid", ROUTER.slice(2) + "01"],
-    ["aero_slipstream", "Aero Slipstream", ""],
-    ["curve_stable_ng", "Curve StableSwap NG", ROUTER.slice(2) + "0001"],
-    ["curve_tri_crypto_ng", "Curve Tricrypto NG", ROUTER.slice(2) + "0201"],
-    ["curve_tri_crypto_weth_ng", "Curve Tricrypto NG WETH", ROUTER.slice(2) + "0200"],
-    ["curve_two_crypto_ng", "Curve TwoCrypto NG", ROUTER.slice(2) + "0100"],
-    ["pendle_sy_to_yt", "Pendle V2 SY to YT", ROUTER.slice(2) + "00"],
-    ["pendle_yt_to_sy", "Pendle V2 YT to SY", ROUTER.slice(2) + "0001"],
-    ["pendle_pt_to_yt", "Pendle V2 PT to YT", ROUTER.slice(2) + "0001"],
-    ["pendle_yt_to_pt", "Pendle V2 YT to PT", ROUTER.slice(2) + "0001"],
-    ["pendle_pt_to_sy", "Pendle V2 PT to SY", ROUTER.slice(2) + "0001"],
-    ["pendle_sy_to_pt", "Pendle V2 SY to PT", ROUTER.slice(2) + "00"],
-    ["uniswap_v4", "Uniswap V4", "0001f400000a"],
-  ])(
-    "parses the strict Flashprofits %s path and exposes its amounts and cap",
-    async (venue, label, pathData) => {
-      const stable = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
-      const secondPool = "0xBa9abfDFB7c28E232d853d85c619e4248971AA31";
-      const multihop = venue === "aero_slipstream";
-      const encodedHops = multihop
-        ? secondPool.slice(2) + stable.slice(2) + ROUTER.slice(2)
-        : venue.startsWith("curve_") ||
-            venue === "pendle_pt_to_sy" ||
-            venue === "pendle_yt_to_sy" ||
-            venue === "pendle_pt_to_yt" ||
-            venue === "pendle_yt_to_pt"
-          ? pathData + (1_000_001).toString(16).padStart(64, "0")
-          : pathData;
-      const tokens = multihop ? [FROM, stable, WETH] : [FROM, WETH];
-      const pools = multihop ? [ROUTER, secondPool] : [ROUTER];
-      const base = "https://flashprofits.example";
-      vi.stubEnv("FLASHPROFITS_BASE_URL", base);
-      const originalFetch = globalThis.fetch;
-      const fetchQuote = vi.fn((input: string | URL | Request, init?: RequestInit) => {
-        const url = new URL(String(input));
-        if (url.origin !== base) return originalFetch(input, init);
-        if (url.pathname !== "/api/v2/exact-output")
-          return Promise.resolve(new Response(null, { status: 404 }));
-        expect(url.searchParams.get("outputAmount")).toBe("1000000000000000000");
-        expect(url.searchParams.get("slippageBps")).toBe("50");
-        return Promise.resolve(
-          Response.json({
-            blockNumber: 26594113,
-            blockHash: `0x${"aa".repeat(32)}`,
-            route: {
-              inputAmount: "1000001",
-              outputAmount: "1000000000000000000",
-              maxInputAmount: "1005002",
-              branches: [
-                {
-                  venue,
-                  reversePath: `${WETH}${encodedHops}${FROM.slice(2)}`,
-                  inputAmount: "1000001",
-                  outputAmount: "1000000000000000000",
-                  tokens,
-                  pools,
-                },
-              ],
-            },
-          })
-        );
-      });
-      vi.spyOn(globalThis, "fetch").mockImplementation(fetchQuote);
-      const { body } = await call({ mode: "exactOut", sender: "" });
-      expect(body.quotes).toMatchObject([
-        {
-          provider: "Flashprofits Electric",
-          mode: "exactOut",
-          execution: null,
-          output_amount_raw: "1000000000000000000",
-          input_amount_raw: "1000001",
-          max_input_amount_raw: "1005002",
-          route: { edges: pools.map((address) => ({ address, key: label })) },
+  it("returns an Exact Output preview from the common Flashprofits endpoint", async () => {
+    const base = "https://flashprofits.example";
+    vi.stubEnv("FLASHPROFITS_BASE_URL", base);
+    const upstream = vi.fn((url: URL) => {
+      expect(url.pathname).toBe("/api/v2/swap-quote");
+      expect(url.searchParams.get("outputAmount")).toBe("1000000000000000000");
+      expect(url.searchParams.get("slippageBps")).toBe("50");
+      expect(url.searchParams.has("walletExecution")).toBe(false);
+      expect(url.searchParams.has("executionAccount")).toBe(false);
+      return Response.json({
+        blockNumber: 100,
+        blockHash: `0x${"a".repeat(64)}`,
+        electric: { status: "unavailable", reason: "No route" },
+        direct: {
+          status: "quoted",
+          route: {
+            inputAmount: "1000001",
+            outputAmount: "1000000000000000000",
+            maxInputAmount: "1005002",
+            deadlineBlock: 103,
+            nodes: [{ token: FROM }, { token: WETH }],
+            legs: [{ inputToken: FROM, outputToken: WETH, inputAmount: "1000001", source: "pool" }],
+          },
         },
-      ]);
-      expect(
-        fetchQuote.mock.calls.some(([input]) =>
-          String(input).startsWith(base + "/api/v2/swap-quote")
-        )
-      ).toBe(false);
-    }
-  );
+      });
+    });
+    const original = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = new URL(String(input));
+      if (url.origin !== base) return original(input, init);
+      if (url.pathname === "/api/v1/blocked-tokenlist.json")
+        return Promise.resolve(new Response(null, { status: 404 }));
+      return Promise.resolve(upstream(url));
+    });
+    const { body } = await call({ mode: "exactOut", provider: "Flashprofits Direct", sender: "" });
+    expect(upstream).toHaveBeenCalledOnce();
+    expect(body.quotes).toMatchObject([
+      {
+        provider: "Flashprofits Direct",
+        mode: "exactOut",
+        execution: null,
+        output_amount_raw: "1000000000000000000",
+        input_amount_raw: "1000001",
+        max_input_amount_raw: "1005002",
+      },
+    ]);
+  });
   it.each(["/compare", "/quote-curve"])("removes %s", async (path) => {
     expect((await call({}, path)).response.status).toBe(404);
   });

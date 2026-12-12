@@ -102,23 +102,17 @@ Set both `FLASHPROFITS_WALLET_FACTORY` and
 place of the default. Custom factory addresses must already contain the
 configured bytecode.
 
-Stage guarded AmountFlow Exact Output after Flashprofits serves both modes at
-`/api/v2/swap-quote`. The generated guarded factory uses a separate
-interpreter and immutable wallet proxies. Exact Input can still use the
-existing factory or its configured override. CDR presents missing guarded
-deployments through the ordinary wallet setup flow.
+Release the Flashprofits quote API with wallet execution classification before
+updating CDR. Verify Exact Input and Exact Output at `/api/v2/swap-quote`.
+CDR sends qualified single-call routes to the venue and requests a guarded
+AmountFlow plan for composite Exact Output. The guarded factory uses a separate
+interpreter and immutable wallet proxies. CDR offers missing contracts through
+the wallet setup flow.
 
-Enable `FLASHPROFITS_AMOUNT_FLOW_EXACT_OUTPUT=true` in the test environment.
-Check the displayed receive amount, estimated input, and maximum input.
-Verify a direct route, a mixed multihop route, a split route, and Velora BUY
-through the CDR wallet flow. Check the recipient balance, cap, refunds, and
-setup gas. Confirm the quote stops offering execution when simulation fails.
-
-Keep the original Exact Output runtime configuration throughout the rollback
-window. Leave the flag disabled in production until the paired Flashprofits
-release and the wallet checks pass. Retire the legacy client and its runtime
-configuration after the guarded release passes production verification.
-
+In a disposable fork, verify a direct quote and an AmountFlow trade. Check the
+recipient balance, input cap, unused funding, and setup gas. Confirm that a
+failed simulation disables execution. Check that the spender stays fixed
+during approval refreshes.
 
 Deploy the Flashprofits blocked-list endpoint before enabling the CDR mirror.
 CDR reads `/api/v1/blocked-tokenlist.json` from `FLASHPROFITS_BASE_URL`.
