@@ -9,6 +9,7 @@ import {
   type PublicClient,
 } from "viem";
 import { flashprofitsRouteSetups, flashprofitsWallet } from "../flashprofits-wallet.js";
+import { sharedContracts as guardedContracts } from "../flashprofits-guarded-factory.generated.js";
 import { sharedContracts, walletFactory } from "../flashprofits-wallet-factory.generated.js";
 
 const wallet = "0x1111111111111111111111111111111111111111";
@@ -161,6 +162,20 @@ describe("Flashprofits contract setup", () => {
         ],
       },
     });
+  });
+
+  it("offers the guarded V4 helper only when the route requests it", async () => {
+    const helper = guardedContracts.find(
+      (contract) => contract.label === "Uniswap v4 unlock helper"
+    );
+    if (!helper) throw new Error("Missing guarded V4 helper");
+    const client = fixture();
+    await expect(flashprofitsRouteSetups(client, [])).resolves.toEqual([]);
+    expect(client.getCode).not.toHaveBeenCalled();
+    await expect(flashprofitsRouteSetups(client, [helper.address])).resolves.toMatchObject([
+      { contract: { kind: "shared", address: helper.address }, data: helper.deploymentData },
+    ]);
+    expect(client.getCode).toHaveBeenCalledTimes(2);
   });
 
   it("offers only missing, allowlisted contracts reported by the route", async () => {

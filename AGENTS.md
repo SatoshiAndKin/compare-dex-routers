@@ -26,6 +26,11 @@ for repository, browser, fork, and rollout checks.
 
 ## Application contracts
 
+- CDR uses Flashprofits for general trading quotes and user-authorized wallet
+  transactions. Flashprofits also runs its own arbitrage strategies. Apply
+  wallet simulation, approvals, and settlement rules to the CDR transaction
+  path. See [request flow](docs/architecture.md#request-flow).
+
 - API implementation lives in `packages/api/src/`; frontend code lives in
   `packages/frontend/src/`. Read [architecture](docs/architecture.md) for affected flows.
 - The browser uses `/api/quote` and the server recommendation. Keep shared quote

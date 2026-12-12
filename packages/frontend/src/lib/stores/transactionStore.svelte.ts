@@ -401,6 +401,10 @@ class TransactionStore {
     } else if (force || !comparisonStore.isFresh(quote)) {
       fresh = await comparisonStore.refreshProvider(quote);
     }
+    const params = comparisonStore.params;
+    const spender = params && comparisonStore.approvalSpender(params, quote.provider);
+    if (spender && fresh.execution?.approval?.spender.toLowerCase() !== spender)
+      fresh = await comparisonStore.refreshProvider(fresh);
     if (epoch !== this.epoch) throw new Error("Wallet or trade changed. Review a fresh quote.");
     await this.assertContext(fresh, provider);
     return fresh;
@@ -480,6 +484,8 @@ class TransactionStore {
       trade.progress.message = "Checking allowance, balance, and gas…";
       const approval = quote.execution?.approval;
       if (!key || !approval) return;
+      if (quote.provider.startsWith("Flashprofits") && quote.execution?.wallet_simulation)
+        comparisonStore.lockApproval(quote, approval.spender);
       // Supersede a display-only allowance read that may still be in flight.
       this.allowanceRequests.set(key, (this.allowanceRequests.get(key) ?? 0) + 1);
       const amount = await this.readAllowance(quote, provider);
@@ -488,40 +494,50 @@ class TransactionStore {
         this.allowances[key] = { amount, status: "idle" };
         return;
       }
-      const tx: WalletTransaction = {
-        from: sender(quote),
-        chainId: hex(quote.chainId),
-        to: approval.token,
-        value: "0x0",
-        data: `0x095ea7b3${approval.spender.slice(2).toLowerCase().padStart(64, "0")}${quote.execution?.wallet_simulation ? maximumSpend(quote).toString(16).padStart(64, "0") : MAX_UINT256}`,
-      };
-      const [estimate] = await Promise.all([
-        provider.request({ method: "eth_estimateGas", params: [tx] }),
-        this.requireTokenBalance(quote, provider),
-      ]);
-      const gas = gasMargin(quantity(estimate, "Approval gas estimate"));
-      const [fees, native] = await Promise.all([
-        transactionFees(provider, tx, gas, true),
-        readBalance(provider, sender(quote), NATIVE_TOKEN),
-      ]);
-      if (native < fees.reserve) throw new Error("Insufficient gas balance for approval.");
-      await this.assertContext(quote, provider, true);
-      trade.progress.message = "Confirm approval in your wallet.";
-      this.allowances[key] = { amount: null, status: "pending" };
-      const hash = await provider.request({
-        method: "eth_sendTransaction",
-        params: [{ ...tx, gas: hex(gas), gasPrice: hex(fees.gasPrice) }],
-      });
-      if (typeof hash !== "string") throw new Error("Wallet returned no transaction hash");
-      const transaction = { chainId: quote.chainId, hash };
-      trade.progress.message = "Waiting for approval confirmation…";
-      walletStore.setMessage("Approval submitted", false, transaction);
-      await this.receipt(provider, hash, () => this.assertContext(quote, provider));
-      const confirmedAmount = await this.readAllowance(quote, provider);
-      await this.assertContext(quote, provider);
-      this.allowances[key] = { amount: confirmedAmount, status: "idle" };
+      const cap = quote.execution?.wallet_simulation
+        ? maximumSpend(quote).toString(16).padStart(64, "0")
+        : MAX_UINT256;
+      const amounts =
+        quote.execution?.approval_reset && amount > 0n ? ["0".repeat(64), cap] : [cap];
+      for (const approved of amounts) {
+        const tx: WalletTransaction = {
+          from: sender(quote),
+          chainId: hex(quote.chainId),
+          to: approval.token,
+          value: "0x0",
+          data: `0x095ea7b3${approval.spender.slice(2).toLowerCase().padStart(64, "0")}${approved}`,
+        };
+        const [estimate] = await Promise.all([
+          provider.request({ method: "eth_estimateGas", params: [tx] }),
+          this.requireTokenBalance(quote, provider),
+        ]);
+        const gas = gasMargin(quantity(estimate, "Approval gas estimate"));
+        const [fees, native] = await Promise.all([
+          transactionFees(provider, tx, gas, true),
+          readBalance(provider, sender(quote), NATIVE_TOKEN),
+        ]);
+        if (native < fees.reserve) throw new Error("Insufficient gas balance for approval.");
+        await this.assertContext(quote, provider, true);
+        trade.progress.message =
+          approved === "0".repeat(64)
+            ? "Confirm the allowance reset in your wallet."
+            : "Confirm approval in your wallet.";
+        this.allowances[key] = { amount: null, status: "pending" };
+        const hash = await provider.request({
+          method: "eth_sendTransaction",
+          params: [{ ...tx, gas: hex(gas), gasPrice: hex(fees.gasPrice) }],
+        });
+        if (typeof hash !== "string") throw new Error("Wallet returned no transaction hash");
+        const transaction = { chainId: quote.chainId, hash };
+        trade.progress.message = "Waiting for approval confirmation…";
+        walletStore.setMessage("Approval submitted", false, transaction);
+        await this.receipt(provider, hash, () => this.assertContext(quote, provider));
+        const confirmedAmount = await this.readAllowance(quote, provider);
+        await this.assertContext(quote, provider);
+        this.allowances[key] = { amount: confirmedAmount, status: "idle" };
+        walletStore.setMessage("Approval confirmed", false, transaction);
+      }
       trade.progress.message = "Approval confirmed. Refreshing quote…";
-      walletStore.setMessage("Approval confirmed", false, transaction);
       await this.refreshQuote(quote, provider, null, true);
       balanceStore.clearCache();
     } catch (error) {
@@ -766,6 +782,23 @@ class TransactionStore {
         this.requireSwapAllowance(quote, provider, "Approval required. Token allowance changed."),
       ]);
       await this.assertContext(quote, provider, true);
+      if (execution.deadline_timestamp !== undefined || execution.deadline_block !== undefined) {
+        const head = await provider.request({
+          method: "eth_getBlockByNumber",
+          params: ["latest", false],
+        });
+        if (!head || typeof head !== "object")
+          throw new Error("Could not verify the swap deadline.");
+        const block = head as { timestamp?: unknown; number?: unknown };
+        if (
+          (execution.deadline_timestamp !== undefined &&
+            quantity(block.timestamp, "Block timestamp") >= BigInt(execution.deadline_timestamp)) ||
+          (execution.deadline_block !== undefined &&
+            quantity(block.number, "Block number") >= BigInt(execution.deadline_block))
+        )
+          throw new Error("Quote expired. Refresh and review it again.");
+        await this.assertContext(quote, provider, true);
+      }
       trade.progress.message = "Confirm swap in your wallet.";
       this.swapStatus[key] = "pending";
       const hash = await provider.request({

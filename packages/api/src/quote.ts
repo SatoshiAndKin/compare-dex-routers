@@ -15,6 +15,7 @@ export interface QuoteParams {
   maxHops?: number;
   sender?: string;
   provider?: string;
+  approvalSpender?: string;
   mode: QuoteMode;
 }
 
@@ -34,6 +35,7 @@ export function parseQuoteParams(searchParams: URLSearchParams): ParseResult {
   const slippageBpsStr = searchParams.get("slippageBps") ?? "50";
   const maxHops = searchParams.get("maxHops");
   const provider = searchParams.get("provider");
+  const approvalSpender = searchParams.get("approvalSpender");
   const sender = searchParams.get("sender") || undefined;
   const modeStr = searchParams.get("mode") || "exactIn";
 
@@ -85,6 +87,9 @@ export function parseQuoteParams(searchParams: URLSearchParams): ParseResult {
   if (provider !== null && !/^[a-zA-Z0-9][a-zA-Z0-9 -]{0,63}$/.test(provider))
     return { success: false, error: "Invalid provider name." };
 
+  if (approvalSpender !== null && !isValidAddress(approvalSpender))
+    return { success: false, error: "Invalid approval spender." };
+
   if (sender && !isValidAddress(sender)) {
     return { success: false, error: `Invalid sender address: ${sender}` };
   }
@@ -108,6 +113,7 @@ export function parseQuoteParams(searchParams: URLSearchParams): ParseResult {
       maxHops: maxHops === null ? undefined : Number(maxHops),
       sender,
       ...(provider && { provider }),
+      ...(approvalSpender && { approvalSpender }),
       mode,
     },
   };

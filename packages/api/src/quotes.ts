@@ -24,6 +24,7 @@ import { createApprovalGasEstimator } from "./approval-gas.js";
 import type { BlockedTokenlistSnapshot, BlockDetails } from "./blocked-tokenlist.js";
 import { fetchZeroXPrice, logZeroXFailure, type ZeroXPrice } from "./zero-x-price.js";
 import { canRequestVeloraBuy, fetchVeloraBuy, veloraProvider } from "./velora-exact-output.js";
+import { isEnabled } from "./feature-flags.js";
 import { fetchStrictExactOutput } from "./flashprofits-exact-output.js";
 import { fetchFlashprofitsPrices, type FlashprofitsPrice } from "./flashprofits.js";
 import {
@@ -99,6 +100,7 @@ async function requestQuotes(
   const deadline = config.options.deadlineMs ?? 10_000;
   const flashprofitsUrl = process.env.FLASHPROFITS_BASE_URL;
   const requestedProvider = params.provider;
+  const amountFlowExactOutput = isEnabled("amount_flow_exact_output");
   const flashprofitsProvider =
     requestedProvider === "Flashprofits Electric" || requestedProvider === "Flashprofits Direct"
       ? requestedProvider
@@ -107,10 +109,10 @@ async function requestQuotes(
   const flashprofits =
     flashprofitsUrl &&
     swap.chainId === 1 &&
-    (swap.mode === "targetOut"
+    (swap.mode === "targetOut" && !amountFlowExactOutput
       ? wants("Flashprofits Electric")
       : !requestedProvider || flashprofitsProvider)
-      ? swap.mode === "targetOut"
+      ? swap.mode === "targetOut" && !amountFlowExactOutput
         ? fetchStrictExactOutput(
             flashprofitsUrl,
             swap,
@@ -124,7 +126,8 @@ async function requestQuotes(
             signal,
             preview ? undefined : client,
             params.maxHops,
-            flashprofitsProvider
+            flashprofitsProvider,
+            params.approvalSpender
           )
       : null;
   const indicativePrice =
@@ -132,8 +135,21 @@ async function requestQuotes(
       ? fetchZeroXPrice(zeroXApiKey, swap, deadline)
       : null;
   const veloraBuy =
-    swap.mode === "targetOut" && wants(veloraProvider) && canRequestVeloraBuy(swap)
-      ? fetchVeloraBuy(client, swap, metadata, preview, deadline, signal, params.maxHops)
+    swap.mode === "targetOut" && wants(veloraProvider)
+      ? amountFlowExactOutput
+        ? flashprofitsUrl && swap.chainId === 1
+          ? fetchFlashprofitsPrices(
+              flashprofitsUrl,
+              swap,
+              signal,
+              preview ? undefined : client,
+              params.maxHops,
+              veloraProvider
+            ).then(([quote]) => quote)
+          : null
+        : canRequestVeloraBuy(swap)
+          ? fetchVeloraBuy(client, swap, metadata, preview, deadline, signal, params.maxHops)
+          : null
       : null;
   const baseConfig = preview ? previewConfig : config;
   const tradeConfig = {
@@ -264,84 +280,90 @@ async function requestQuotes(
           (exactOutput === null || (quote.success && quote.outputAmount === exactOutput)) &&
           !(tokenSafetyFilter && routeBlocks.has(quote))
       )
-      .map(async (quote): Promise<QuoteResult> => ({
-        chainId: params.chainId,
-        from: params.from,
-        from_symbol: fromSymbol,
-        to: params.to,
-        to_symbol: toSymbol,
-        amount: params.amount,
-        mode: params.mode,
-        input_amount: formatUnits(quote.inputAmount, inputDecimals),
-        output_amount: formatUnits(
-          quote.simulation?.success ? quote.simulation.outputAmount : quote.outputAmount,
-          outputDecimals
-        ),
-        input_amount_raw: quote.inputAmount.toString(),
-        quoted_output_amount: formatUnits(quote.outputAmount, outputDecimals),
-        quoted_output_amount_raw: quote.outputAmount.toString(),
-        output_amount_raw: (quote.simulation?.success
-          ? quote.simulation.outputAmount
-          : quote.outputAmount
-        ).toString(),
-        ...("maxInputAmount" in quote &&
-          quote.maxInputAmount !== undefined && {
-            max_input_amount: formatUnits(quote.maxInputAmount, inputDecimals),
-            max_input_amount_raw: quote.maxInputAmount.toString(),
-          }),
-        slippage_bps: params.slippageBps,
-        provider: quote.provider,
-        sender: quote.preview ? null : (params.sender ?? null),
-        simulation_status: quote.simulation
-          ? quote.simulation.success
-            ? "succeeded"
-            : "failed"
-          : "not_run",
-        simulation_reason:
-          quote.simulation && !quote.simulation.success
-            ? redactText(quote.simulation.error.message)
-            : quote.simulationReason,
-        execution:
-          "walletExecution" in quote
-            ? (quote.walletExecution ?? null)
-            : params.sender && !quote.preview && "txData" in quote && quote.simulation?.success
-              ? {
-                  to: quote.txData.to,
-                  data: quote.txData.data,
-                  value: (quote.txData.value ?? 0n).toString(),
-                  approval: isNativeToken(swap.inputToken) ? null : (quote.approval ?? null),
-                }
+      .map(async (quote): Promise<QuoteResult> => {
+        const input =
+          exactOutput !== null && quote.simulation?.success && "walletSimulation" in quote
+            ? (quote.walletSimulation?.inputAmount ?? quote.inputAmount)
+            : quote.inputAmount;
+        return {
+          chainId: params.chainId,
+          from: params.from,
+          from_symbol: fromSymbol,
+          to: params.to,
+          to_symbol: toSymbol,
+          amount: params.amount,
+          mode: params.mode,
+          input_amount: formatUnits(input, inputDecimals),
+          output_amount: formatUnits(
+            quote.simulation?.success ? quote.simulation.outputAmount : quote.outputAmount,
+            outputDecimals
+          ),
+          input_amount_raw: input.toString(),
+          quoted_output_amount: formatUnits(quote.outputAmount, outputDecimals),
+          quoted_output_amount_raw: quote.outputAmount.toString(),
+          output_amount_raw: (quote.simulation?.success
+            ? quote.simulation.outputAmount
+            : quote.outputAmount
+          ).toString(),
+          ...("maxInputAmount" in quote &&
+            quote.maxInputAmount !== undefined && {
+              max_input_amount: formatUnits(quote.maxInputAmount, inputDecimals),
+              max_input_amount_raw: quote.maxInputAmount.toString(),
+            }),
+          slippage_bps: params.slippageBps,
+          provider: quote.provider,
+          sender: quote.preview ? null : (params.sender ?? null),
+          simulation_status: quote.simulation
+            ? quote.simulation.success
+              ? "succeeded"
+              : "failed"
+            : "not_run",
+          simulation_reason:
+            quote.simulation && !quote.simulation.success
+              ? redactText(quote.simulation.error.message)
+              : quote.simulationReason,
+          execution:
+            "walletExecution" in quote
+              ? (quote.walletExecution ?? null)
+              : params.sender && !quote.preview && "txData" in quote && quote.simulation?.success
+                ? {
+                    to: quote.txData.to,
+                    data: quote.txData.data,
+                    value: (quote.txData.value ?? 0n).toString(),
+                    approval: isNativeToken(swap.inputToken) ? null : (quote.approval ?? null),
+                  }
+                : null,
+          ...("wallet_setup" in quote && { wallet_setup: quote.wallet_setup }),
+          ...("wallet_setup_error" in quote && { wallet_setup_error: quote.wallet_setup_error }),
+          route: quote.route ?? null,
+          ...(routeBlocks.has(quote) ? { blocked_tokens: routeBlocks.get(quote) } : {}),
+          gas_used:
+            quote.simulation?.success && quote.simulation.gasUsed && quote.simulation.gasUsed > 0n
+              ? quote.simulation.gasUsed.toString()
               : null,
-        ...("wallet_setup" in quote && { wallet_setup: quote.wallet_setup }),
-        ...("wallet_setup_error" in quote && { wallet_setup_error: quote.wallet_setup_error }),
-        route: quote.route ?? null,
-        ...(routeBlocks.has(quote) ? { blocked_tokens: routeBlocks.get(quote) } : {}),
-        gas_used:
-          quote.simulation?.success && quote.simulation.gasUsed && quote.simulation.gasUsed > 0n
-            ? quote.simulation.gasUsed.toString()
-            : null,
-        gas_price_gwei: null,
-        approval_gas_used:
-          "walletSimulation" in quote && quote.simulation?.success
-            ? (quote.simulation.approvalGasUsed?.toString() ?? null)
-            : quote.preview || !("txData" in quote)
-              ? null
-              : ((await approvalGas(quote))?.toString() ?? null),
-        ...("setupGasUsed" in quote && {
-          setup_gas_used: quote.setupGasUsed?.toString() ?? null,
-          setup_gas_cost_native: null,
-          setup_gas_cost_usd: null,
-        }),
-        approval_gas_cost_native: null,
-        native_currency: getNativeAsset(params.chainId).symbol,
-        gas_cost_native: null,
-        trade_value_native: null,
-        net_value_native: null,
-        gas_cost_usd: null,
-        approval_gas_cost_usd: null,
-        trade_value_usd: null,
-        net_value_usd: null,
-      }))
+          gas_price_gwei: null,
+          approval_gas_used:
+            "walletSimulation" in quote && quote.simulation?.success
+              ? (quote.simulation.approvalGasUsed?.toString() ?? null)
+              : quote.preview || !("txData" in quote)
+                ? null
+                : ((await approvalGas(quote))?.toString() ?? null),
+          ...("setupGasUsed" in quote && {
+            setup_gas_used: quote.setupGasUsed?.toString() ?? null,
+            setup_gas_cost_native: null,
+            setup_gas_cost_usd: null,
+          }),
+          approval_gas_cost_native: null,
+          native_currency: getNativeAsset(params.chainId).symbol,
+          gas_cost_native: null,
+          trade_value_native: null,
+          net_value_native: null,
+          gas_cost_usd: null,
+          approval_gas_cost_usd: null,
+          trade_value_usd: null,
+          net_value_usd: null,
+        };
+      })
   );
   for (const quote of quotes) {
     if (usable(quote, minimumOutput) || (tokenSafetyFilter && routeBlocks.has(quote))) continue;

@@ -88,6 +88,9 @@ const QuoteQuerySchema = z.object({
     param: { name: "sender", in: "query" },
     description: "Account bound to execution data. Omit for a preview with no execution data.",
   }),
+  approvalSpender: AddressSchema.optional().openapi({
+    description: "Keep an existing approval spender for the Flashprofits wallet workflow.",
+  }),
   mode: ModeParam,
   provider: z.string().optional().openapi({
     description: "Return and simulate only the named provider.",

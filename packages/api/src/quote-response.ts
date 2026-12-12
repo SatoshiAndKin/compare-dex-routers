@@ -42,6 +42,9 @@ const QuoteSchema = z.object({
       data: z.string().regex(/^0x(?:[a-fA-F0-9]{2})*$/),
       value: quantity,
       approval: z.object({ token: address, spender: address }).nullable(),
+      deadline_block: z.number().int().positive().optional(),
+      deadline_timestamp: z.number().int().positive().optional(),
+      approval_reset: z.literal(true).optional(),
       wallet_simulation: z
         .object({ effects: z.string(), gas: quantity, gas_price: quantity })
         .optional(),

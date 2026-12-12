@@ -177,6 +177,8 @@ it("offers execution only after verification and exact wallet simulation", async
     approvalGasUsed: 1n,
     setupGasUsed: 0n,
     gasPrice: 3n,
+    approvalReset: false,
+    sent: 1n,
     received: swap.outputAmount,
     effects: "0x",
   });
@@ -243,6 +245,8 @@ it.each(["input", "output"])(
       approvalGasUsed: 0n,
       setupGasUsed: 0n,
       gasPrice: 3n,
+      approvalReset: false,
+      sent: 1n,
       received: swap.outputAmount,
       effects: "0x",
     });

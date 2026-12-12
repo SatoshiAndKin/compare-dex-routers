@@ -17,7 +17,8 @@ import {
   type Hex,
 } from "viem";
 
-const [project] = process.argv.slice(2);
+const [project, mode] = process.argv.slice(2);
+const guarded = mode === "--guarded";
 if (!project) throw new Error("Pass the path to a built Flashprofits flashprofits-7702 project");
 
 const revision = execFileSync("git", ["rev-parse", "HEAD"], {
@@ -90,12 +91,17 @@ function deployment(
   };
 }
 
-// These are the shared contracts used by the Flashprofits wallet quote runtime.
-const specs = [
-  ["amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
-  ["callback_swap_borrower", "CallbackSwapBorrower", "swap callback contract"],
-  ["uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
-] as const;
+// Guarded wallet quotes may request the new V4 helper on demand.
+const specs = guarded
+  ? ([
+      ["guarded_amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
+      ["guarded_uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
+    ] as const)
+  : ([
+      ["amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
+      ["callback_swap_borrower", "CallbackSwapBorrower", "swap callback contract"],
+      ["uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
+    ] as const);
 const sharedContracts = specs.map(([key, name, label]) => {
   const spec = deployment(`${name}.sol`, name, manifestHex(deployments, `${key}_salt`));
   if (
@@ -105,7 +111,9 @@ const sharedContracts = specs.map(([key, name, label]) => {
     throw new Error(`${name} does not match Flashprofits deployments.toml`);
   return { ...spec, label };
 });
-const interpreter = getAddress(manifestHex(deployments, "amount_flow_executor"));
+const [interpreterSpec] = sharedContracts;
+if (!interpreterSpec) throw new Error("AmountFlow interpreter artifact is missing");
+const interpreter = getAddress(interpreterSpec.address);
 const factory = {
   interpreter: interpreter.toLowerCase(),
   deployer,
@@ -118,7 +126,12 @@ const factory = {
 };
 
 const filepath = fileURLToPath(
-  new URL("../packages/api/src/flashprofits-wallet-factory.generated.ts", import.meta.url)
+  new URL(
+    guarded
+      ? "../packages/api/src/flashprofits-guarded-factory.generated.ts"
+      : "../packages/api/src/flashprofits-wallet-factory.generated.ts",
+    import.meta.url
+  )
 );
 const source = `// Generated from Flashprofits ${revision} by scripts/generate-flashprofits-wallet-factory.ts.
 export const walletFactory = ${JSON.stringify(factory, null, 2)} as const;

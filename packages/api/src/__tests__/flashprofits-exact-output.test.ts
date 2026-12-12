@@ -138,6 +138,8 @@ describe("Flashprofits native strict settlement", () => {
     async (nativeInput) => {
       const { swap, client, getCode, cap, input, output, reversePath } = fixture(nativeInput);
       vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+        approvalReset: false,
+        sent: 1n,
         received: swap.outputAmount,
         gasUsed: 200_000n,
         approvalGasUsed: 0n,
@@ -196,6 +198,8 @@ it.each([true, false])(
       "curve_tricrypto2"
     );
     vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+      approvalReset: false,
+      sent: 1n,
       received: swap.outputAmount,
       gasUsed: 200_000n,
       approvalGasUsed: 0n,
@@ -222,6 +226,8 @@ it.each([true, false])(
 it("simulates the verified 3pool swap with the capped USDC approval", async () => {
   const { swap, client, getCode, cap, reversePath } = fixture(false, false, "curve_threepool");
   vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+    approvalReset: false,
+    sent: 1n,
     received: swap.outputAmount,
     gasUsed: 200_000n,
     approvalGasUsed: 0n,
@@ -338,6 +344,8 @@ it.each([
     )
   );
   vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+    approvalReset: false,
+    sent: 1n,
     received: outputAmount,
     gasUsed: 200_000n,
     approvalGasUsed: 0n,
@@ -456,6 +464,8 @@ it.each(
       )
     );
     vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+      approvalReset: false,
+      sent: 1n,
       received: outputAmount,
       gasUsed: 200_000n,
       approvalGasUsed: 0n,
@@ -552,6 +562,8 @@ it.each([true, false])(
         functionName === "router" ? router : market,
     } as unknown as PublicClient;
     vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+      approvalReset: false,
+      sent: 1n,
       received: output,
       gasUsed: 200_000n,
       approvalGasUsed: 0n,
@@ -697,6 +709,8 @@ it.each([true, false])(
       getBlock: async () => ({ hash: blockHash, timestamp: 100n }),
     } as unknown as PublicClient;
     vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+      approvalReset: false,
+      sent: 1n,
       received: output,
       gasUsed: 500_000n,
       approvalGasUsed: 0n,
@@ -868,6 +882,8 @@ it.each([
       getBlock: async () => ({ hash: blockHash, timestamp: 100n }),
     } as unknown as PublicClient;
     vi.mocked(simulateFlashprofitsTrade).mockResolvedValue({
+      approvalReset: false,
+      sent: 1n,
       received: outputAmount,
       gasUsed: 500_000n,
       approvalGasUsed: 0n,

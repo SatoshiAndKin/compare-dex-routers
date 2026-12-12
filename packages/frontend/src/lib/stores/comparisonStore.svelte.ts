@@ -14,6 +14,7 @@ export interface CompareParams {
   mode: "exactIn" | "exactOut";
   sender?: string;
   provider?: string;
+  approvalSpender?: string;
 }
 
 export async function requestQuotes(
@@ -43,6 +44,7 @@ class ComparisonStore {
   gasAdjustedRate = $state<QuoteResponse["gas_adjusted_rate"]>();
   selectedProvider = $state<string | null>(null);
   workflowProvider = $state<string | null>(null);
+  private approvalLock: { quote: Quote; spender: string } | null = null;
   routeChoiceRequired = $state(false);
   activeProvider = $derived(this.workflowProvider ?? this.selectedProvider ?? this.recommendation);
   activeQuote = $derived(
@@ -73,6 +75,7 @@ class ComparisonStore {
   releaseWorkflow(retainDisplay = false): void {
     this.selectedProvider = retainDisplay ? this.activeProvider : null;
     this.workflowProvider = null;
+    this.approvalLock = null;
     this.routeChoiceRequired = false;
   }
 
@@ -131,6 +134,25 @@ class ComparisonStore {
     return this.hasMatchingRefresh(quote) ? (this.refresh?.walletResult ?? null) : null;
   }
 
+  lockApproval(quote: Quote, spender: string): void {
+    this.approvalLock = { quote, spender: spender.toLowerCase() };
+  }
+
+  approvalSpender(params: CompareParams, provider: string | null): string | undefined {
+    const lock = this.approvalLock;
+    if (!lock) return undefined;
+    const { quote, spender } = lock;
+    return provider === quote.provider &&
+      params.chainId === quote.chainId &&
+      params.sender?.toLowerCase() === quote.sender?.toLowerCase() &&
+      params.from.toLowerCase() === quote.from.toLowerCase() &&
+      params.to.toLowerCase() === quote.to.toLowerCase() &&
+      params.amount === quote.amount &&
+      params.mode === quote.mode
+      ? spender
+      : undefined;
+  }
+
   async refreshProvider(quote: Quote): Promise<Quote> {
     const params = this.params;
     if (!params?.sender || !(this.isCurrent(quote) || this.hasMatchingRefresh(quote)))
@@ -144,7 +166,11 @@ class ComparisonStore {
     this.abortController = controller;
     const tokenSafetyFilter = preferencesStore.tokenSafetyFilter;
     try {
-      const data = await requestQuotes({ ...params, provider: quote.provider }, controller.signal);
+      const approvalSpender = this.approvalSpender(params, quote.provider);
+      const data = await requestQuotes(
+        { ...params, provider: quote.provider, approvalSpender },
+        controller.signal
+      );
       if (
         controller.signal.aborted ||
         this.params !== params ||
@@ -153,7 +179,10 @@ class ComparisonStore {
       )
         throw new Error("Wallet or quote changed. Refresh quotes.");
       const fresh = data.quotes.find((candidate) => candidate.provider === quote.provider);
-      if (!fresh)
+      if (
+        !fresh ||
+        (approvalSpender && fresh.execution?.approval?.spender.toLowerCase() !== approvalSpender)
+      )
         throw new Error(
           `${quote.provider} is unavailable after refreshing. Select and review another route.`
         );
@@ -195,7 +224,11 @@ class ComparisonStore {
     const controller = new AbortController();
     this.abortController = controller;
     try {
-      let data = await requestQuotes(initial, controller.signal);
+      const approvalSpender = this.approvalSpender(params, this.workflowProvider);
+      const keepSpender = approvalSpender
+        ? { approvalSpender, provider: this.workflowProvider ?? undefined }
+        : {};
+      let data = await requestQuotes({ ...initial, ...keepSpender }, controller.signal);
       if (sequence !== this.sequence || controller.signal.aborted) return;
       const raw = balance?.read() ?? null;
       if (
@@ -208,7 +241,10 @@ class ComparisonStore {
           : data.quotes.some((quote) => BigInt(quote.input_amount_raw) <= raw))
       ) {
         try {
-          data = mergePreview(data, await requestQuotes(params, controller.signal));
+          data = mergePreview(
+            data,
+            await requestQuotes({ ...params, ...keepSpender }, controller.signal)
+          );
         } catch (error) {
           if (sequence !== this.sequence || controller.signal.aborted) return;
           this.error = `Wallet verification failed: ${error instanceof Error ? error.message : "Quote request failed"}`;

@@ -341,6 +341,10 @@ export interface components {
           token: string;
           spender: string;
         } | null;
+        deadline_block?: number;
+        deadline_timestamp?: number;
+        /** @enum {boolean} */
+        approval_reset?: true;
         wallet_simulation?: {
           effects: string;
           gas: string;
@@ -602,6 +606,8 @@ export interface operations {
         to: string;
         /** @description Human-readable amount. For exactIn: input amount. For exactOut: desired output amount. */
         amount: string;
+        /** @description Keep an existing approval spender for the Flashprofits wallet workflow. */
+        approvalSpender?: string;
         /** @description Quote mode. exactIn: specify input amount, get output amount. exactOut: specify desired output amount, get required input amount. */
         mode?: "exactIn" | "exactOut";
         /** @description Return and simulate only the named provider. */
@@ -661,6 +667,8 @@ export interface operations {
         maxHops?: number;
         /** @description Account bound to execution data. Omit for a preview with no execution data. */
         sender?: string;
+        /** @description Keep an existing approval spender for the Flashprofits wallet workflow. */
+        approvalSpender?: string;
         /** @description Quote mode. exactIn: specify input amount, get output amount. exactOut: specify desired output amount, get required input amount. */
         mode?: "exactIn" | "exactOut";
         /** @description Return and simulate only the named provider. */
