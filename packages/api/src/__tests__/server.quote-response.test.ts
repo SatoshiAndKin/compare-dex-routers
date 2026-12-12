@@ -321,100 +321,115 @@ describe("unified quote contract", () => {
     ]);
   });
 
-  it("displays and ranks Exact Output quotes by verified debit while retaining the spend cap", async () => {
-    const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
-    vi.stubEnv("FLASHPROFITS_BASE_URL", base);
-    const wallet = await import("../flashprofits-wallet.js");
-    vi.spyOn(wallet, "flashprofitsWallet").mockResolvedValue({
-      kind: "executor",
-      account: ROUTER,
-      interpreter: TO,
-    });
-    const simulation = await import("../flashprofits-simulation.js");
-    vi.spyOn(simulation, "simulateFlashprofitsTrade").mockImplementation(
-      async ({ inputAmount }) => ({
-        effects: "0x",
-        gas: 60_000n,
-        gasPrice: 1_000_000_000n,
-        gasUsed: 50_000n,
-        approvalGasUsed: 0n,
-        approvalReset: false,
-        setupGasUsed: 0n,
-        sent: inputAmount === 1_005_000n ? 1_004_000n : 1_002_000n,
-        received: 10n ** 18n,
-      })
-    );
-    const blockHash = `0x${"a".repeat(64)}`;
-    const routeId = `0x${"b".repeat(64)}`;
-    const route = (inputAmount: string, maxInputAmount: string) => ({
-      inputAmount,
-      maxInputAmount,
-      deadlineBlock: 103,
-      outputAmount: "1000000000000000000",
-      nodes: [{ token: FROM }, { token: WETH }],
-      legs: [{ inputToken: FROM, outputToken: WETH, inputAmount, source: "pool" }],
-    });
-    const electric = {
-      ...route("1000000", "1005000"),
-      walletExecution: { kind: "amountFlow", routeId },
-    };
-    const direct = {
-      ...route("1001000", "1006005"),
-      walletExecution: {
-        kind: "direct",
-        wallet: SENDER,
-        deadlineTimestamp: 1036,
-        transaction: {
-          to: ROUTER,
-          data: "0x12345678",
-          value: "0",
-          approval: { token: FROM, spender: ROUTER },
-        },
-      },
-    };
-    const original = globalThis.fetch;
-    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-      const url = new URL(String(input));
-      if (!String(url).startsWith(`${base}/api/v2/swap-quote?`)) return original(input, init);
-      expect(url.searchParams.get("walletExecution")).toBe("true");
-      expect(url.searchParams.get("walletOwner")).toBe(SENDER);
-      const followUp = url.searchParams.has("executeRoute");
-      if (followUp) {
-        expect(url.searchParams.get("executeRoute")).toBe(routeId);
-        expect(url.searchParams.get("quoteBlockHash")).toBe(blockHash);
-      }
-      return Promise.resolve(
-        Response.json({
-          blockNumber: 100,
-          blockHash,
-          electric: {
-            status: "quoted",
-            route: {
-              ...electric,
-              ...(followUp && {
-                execution: {
-                  account: ROUTER,
-                  plan: "0x04",
-                  nativeExecutionCost: "0",
-                  approvals: [],
-                },
-              }),
-            },
-          },
-          direct: { status: "quoted", route: direct },
-          velora: { status: "unavailable", reason: "No route" },
-        })
+  it.each([false, true])(
+    "ranks Exact Output by verified debit and retains the cap when the Electric simulation fails: %s",
+    async (electricFails) => {
+      const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
+      vi.stubEnv("FLASHPROFITS_BASE_URL", base);
+      const wallet = await import("../flashprofits-wallet.js");
+      vi.spyOn(wallet, "flashprofitsWallet").mockResolvedValue({
+        kind: "executor",
+        account: ROUTER,
+        interpreter: TO,
+      });
+      const simulation = await import("../flashprofits-simulation.js");
+      vi.spyOn(simulation, "simulateFlashprofitsTrade").mockImplementation(
+        async ({ inputAmount }) => {
+          if (electricFails && inputAmount === 1_005_000n)
+            throw new Error("Electric swap reverted");
+          return {
+            effects: "0x",
+            gas: 60_000n,
+            gasPrice: 1_000_000_000n,
+            gasUsed: 50_000n,
+            approvalGasUsed: 0n,
+            approvalReset: false,
+            setupGasUsed: 0n,
+            sent: inputAmount === 1_005_000n ? 1_004_000n : 1_002_000n,
+            received: 10n ** 18n,
+          };
+        }
       );
-    });
-    const { body } = await call({ mode: "exactOut" });
-    const result = QuoteResponseSchema.parse(body);
-    expect(result.recommendation).toBe("Flashprofits Direct");
-    expect(result.quotes[0]).toMatchObject({
-      provider: "Flashprofits Direct",
-      input_amount_raw: "1002000",
-      max_input_amount_raw: "1006005",
-    });
-  });
+      const blockHash = `0x${"a".repeat(64)}`;
+      const routeId = `0x${"b".repeat(64)}`;
+      const route = (inputAmount: string, maxInputAmount: string) => ({
+        inputAmount,
+        maxInputAmount,
+        deadlineBlock: 103,
+        outputAmount: "1000000000000000000",
+        nodes: [{ token: FROM }, { token: WETH }],
+        legs: [{ inputToken: FROM, outputToken: WETH, inputAmount, source: "pool" }],
+      });
+      const electric = {
+        ...route("1000000", "1005000"),
+        walletExecution: { kind: "amountFlow", routeId },
+      };
+      const direct = {
+        ...route("1001000", "1006005"),
+        walletExecution: {
+          kind: "direct",
+          wallet: SENDER,
+          deadlineTimestamp: 1036,
+          transaction: {
+            to: ROUTER,
+            data: "0x12345678",
+            value: "0",
+            approval: { token: FROM, spender: ROUTER },
+          },
+        },
+      };
+      const original = globalThis.fetch;
+      vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+        const url = new URL(String(input));
+        if (!String(url).startsWith(`${base}/api/v2/swap-quote?`)) return original(input, init);
+        expect(url.searchParams.get("walletExecution")).toBe("true");
+        expect(url.searchParams.get("walletOwner")).toBe(SENDER);
+        const followUp = url.searchParams.has("executeRoute");
+        if (followUp) {
+          expect(url.searchParams.get("executeRoute")).toBe(routeId);
+          expect(url.searchParams.get("quoteBlockHash")).toBe(blockHash);
+        }
+        return Promise.resolve(
+          Response.json({
+            blockNumber: 100,
+            blockHash,
+            electric: {
+              status: "quoted",
+              route: {
+                ...electric,
+                ...(followUp && {
+                  execution: {
+                    account: ROUTER,
+                    plan: "0x04",
+                    nativeExecutionCost: "0",
+                    approvals: [],
+                  },
+                }),
+              },
+            },
+            direct: { status: "quoted", route: direct },
+            velora: { status: "unavailable", reason: "No route" },
+          })
+        );
+      });
+      const { body } = await call({ mode: "exactOut" });
+      const result = QuoteResponseSchema.parse(body);
+      expect(result.recommendation).toBe("Flashprofits Direct");
+      expect(result.quotes[0]).toMatchObject({
+        provider: "Flashprofits Direct",
+        input_amount_raw: "1002000",
+        max_input_amount_raw: "1006005",
+      });
+      if (electricFails) {
+        expect(
+          result.quotes.find(({ provider }) => provider === "Flashprofits Electric")
+        ).toMatchObject({
+          simulation_status: "failed",
+          execution: null,
+        });
+      }
+    }
+  );
 
   it("ranks first trades with deployment gas and keeps the swap unavailable until deployment", async () => {
     const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
