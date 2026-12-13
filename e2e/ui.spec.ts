@@ -183,7 +183,7 @@ test("sets the Flashprofits hop limit with touch controls, keyboard, and direct 
       const url = new URL(request.url());
       return url.pathname === "/api/quote" && url.searchParams.get("maxHops") === String(hops);
     });
-  const initial = quoteRequest(5);
+  const initial = quoteRequest(3);
   await page.goto("/?chainId=1&from=" + FROM + "&to=" + TO + "&amount=100");
   await initial;
   await page.getByRole("button", { name: "Open settings" }).click();
@@ -193,8 +193,8 @@ test("sets the Flashprofits hop limit with touch controls, keyboard, and direct 
   const increase = settings.getByRole("button", { name: "Increase hop limit" });
   const slider = settings.getByRole("slider", { name: "Hop limit slider" });
   const number = settings.getByRole("textbox", { name: "Maximum hops" });
-  await expect(slider).toHaveValue("5");
-  await expect(number).toHaveValue("5");
+  await expect(slider).toHaveValue("3");
+  await expect(number).toHaveValue("3");
   const positions = () =>
     Promise.all([decrease, slider, number, increase].map((control) => control.boundingBox()));
   const before = await positions();
@@ -208,13 +208,13 @@ test("sets the Flashprofits hop limit with touch controls, keyboard, and direct 
 
   const release = deferred<boolean>();
   await page.route(
-    (url) => url.pathname === "/api/quote" && url.searchParams.get("maxHops") === "4",
+    (url) => url.pathname === "/api/quote" && url.searchParams.get("maxHops") === "2",
     async (route) => {
       await release.promise;
       await route.fallback();
     }
   );
-  const lower = quoteRequest(4);
+  const lower = quoteRequest(2);
   try {
     await decrease.click();
     await lower;
@@ -222,9 +222,9 @@ test("sets the Flashprofits hop limit with touch controls, keyboard, and direct 
   } finally {
     release.resolve(true);
   }
-  await expect(number).toHaveValue("4");
+  await expect(number).toHaveValue("2");
   await increase.click();
-  await expect(number).toHaveValue("5");
+  await expect(number).toHaveValue("3");
   await slider.press("Home");
   await expect(number).toHaveValue("1");
   await expect(decrease).toBeDisabled();
