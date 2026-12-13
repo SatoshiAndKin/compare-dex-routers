@@ -4,7 +4,6 @@ import { transactionStore as transactions } from "../lib/stores/transactionStore
 import { comparisonStore } from "../lib/stores/comparisonStore.svelte.js";
 import { walletStore } from "../lib/stores/walletStore.svelte.js";
 import { formStore } from "../lib/stores/formStore.svelte.js";
-import { autoRefreshStore } from "../lib/stores/autoRefreshStore.svelte.js";
 import { makeQuote, makeComparison, SENDER, FROM, TO, ROUTER, deferred } from "./quote-fixture.js";
 
 const get = vi.hoisted(() => vi.fn());
@@ -48,7 +47,6 @@ beforeEach(() => {
   transactions.allowances = {};
   transactions.swapStatus = {};
   transactions.busy = false;
-  autoRefreshStore.stop();
   walletStore.address = SENDER;
   walletStore.chainId = 1;
   walletStore.provider = { request };
@@ -98,7 +96,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   transactions.cancelSwap();
-  autoRefreshStore.stop();
   vi.restoreAllMocks();
 });
 
@@ -212,7 +209,6 @@ describe("quote-bound wallet actions", () => {
   });
   it("uses the connected account, chain, token, and spender for approval", async () => {
     const quote = current();
-    autoRefreshStore.start(15, vi.fn());
     await transactions.approve("spandex", quote);
     expect(sent()).toHaveLength(1);
     expect(sent()[0]?.[0].params).toEqual([
@@ -228,7 +224,6 @@ describe("quote-bound wallet actions", () => {
     ]);
     expect(transactions.getApproveStatus(comparisonStore.quotes[0]!)).toBe("confirmed");
     expect(walletStore.messageTransaction).toEqual({ chainId: 1, hash: HASH });
-    expect(autoRefreshStore.paused).toBe(false);
   });
   it("reads allowance and skips an unnecessary approval", async () => {
     allowance = 100000000n;
@@ -310,7 +305,7 @@ describe("quote-bound wallet actions", () => {
     expect(comparisonStore.workflowProvider).toBeNull();
     expect(walletStore.messageTransaction).toEqual({ chainId: 1, hash: HASH });
   });
-  it("reuses a fresh Flashprofits result and sends the exact tested gas", async () => {
+  it("refreshes even a fresh result and sends the exact tested gas", async () => {
     allowance = 100000000n;
     const execution = makeQuote().execution!;
     const quote = current({
@@ -323,7 +318,11 @@ describe("quote-bound wallet actions", () => {
     await confirmation();
     transactions.confirmSwap();
     await pending;
-    expect(get).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledOnce();
+    expect(get).toHaveBeenCalledWith(
+      "/quote",
+      expect.objectContaining({ params: { query: expect.objectContaining({ provider: "0x" }) } })
+    );
     expect(request.mock.calls.some(([args]) => args.method === "eth_estimateGas")).toBe(false);
     expect(sent()[0]?.[0].params).toEqual([
       expect.objectContaining({ gas: "0x23280", gasPrice: "0x2540be400" }),
@@ -541,6 +540,24 @@ describe("quote-bound wallet actions", () => {
     expect(sent()).toHaveLength(2);
     expect(comparisonStore.workflowProvider).toBeNull();
     expect(comparisonStore.activeQuote?.provider).toBe("0x");
+  });
+  it("keeps the selected quote usable after canceling its pending refresh", async () => {
+    const quote = current({ provider: "curve" });
+    const refresh = deferred<unknown>();
+    get.mockReturnValueOnce(refresh.promise);
+    const pending = transactions.swap("curve", quote);
+    transactions.cancelSwap();
+    expect(get.mock.calls[0]?.[1]?.signal.aborted).toBe(true);
+    refresh.resolve({ data: makeComparison(), response: new Response() });
+    await pending;
+    expect(comparisonStore.activeQuote).toBe(quote);
+    expect(transactions.canStartTrade(quote)).toBe(true);
+
+    const retry = transactions.swap("curve", quote);
+    await confirmation();
+    transactions.cancelSwap();
+    await retry;
+    expect(sent()).toEqual([]);
   });
   it("confirms refreshed calldata and never substitutes another provider", async () => {
     allowance = 100000000n;

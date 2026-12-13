@@ -7,7 +7,7 @@
   import { preferencesStore } from "../stores/preferencesStore.svelte.js";
   import { settingsStore } from "../stores/settingsStore.svelte.js";
   import { formatQuoteRate } from "../quote-rates.js";
-  import AutoRefreshIndicator from "./AutoRefreshIndicator.svelte";
+  import QuoteRefresh from "./QuoteRefresh.svelte";
   import InfoPopover from "./InfoPopover.svelte";
   import TokenSymbol from "./TokenSymbol.svelte";
 
@@ -27,7 +27,7 @@
     gasAdjustedRate?: QuoteResponse["gas_adjusted_rate"];
     stale: boolean;
     dexExpiresAt: number;
-    dexRefresh?: Snippet;
+    dexRefresh?: Snippet<[number]>;
     dexStatus?: Snippet;
     dex?: Snippet;
     onReviewDex?: (potentialElectric: boolean) => boolean;
@@ -79,18 +79,22 @@
     return () => clearInterval(timer);
   });
 
+  const coinbaseQuery = $derived(
+    params && {
+      chainId: params.chainId,
+      from: params.from,
+      to: params.to,
+      amount: params.amount,
+      mode: params.mode,
+    }
+  );
+  const coinbaseTrade = $derived(JSON.stringify(coinbaseQuery));
+
   $effect(() => {
-    const current = params;
+    const trade = coinbaseTrade;
     const assumedFee = preferencesStore.coinbaseTakerFeePercent;
     void revision;
-    const query = current && {
-      chainId: current.chainId,
-      from: current.from,
-      to: current.to,
-      amount: current.amount,
-      mode: current.mode,
-    };
-    const trade = JSON.stringify(query);
+    const query = untrack(() => coinbaseQuery);
     if (trade !== lastTrade) {
       result = null;
       error = "";
@@ -306,7 +310,7 @@
               {#if comparison?.winner === "dex" || comparison?.winner === "tie"}{@render winnerStar()}{/if}
             </span>
           </h3>
-          {@render dexRefresh?.()}
+          {@render dexRefresh?.(now)}
           <InfoPopover label="About DEX prices">
             <strong>DEX comparison includes gas</strong>
             <span>
@@ -380,9 +384,11 @@
                 {#if comparison?.winner === "coinbase" || comparison?.winner === "tie"}{@render winnerStar()}{/if}
               </span>
             </h3>
-            <AutoRefreshIndicator
+            <QuoteRefresh
               label="Refresh estimate"
-              timerLabel="Coinbase auto-refresh"
+              timerLabel="Coinbase estimate age"
+              updatedAt={result ? Date.parse(result.as_of) : null}
+              {now}
               {loading}
               onRefresh={() => revision++}
             />

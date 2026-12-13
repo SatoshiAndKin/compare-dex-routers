@@ -8,7 +8,6 @@ import { formStore } from "../lib/stores/formStore.svelte.js";
 import { comparisonStore } from "../lib/stores/comparisonStore.svelte.js";
 import { walletStore } from "../lib/stores/walletStore.svelte.js";
 import { configStore } from "../lib/stores/configStore.svelte.js";
-import { autoRefreshStore } from "../lib/stores/autoRefreshStore.svelte.js";
 import { transactionStore } from "../lib/stores/transactionStore.svelte.js";
 import type { CompareParams } from "../lib/stores/comparisonStore.svelte.js";
 import { FROM, TO, SENDER, makeComparison, deferred } from "./quote-fixture.js";
@@ -27,7 +26,6 @@ beforeEach(() => {
   comparisonStore.invalidate();
   balanceStore.clear();
   balanceStore.clearCache();
-  autoRefreshStore.stop();
   transactionStore.busy = false;
   walletStore.address = null;
   walletStore.provider = null;
@@ -44,7 +42,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  autoRefreshStore.stop();
   comparisonStore.invalidate();
   vi.useRealTimers();
 });
@@ -90,7 +87,6 @@ describe("mounted comparison lifecycle", () => {
     expect(comparisonStore.quotes).toEqual(makeComparison().quotes);
     expect(comparisonStore.isCurrent(comparisonStore.quotes[0]!)).toBe(false);
     expect(comparisonStore.isLoading).toBe(true);
-    expect(autoRefreshStore.active).toBe(false);
     await tick();
     expect(comparisons()).toHaveLength(2);
     const query = comparisons()[1]?.[1]?.params?.query;
@@ -99,9 +95,8 @@ describe("mounted comparison lifecycle", () => {
       slippageBps: change === "slippage" ? 100 : 50,
       sender: undefined,
     });
-    await tick(15000);
-    expect(comparisons()).toHaveLength(3);
-    expect(comparisons()[2]?.[1]?.params?.query).toEqual(query);
+    await tick(60_000);
+    expect(comparisons()).toHaveLength(2);
   });
   it("retains the selected quote through amount edits, a slow response, and failure", async () => {
     render(CompareForm);
@@ -144,7 +139,7 @@ describe("mounted comparison lifecycle", () => {
     await tick();
     expect(comparisons()).toHaveLength(1);
   });
-  it("pauses requests during a wallet action and refreshes when it ends", async () => {
+  it("loads changed trade inputs after a wallet action ends", async () => {
     render(CompareForm);
     await tick();
     transactionStore.busy = true;
@@ -159,7 +154,7 @@ describe("mounted comparison lifecycle", () => {
   });
 });
 
-it("promotes a newly funded wallet and does not requote for unchanged balance eligibility", async () => {
+it("keeps the quote until a manual refresh after wallet balance changes", async () => {
   let raw = 99999999n;
   const provider = {
     request: vi.fn(async ({ method }: { method: string }) =>
@@ -180,23 +175,18 @@ it("promotes a newly funded wallet and does not requote for unchanged balance el
     );
   };
   await refresh();
-  render(CompareForm);
+  const view = render(CompareForm);
   await tick();
   expect(comparisons()).toHaveLength(1);
   expect(comparisons()[0]?.[1]?.params?.query?.sender).toBeUndefined();
   raw = 100000000n;
   await refresh();
-  await tick();
+  await tick(60_000);
+  expect(comparisons()).toHaveLength(1);
+  await fireEvent.click(view.getByRole("button", { name: "Compare Quotes" }));
+  await tick(0);
   expect(comparisons()).toHaveLength(2);
   expect(comparisons()[1]?.[1]?.params?.query?.sender).toBe(SENDER);
-  await refresh();
-  await tick();
-  expect(comparisons()).toHaveLength(2);
-  raw = 0n;
-  await refresh();
-  await tick();
-  expect(comparisons()).toHaveLength(3);
-  expect(comparisons()[2]?.[1]?.params?.query?.sender).toBeUndefined();
 });
 
 it("waits for a manual balance refresh before sending a previously funded account", async () => {
@@ -325,7 +315,6 @@ describe("direct native conversion", () => {
           ],
         ]);
         expect(comparisons()).toEqual([]);
-        expect(autoRefreshStore.active).toBe(false);
         view.unmount();
       }
     }

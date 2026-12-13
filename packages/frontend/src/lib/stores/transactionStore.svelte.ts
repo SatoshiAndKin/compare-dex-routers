@@ -19,7 +19,6 @@ import { NATIVE_TOKEN, isNativeToken } from "../native.js";
 import { balanceStore } from "./balanceStore.svelte.js";
 import { comparisonStore, type Quote } from "./comparisonStore.svelte.js";
 import { walletStore, type EIP1193Provider } from "./walletStore.svelte.js";
-import { autoRefreshStore } from "./autoRefreshStore.svelte.js";
 import { formStore } from "./formStore.svelte.js";
 import {
   conversionInputToken,
@@ -294,7 +293,7 @@ class TransactionStore {
   }
 
   cancelSwap(): void {
-    if (this.swapConfirmation?.refreshing) comparisonStore.cancel();
+    if (this.swapConfirmation?.refreshing) comparisonStore.cancelProviderRefresh();
     this.finishConfirmation(false);
     comparisonStore.releaseWorkflow();
   }
@@ -330,7 +329,6 @@ class TransactionStore {
   private start(keepRefresh = false): boolean {
     if (this.busy) return false;
     this.busy = true;
-    autoRefreshStore.pause();
     if (!keepRefresh && comparisonStore.isLoading) comparisonStore.cancel();
     return true;
   }
@@ -353,7 +351,6 @@ class TransactionStore {
   private finish(): void {
     this.tradeProgress = null;
     this.busy = false;
-    autoRefreshStore.resume();
   }
   private requestConnection(): void {
     walletStore.requestMenu();
@@ -748,7 +745,7 @@ class TransactionStore {
     let preparing = true;
     let key = quoteKey(quote);
     try {
-      quote = await this.refreshQuote(quote, provider, trade.pendingRefresh);
+      quote = await this.refreshQuote(quote, provider, null, true);
       if (!this.swapConfirmation) return;
       key = quoteKey(quote);
       preparing = false;

@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { autoRefreshStore } from "../stores/autoRefreshStore.svelte.js";
-
   let {
     label,
     timerLabel,
     loading,
+    updatedAt,
+    now,
     disabled = false,
     form,
     onRefresh,
@@ -12,10 +12,21 @@
     label: string;
     timerLabel: string;
     loading: boolean;
+    updatedAt: number | null;
+    now: number;
     disabled?: boolean;
     form?: string;
     onRefresh?: () => void;
   } = $props();
+
+  const age = $derived.by(() => {
+    if (updatedAt === null) return "—";
+    const seconds = Math.max(0, Math.floor((now - updatedAt) / 1000));
+    if (seconds < 60) return `${seconds}s ago`;
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `${minutes}:${String(seconds % 60).padStart(2, "0")} ago`;
+    return `${Math.floor(minutes / 60)}h ago`;
+  });
 </script>
 
 <div class="refresh-control">
@@ -44,11 +55,8 @@
       <path d="M20 4v5h-5m5 0a8 8 0 1 0 0 6" />
     </svg>
   </button>
-  <span class="refresh-countdown" role="timer" aria-label={timerLabel}>
-    {#if loading}…
-    {:else if autoRefreshStore.paused}Paused
-    {:else if autoRefreshStore.active}{autoRefreshStore.countdown}s
-    {:else}—{/if}
+  <span class="quote-age" role="timer" aria-label={timerLabel}>
+    {age}
   </span>
 </div>
 
@@ -76,9 +84,10 @@
     opacity: 0.5;
     cursor: default;
   }
-  .refresh-countdown {
-    width: 2.5rem;
+  .quote-age {
+    width: 10ch;
     font: 0.6875rem monospace;
     text-align: center;
+    white-space: nowrap;
   }
 </style>

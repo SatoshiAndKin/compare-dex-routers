@@ -165,7 +165,7 @@ A Svelte 5 SPA built with Vite. In production it is served as static files by ng
 | `SettingsModal.svelte`          | Token-list management and wallet RPC guidance             |
 | `UnrecognizedTokenModal.svelte` | Warning for unknown token addresses                       |
 | `ChainMismatchWarning.svelte`   | Warning when wallet chain differs from selected chain     |
-| `AutoRefreshIndicator.svelte`   | Visual indicator for auto-refresh countdown               |
+| `QuoteRefresh.svelte`           | Manual refresh control and quote age                      |
 | `ThemeToggle.svelte`            | Light/dark theme toggle                                   |
 
 Transaction status links carry the submitted chain ID and full hash. Explorer
@@ -191,7 +191,6 @@ All stores use Svelte 5 runes (`$state`, `$derived`).
 | `settingsStore.svelte.ts`    | Settings dialog visibility; private RPC guidance stays in the wallet flow |
 | `preferencesStore.svelte.ts` | Persisted user preferences (localStorage)                                 |
 | `themeStore.svelte.ts`       | Theme state (light/dark)                                                  |
-| `autoRefreshStore.svelte.ts` | Auto-refresh timer for quotes                                             |
 | `configStore.svelte.ts`      | Backend feature-flag state                                                |
 | `urlSync.svelte.ts`          | Two-way URL ↔ form state synchronization                                  |
 
@@ -238,7 +237,7 @@ wallet simulation fails, and the response has no recommended route.
 5. The API filters failed quotes and simulations, formats the common `Quote` schema, and computes the recommendation using exact integer arithmetic and the chain's native asset.
 6. The SPA displays one recommended quote and an expandable list of provider results and failures. A request sequence prevents older responses from changing current state.
 7. A preview has no execution data. Connecting a wallet obtains a fresh quote for that account.
-8. Approval and swap operations check the current quote, form, provider, account, chain, and allowance before sending through the wallet RPC. Context changes cancel confirmation. Auto-refresh pauses during the operation and requests a fresh quote afterward.
+8. Approval and swap operations check the current quote, form, provider, account, chain, and allowance before sending through the wallet RPC. Context changes cancel confirmation. Swap refreshes the selected provider before confirmation. The main quote list shows the age of the comparison and offers a manual refresh.
 
 ## Deployment
 

@@ -3,7 +3,6 @@ import { preferencesStore } from "./preferencesStore.svelte.js";
 import { configStore } from "./configStore.svelte.js";
 import { tokensStore } from "./tokensStore.svelte.js";
 import { comparisonStore } from "./comparisonStore.svelte.js";
-import { autoRefreshStore } from "./autoRefreshStore.svelte.js";
 
 export function applyDefaults(): void {
   const chainId = formStore.chainId;
@@ -19,7 +18,6 @@ export function selectChain(chainId: number): void {
   if (chainId === formStore.chainId) return;
   preferencesStore.saveForChain(formStore.chainId);
   comparisonStore.invalidate();
-  autoRefreshStore.stop();
   formStore.fromToken = null;
   formStore.toToken = null;
   formStore.chainId = chainId;

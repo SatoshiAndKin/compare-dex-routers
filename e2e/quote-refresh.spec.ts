@@ -80,8 +80,8 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
     const dex = page.getByRole("region", { name: "DEX router quotes" });
     const status = dex.getByRole("status", { name: "Quote loading status" });
     await expect(status).toHaveText("Refreshing…");
-    const timer = dex.getByRole("timer", { name: "DEX auto-refresh" });
-    await expect(timer).toHaveText("…");
+    const timer = dex.getByRole("timer", { name: "DEX quote age" });
+    await expect(timer).toHaveText(/^\d+s ago$/);
     await requested;
     await expect(amount).toHaveValue("");
     await expect(amount).toHaveAttribute("placeholder", "Loading…");
@@ -102,7 +102,7 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
     }
     expect(await position()).toEqual(before);
     release.resolve(true);
-    await expect(timer).toHaveText(/^\d+s$/);
+    await expect(timer).toHaveText(/^\d+s ago$/);
     await expect(page.locator(".quote-refresh-spinner")).toHaveCount(0);
     if (connected) {
       await expect(approved ? swap : approve).toBeEnabled();
@@ -115,13 +115,17 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
 }
 
 for (const action of ["Approve", "Swap"] as const) {
-  test(`can start ${action} while an automatic wallet quote is refreshing`, async ({ page }) => {
+  const testName =
+    action === "Swap"
+      ? "refreshes only the selected route before swap confirmation"
+      : "can start approval while a manual wallet quote is refreshing";
+  test(testName, async ({ page }) => {
     await page.clock.install();
     await fixture(page);
     const quote = deferred<boolean>();
     const wallet = deferred<boolean>();
     let promptRequested = false;
-    let requests = 0;
+    const requests: (string | null)[] = [];
     await installWallet(page, 1, SENDER, async (method, params) => {
       if (method === "eth_call")
         return (params[0] as { data: string }).data.startsWith("0x70a08231")
@@ -146,16 +150,23 @@ for (const action of ["Approve", "Swap"] as const) {
       name: action === "Approve" ? "Approve token spending" : "Execute swap",
     });
     await expect(actionButton).toBeEnabled();
+    const isSwap = action === "Swap";
+    await page.locator("details.provider-list summary").click();
+    await page.getByRole("button", { name: "Select curve" }).click();
+    await expect(actionButton).toBeEnabled();
     await page.route("**/api/quote?**", async (route) => {
-      requests++;
+      requests.push(new URL(route.request().url()).searchParams.get("provider"));
       await quote.promise;
       await route.fallback();
     });
     const requested = page.waitForRequest((request) => request.url().includes("/api/quote?"));
-    await page.clock.runFor(15_000);
-    await requested;
-    await expect(actionButton).toBeEnabled();
+    if (!isSwap) {
+      await page.getByRole("button", { name: "Refresh DEX quotes" }).click();
+      await requested;
+      await expect(actionButton).toBeEnabled();
+    }
     await actionButton.click();
+    await requested;
     expect(promptRequested).toBe(false);
 
     if (action === "Swap") {
@@ -176,9 +187,11 @@ for (const action of ["Approve", "Swap"] as const) {
       `Confirm ${action === "Approve" ? "approval" : "swap"} in your wallet.`
     );
     await expect.poll(() => promptRequested).toBe(true);
-    expect(requests).toBe(1);
+    expect(requests).toEqual([isSwap ? "curve" : null]);
     wallet.resolve(true);
     await expect(page.locator(".wallet-check")).not.toContainText("in your wallet");
+    await page.clock.runFor(16_000);
+    expect(requests).toEqual([isSwap ? "curve" : null]);
   });
 }
 
