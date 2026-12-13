@@ -83,7 +83,7 @@ const QuoteQuerySchema = z.object({
     .optional()
     .openapi({
       param: { name: "maxHops", in: "query" },
-      description: "Maximum swaps per Flashprofits route on Ethereum. Defaults to 5 when omitted.",
+      description: "Maximum swaps per Flashprofits route on Ethereum. Defaults to 3 when omitted.",
       example: 3,
     }),
   sender: AddressSchema.optional().openapi({

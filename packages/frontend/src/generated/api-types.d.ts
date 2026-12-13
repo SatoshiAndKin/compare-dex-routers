@@ -663,7 +663,7 @@ export interface operations {
         amount: string;
         /** @description Slippage tolerance in basis points */
         slippageBps?: number | null;
-        /** @description Maximum swaps per Flashprofits route on Ethereum. Defaults to 5 when omitted. */
+        /** @description Maximum swaps per Flashprofits route on Ethereum. Defaults to 3 when omitted. */
         maxHops?: number;
         /** @description Account bound to execution data. Omit for a preview with no execution data. */
         sender?: string;

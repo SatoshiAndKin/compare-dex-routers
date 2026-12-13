@@ -16,7 +16,7 @@ import type { TokenInfo } from "./formStore.svelte.js";
 const PREFERENCES_KEY = "compare-dex-preferences";
 const DEFAULT_DEFILLAMA_WARNING_BPS = 50;
 export const MIN_QUOTE_HOPS = 1;
-const DEFAULT_QUOTE_HOPS = 5;
+const DEFAULT_QUOTE_HOPS = 3;
 export const MAX_QUOTE_HOPS = 8;
 export const DEFAULT_COINBASE_TAKER_FEE_PERCENT = "0.9";
 
