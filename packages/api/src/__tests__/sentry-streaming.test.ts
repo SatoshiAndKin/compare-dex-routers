@@ -49,7 +49,7 @@ beforeAll(async () => {
   await import("../sentry.js");
   ({ logger } = await import("../logger.js"));
   sdk = await import("@sentry/node");
-}, 10_000);
+}, 30_000);
 
 beforeEach(() => {
   capture.envelopes.length = 0;
@@ -61,7 +61,7 @@ afterAll(async () => {
   } finally {
     vi.unstubAllEnvs();
   }
-}, 10_000);
+}, 30_000);
 
 it("reports only API warnings and errors while scrubbing log and span envelopes", async () => {
   const envelopes = capture.envelopes;

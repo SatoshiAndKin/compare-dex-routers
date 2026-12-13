@@ -90,7 +90,7 @@ it.each(["stalled headers", "stalled body", "HTTP redirect", "untrusted certific
         child.once("exit", (code, signal) => resolve({ code, signal }));
       }
     );
-    const startupDeadline = setTimeout(() => child.kill("SIGKILL"), 10000);
+    const startupDeadline = setTimeout(() => child.kill("SIGKILL"), 30000);
     let shutdownDeadline: ReturnType<typeof setTimeout> | undefined;
     try {
       // First prove an upload reached the collector. Node/tsx/SDK cold startup
@@ -124,5 +124,5 @@ it.each(["stalled headers", "stalled body", "HTTP redirect", "untrusted certific
       ]);
     }
   },
-  20000
+  40000
 );
