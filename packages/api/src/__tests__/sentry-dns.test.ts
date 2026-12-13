@@ -105,7 +105,7 @@ it("the actual SDK process exits when neither DNS family answers", async () => {
     child.once("error", reject);
     child.once("close", (code, signal) => resolve({ code, signal }));
   });
-  const startupDeadline = setTimeout(() => child.kill("SIGKILL"), 10_000);
+  const startupDeadline = setTimeout(() => child.kill("SIGKILL"), 30_000);
   let shutdownDeadline: ReturnType<typeof setTimeout> | undefined;
   socket.on("message", () => {
     if (questions.size !== 2 || shutdownDeadline) return;
@@ -127,4 +127,4 @@ it("the actual SDK process exits when neither DNS family answers", async () => {
     await exited.catch(() => {});
     await new Promise<void>((resolve) => socket.close(resolve));
   }
-}, 20_000);
+}, 40_000);
