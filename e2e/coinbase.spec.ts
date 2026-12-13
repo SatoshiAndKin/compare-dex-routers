@@ -302,8 +302,10 @@ test("keeps DEX expiry after refreshing Coinbase during a pending approval", asy
     await expect.poll(() => waiting).toBe(true);
     const dex = page.getByRole("region", { name: "DEX router quotes" });
     await expect(dex.getByRole("button", { name: "Refresh DEX quotes" })).toBeDisabled();
-    await expect(dex.getByRole("timer", { name: "DEX auto-refresh" })).toHaveText("Paused");
-    await expect(panel.getByRole("timer", { name: "Coinbase auto-refresh" })).toHaveText("Paused");
+    await expect(dex.getByRole("timer", { name: "DEX quote age" })).toHaveText(/^\d+s ago$/);
+    await expect(panel.getByRole("timer", { name: "Coinbase estimate age" })).toHaveText(
+      /^\d+s ago$/
+    );
     await expect(dex.getByRole("img", { name: "Better quoted price" })).toHaveText("⭐");
     const before = dexRequests;
     const refresh = panel.getByRole("button", { name: "Refresh estimate" });
@@ -347,30 +349,34 @@ test("keeps DEX expiry after refreshing Coinbase during a pending approval", asy
   }
 });
 
-test("counts down to the scheduled Coinbase refresh and updates the price in place", async ({
-  page,
-}) => {
+test("ages both prices and only updates them on request", async ({ page }) => {
   const start = new Date("2026-01-01T00:00:00Z");
   await page.clock.install({ time: start });
   await page.clock.pauseAt(start.getTime() + 60_000);
   await fixture(page);
   await mockCoinbase(page);
+  let quoteRequests = 0;
+  let estimateRequests = 0;
+  page.on("request", (request) => {
+    if (request.url().includes("/api/quote?")) quoteRequests++;
+    if (request.url().includes("/api/coinbase-estimate?")) estimateRequests++;
+  });
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
   // The form schedules its debounce after the mocked config and token metadata arrive.
   await expect(page.getByRole("button", { name: "Comparing…", exact: true })).toBeVisible();
   await page.clock.runFor(1_000);
   const panel = page.getByRole("region", { name: "Coinbase Advanced estimate" });
   const refresh = panel.getByRole("button", { name: "Refresh estimate" });
-  const timer = panel.getByRole("timer", { name: "Coinbase auto-refresh" });
+  const timer = panel.getByRole("timer", { name: "Coinbase estimate age" });
   const dex = page.getByRole("region", { name: "DEX router quotes" });
   const dexRefresh = dex.locator("header").getByRole("button", { name: "Refresh DEX quotes" });
-  const dexTimer = dex.getByRole("timer", { name: "DEX auto-refresh" });
+  const dexTimer = dex.getByRole("timer", { name: "DEX quote age" });
   const dexLead = dex.getByText("0.03% more value vs 0x", { exact: true });
   const rates = panel.getByRole("group", { name: "Coinbase average trade price" });
   await expect(rates).toContainText("1 USDC = 0.991 USDT");
   await expect(dexLead).toBeVisible();
-  await expect(timer).toHaveText("15s");
-  await expect(dexTimer).toHaveText("15s");
+  await expect(timer).toHaveText("0s ago");
+  await expect(dexTimer).toHaveText("0s ago");
   const refreshIcon = refresh.locator("svg path");
   const iconPath = await refreshIcon.getAttribute("d");
   expect(iconPath).toBeTruthy();
@@ -390,24 +396,33 @@ test("counts down to the scheduled Coinbase refresh and updates the price in pla
       page.locator(".quote-card").boundingBox(),
     ]);
   const before = await positions();
-  await page.clock.runFor(6_000);
-  await expect(timer).toHaveText("9s");
-  await expect(dexTimer).toHaveText("9s");
+  await page.clock.runFor(20_000);
+  await expect(timer).toHaveText("20s ago");
+  await expect(dexTimer).toHaveText("20s ago");
+  await expect(rates).toContainText("1 USDC = 0.991 USDT");
+  expect(quoteRequests).toBe(1);
+  expect(estimateRequests).toBe(1);
   expect(await positions()).toEqual(before);
   const pending = deferred<undefined>();
   try {
     await mockCoinbase(page, "99.099999", () => pending.promise);
-    await page.clock.runFor(9_000);
+    await refresh.click();
     await expect(refresh).toBeDisabled();
-    await expect(timer).toHaveText("…");
+    await expect(timer).toHaveText("20s ago");
     await expect(dexLead).toHaveCount(0);
     await expect(rates).toContainText("1 USDC = 0.991 USDT");
     expect(await positions()).toEqual(before);
     pending.resolve(undefined);
     await expect(panel).toContainText("99.099999 USDT");
-    await expect(timer).toHaveText("15s");
+    await expect(timer).toHaveText("0s ago");
     await expect(dexLead).toBeVisible();
+    expect(quoteRequests).toBe(1);
+    expect(estimateRequests).toBe(2);
     expect(await positions()).toEqual(before);
+    await dexRefresh.click();
+    await expect(dexTimer).toHaveText("0s ago");
+    expect(quoteRequests).toBe(2);
+    expect(estimateRequests).toBe(2);
   } finally {
     pending.resolve(undefined);
   }

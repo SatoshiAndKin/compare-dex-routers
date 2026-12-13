@@ -65,7 +65,7 @@ Open `http://localhost:5173` to use the UI. The API defaults to port 3100. If `.
 - Token autocomplete from built-in and custom tokenlists, with source labels when symbols collide
 - Wallet connection via ERC-6963 discovery with `window.ethereum` fallback
 - Approve + Swap flow with chain switching and transaction status tracking
-- Auto-refreshing quotes (15s countdown, pauses during transactions)
+- Quote age and manual refresh. Swap refreshes the selected route before confirmation.
 - Server recommendation from token amounts, simulated gas use, and chain-native RPC gas prices
 - MEV protection guidance (Flashbots Protect on Ethereum, sequencer details on L2s)
 - Slippage presets (10, 50, 100, 300 bps) plus custom input

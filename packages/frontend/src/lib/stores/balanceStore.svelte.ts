@@ -52,6 +52,7 @@ class BalanceStore {
     outputToken: string | null;
   } | null = null;
   private updatedAt = 0;
+  private pending: Promise<void> | undefined;
 
   inputBalance(
     provider: EIP1193Provider | null,
@@ -80,16 +81,16 @@ class BalanceStore {
     force = false
   ): Promise<void> | undefined {
     if (force) this.clearCache();
+    if (!force && this.inputBalance(provider, account, chainId, fromToken.address) !== null) return;
     if (
       !force &&
-      (this.inputBalance(provider, account, chainId, fromToken.address) !== null ||
-        (this.from.status === "loading" &&
-          this.context?.provider === provider &&
-          this.context.account === account.toLowerCase() &&
-          this.context.chainId === chainId &&
-          this.context.token === canonicalToken(fromToken.address).toLowerCase()))
+      this.from.status === "loading" &&
+      this.context?.provider === provider &&
+      this.context.account === account.toLowerCase() &&
+      this.context.chainId === chainId &&
+      this.context.token === canonicalToken(fromToken.address).toLowerCase()
     )
-      return;
+      return this.pending;
     return this.fetchBalances(provider, account, chainId, fromToken, toToken);
   }
   from = $state<BalanceState>({ status: "idle", raw: null, decimals: null });
@@ -106,7 +107,18 @@ class BalanceStore {
       : null;
   }
 
-  async fetchBalances(
+  fetchBalances(
+    provider: EIP1193Provider,
+    account: string,
+    chainId: number,
+    fromToken: TokenRef | null,
+    toToken: TokenRef | null
+  ): Promise<void> {
+    this.pending = this.loadBalances(provider, account, chainId, fromToken, toToken);
+    return this.pending;
+  }
+
+  private async loadBalances(
     provider: EIP1193Provider,
     account: string,
     chainId: number,
@@ -184,6 +196,7 @@ class BalanceStore {
   clear(): void {
     this.sequence++;
     this.context = null;
+    this.pending = undefined;
     this.updatedAt = 0;
     this.from = { status: "idle", raw: null, decimals: null };
     this.to = { status: "idle", raw: null, decimals: null };

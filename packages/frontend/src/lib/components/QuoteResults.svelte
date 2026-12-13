@@ -1,13 +1,12 @@
 <script lang="ts">
   import { comparisonStore } from "../stores/comparisonStore.svelte.js";
   import { transactionStore } from "../stores/transactionStore.svelte.js";
-  import { autoRefreshStore } from "../stores/autoRefreshStore.svelte.js";
   import { formStore } from "../stores/formStore.svelte.js";
   import VenueComparison from "./VenueComparison.svelte";
   import QuoteCard from "./QuoteCard.svelte";
   import QuoteSimulation from "./QuoteSimulation.svelte";
   import QuoteCosts from "./QuoteCosts.svelte";
-  import AutoRefreshIndicator from "./AutoRefreshIndicator.svelte";
+  import QuoteRefresh from "./QuoteRefresh.svelte";
   import DisclosureChevron from "./DisclosureChevron.svelte";
   import { positiveSlippageLabel } from "../positive-slippage.js";
 
@@ -59,10 +58,12 @@
         return false;
       }}
     >
-      {#snippet dexRefresh()}
-        <AutoRefreshIndicator
+      {#snippet dexRefresh(now)}
+        <QuoteRefresh
           label="Refresh DEX quotes"
-          timerLabel="DEX auto-refresh"
+          timerLabel="DEX quote age"
+          updatedAt={comparisonStore.updatedAt}
+          {now}
           loading={comparisonStore.isLoading}
           disabled={!formStore.canSubmit || transactionStore.busy}
           form="compare-form"
@@ -74,10 +75,6 @@
             {comparisonStore.quotes.length ? "Refreshing…" : "Loading provider prices…"}
           {:else if comparisonStore.isStale && !comparisonStore.error}
             Previous quote. Enter a valid trade to refresh.
-          {:else if autoRefreshStore.errorMessage}
-            <span class="refresh-error">{autoRefreshStore.errorMessage}</span>
-          {:else if autoRefreshStore.paused}
-            Waiting for transaction.
           {:else if comparisonStore.quotes.length && !comparisonStore.recommendation}
             {comparisonStore.recommendationReason ?? "No verified route"}
           {/if}
@@ -214,10 +211,6 @@
   .quote-status {
     color: var(--text-muted);
     font-size: 0.75rem;
-  }
-  .refresh-error {
-    color: var(--red, #cc0000);
-    font-weight: 600;
   }
 
   .provider-list {

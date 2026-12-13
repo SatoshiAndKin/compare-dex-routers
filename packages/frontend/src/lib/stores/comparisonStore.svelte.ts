@@ -62,7 +62,7 @@ class ComparisonStore {
       this.recommendationReason !== null
   );
   private providerExpiry = new WeakMap<Quote, number>();
-  private updatedAt = $state<number | null>(null);
+  updatedAt = $state<number | null>(null);
   expiresAt = $derived(this.updatedAt === null ? 0 : this.updatedAt + 30_000);
   private abortController: AbortController | null = null;
   private sequence = 0;
@@ -152,6 +152,10 @@ class ComparisonStore {
       params.mode === quote.mode
       ? spender
       : undefined;
+  }
+
+  cancelProviderRefresh(): void {
+    this.abortController?.abort();
   }
 
   async refreshProvider(quote: Quote): Promise<Quote> {
@@ -267,7 +271,7 @@ class ComparisonStore {
         !data.quotes.some((quote) => quote.provider === this.workflowProvider)
       )
         this.routeChoiceRequired = true;
-      this.updatedAt = Date.now();
+      this.updatedAt = data.quotes.length ? Date.now() : null;
       this.isStale = false;
     } catch (error) {
       if (sequence !== this.sequence || controller.signal.aborted) return;

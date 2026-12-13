@@ -11,12 +11,10 @@
   } from "../stores/comparisonStore.svelte.js";
   import { updateUrl } from "../stores/urlSync.svelte.js";
   import { preferencesStore } from "../stores/preferencesStore.svelte.js";
-  import { autoRefreshStore, AUTO_REFRESH_SECONDS } from "../stores/autoRefreshStore.svelte.js";
   import { walletStore } from "../stores/walletStore.svelte.js";
   import { balanceStore } from "../stores/balanceStore.svelte.js";
   import { onDestroy, untrack, tick, type Snippet } from "svelte";
   import { transactionStore } from "../stores/transactionStore.svelte.js";
-  import { canQuoteWallet } from "../quote-preview.js";
   import { exactAmount, isNativeToken } from "../native.js";
   import { conversionTransaction, estimateConversionGas } from "../native-conversion.js";
   import {
@@ -37,7 +35,7 @@
   const SELL_BALANCE_PERCENTAGES = [25, 50, 75] as const;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let generation = 0;
-  let wasBusy = false;
+  let compareAfterTransaction = false;
   const conversion = $derived(formStore.nativeConversion);
   const actionLabel = $derived.by(() => {
     if (!conversion) return comparisonStore.isLoading ? "Comparing…" : "Compare Quotes";
@@ -74,11 +72,11 @@
     void provider;
     untrack(() => {
       generation++;
+      compareAfterTransaction = false;
       clearTimer();
       transactionStore.invalidate();
       comparisonStore.invalidate(!isConversion);
       comparisonStore.isLoading = params !== null;
-      autoRefreshStore.stop();
       if (params)
         timer = setTimeout(() => {
           void runCompare(params, generation);
@@ -88,21 +86,19 @@
   });
 
   $effect(() => {
-    const busy = transactionStore.busy;
-    if (wasBusy && !busy)
+    if (!transactionStore.busy)
       untrack(() => {
-        clearTimer();
+        if (!compareAfterTransaction) return;
+        compareAfterTransaction = false;
         const params = currentParams();
         if (params) void runCompare(params, generation);
       });
-    wasBusy = busy;
   });
 
   onDestroy(() => {
     generation++;
     clearTimer();
     comparisonStore.invalidate();
-    autoRefreshStore.stop();
     transactionStore.invalidate();
   });
 
@@ -116,57 +112,16 @@
     );
   }
 
-  // A completed balance read can promote a preview without invalidating a route workflow.
-  let lastEligibility = "";
-  $effect(() => {
-    const status = balanceStore.from.status;
-    const raw = balanceStore.from.raw;
-    void status;
-    void raw;
-    untrack(() => {
-      const params = currentParams();
-      if (!params || transactionStore.busy || status === "loading") return;
-      const balance = inputBalance();
-      const eligible =
-        params.mode === "exactIn"
-          ? canQuoteWallet(params, balance, formStore.fromToken!.decimals!)
-          : balance !== null &&
-            comparisonStore.quotes.some(
-              (quote) =>
-                quote.chainId === params.chainId &&
-                quote.from.toLowerCase() === params.from.toLowerCase() &&
-                quote.to.toLowerCase() === params.to.toLowerCase() &&
-                quote.mode === params.mode &&
-                quote.amount === params.amount &&
-                BigInt(quote.input_amount_raw) <= balance
-            );
-      const key = `${params.sender}:${params.chainId}:${params.from}:${params.amount}:${params.mode}:${eligible}`;
-      if (
-        key === lastEligibility &&
-        !(
-          eligible &&
-          !comparisonStore.isLoading &&
-          comparisonStore.quotes.length > 0 &&
-          comparisonStore.quotes.every((quote) => quote.sender === null)
-        )
-      )
-        return;
-      lastEligibility = key;
-      if (comparisonStore.isLoading) return;
-      comparisonStore.isStale = true;
-      comparisonStore.isLoading = true;
-      clearTimer();
-      timer = setTimeout(() => void runCompare(params, generation), AUTO_COMPARE_DELAY_MS);
-    });
-  });
-
   async function runCompare(
     params: CompareParams,
     epoch: number,
     forceBalance = false
   ): Promise<void> {
-    if (epoch !== generation || transactionStore.busy) return;
-    autoRefreshStore.stop();
+    if (epoch !== generation) return;
+    if (transactionStore.busy) {
+      compareAfterTransaction = true;
+      return;
+    }
     updateUrl(params);
     preferencesStore.saveForChain(params.chainId);
     const token = formStore.fromToken;
@@ -178,7 +133,9 @@
       token?.decimals !== null &&
       token
     ) {
-      const refreshed = balanceStore.refresh(
+      comparisonStore.isStale = true;
+      comparisonStore.isLoading = true;
+      await balanceStore.refresh(
         walletStore.provider,
         params.sender,
         params.chainId,
@@ -188,22 +145,13 @@
           : null,
         forceBalance
       );
-      if (forceBalance) {
-        comparisonStore.isStale = true;
-        comparisonStore.isLoading = true;
-        await refreshed;
-        if (epoch !== generation || transactionStore.busy) return;
+      if (epoch !== generation) return;
+      if (transactionStore.busy) {
+        compareAfterTransaction = true;
+        return;
       }
     }
     await comparisonStore.compare(params, { read: inputBalance, decimals: token?.decimals ?? 18 });
-    if (epoch !== generation || transactionStore.busy) return;
-    autoRefreshStore.start(AUTO_REFRESH_SECONDS, () => {
-      const current = currentParams();
-      if (current) void runCompare(current, epoch);
-    });
-    if (comparisonStore.quotes.length === 0) {
-      autoRefreshStore.setErrorMessage("Quote request failed. The next refresh will retry.");
-    }
   }
 
   let fillingBalance = $state(false);
