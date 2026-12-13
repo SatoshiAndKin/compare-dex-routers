@@ -460,7 +460,8 @@ describe("unified quote contract", () => {
     const remote = vi.fn((url: URL) => {
       const routeId = `0x${"b".repeat(64)}`;
       const followUp = url.searchParams.has("executeRoute");
-      expect(url.searchParams.get("executionAccount")).toBe(followUp ? ROUTER : null);
+      expect(url.searchParams.get("executionAccount")).toBe(ROUTER);
+      expect(followUp).toBe(false);
       return Response.json({
         blockNumber: 100,
         blockHash: `0x${"a".repeat(64)}`,
@@ -472,9 +473,7 @@ describe("unified quote contract", () => {
             nodes: [{ token: FROM }, { token: WETH }],
             legs: [{ inputToken: FROM, outputToken: WETH, inputAmount: "1000000", source: "pool" }],
             walletExecution: { kind: "amountFlow", routeId },
-            ...(followUp && {
-              execution: { account: ROUTER, plan: "0x12", nativeExecutionCost: "0", approvals: [] },
-            }),
+            execution: { account: ROUTER, plan: "0x12", nativeExecutionCost: "0", approvals: [] },
           },
         },
         direct: { status: "unavailable", reason: "No route" },

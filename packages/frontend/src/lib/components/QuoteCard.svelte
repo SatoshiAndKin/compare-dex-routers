@@ -162,17 +162,23 @@
                 disabled={transactionStore.busy || !transactionStore.canSetUp(quote)}
                 onclick={handleSetUp}
               >
-                Deploy and set up Flashprofits
+                {quote.wallet_setup.contract.kind === "permit2"
+                  ? "Set up Permit2"
+                  : "Deploy and set up Flashprofits"}
               </button>
             </div>
             <p class="wallet-check">
               {quote.wallet_setup.contract.kind === "shared"
                 ? `Next: deploy the ${quote.wallet_setup.contract.label}. Your wallet pays gas.`
-                : "Next: create your wallet executor. Your wallet pays gas."}
+                : quote.wallet_setup.contract.kind === "permit2"
+                  ? quote.wallet_setup.contract.step === "reset"
+                    ? "Next: reset the token allowance for Permit2."
+                    : quote.wallet_setup.contract.step === "token"
+                      ? "Next: approve the input token for Permit2."
+                      : "Next: authorize the Uniswap router for this amount."
+                  : "Next: create your wallet executor. Your wallet pays gas."}
               {#if quote.setup_gas_cost_native != null}
-                {quote.gas_cost_native === null
-                  ? "Next step gas estimate:"
-                  : "Deployment gas estimate:"}
+                {quote.gas_cost_native === null ? "Next step gas estimate:" : "Setup gas estimate:"}
                 {quote.setup_gas_cost_native}
                 {quote.native_currency}{quote.setup_gas_cost_usd == null
                   ? ""

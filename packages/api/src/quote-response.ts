@@ -63,6 +63,14 @@ const QuoteSchema = z.object({
           deployer_code_hash: z.string().regex(/^0x[a-f0-9]{64}$/i),
         }),
         z.object({ kind: z.literal("executor"), address, interpreter: address }),
+        z.object({
+          kind: z.literal("permit2"),
+          step: z.enum(["reset", "token", "router"]),
+          token: address,
+          spender: address,
+          amount: quantity,
+          deadline: z.number().int().positive(),
+        }),
       ]),
     })
     .optional(),
@@ -90,7 +98,7 @@ const QuoteSchema = z.object({
     .nullable()
     .optional()
     .describe(
-      "Gas units for required deployments when the first trade is simulated, or the next setup step when only that step can be estimated"
+      "Gas units for required wallet setup when the first trade is simulated, or the next setup step when only that step can be estimated"
     ),
   setup_gas_cost_native: nativeValue.optional(),
   setup_gas_cost_usd: nativeValue.optional(),
