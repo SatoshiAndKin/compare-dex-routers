@@ -431,7 +431,7 @@ describe("unified quote contract", () => {
     }
   );
 
-  it("ranks first trades with deployment gas and keeps the swap unavailable until deployment", async () => {
+  it.each([220_000n, 0n])("excludes setup gas from ranking (%s units)", async (setupGasUsed) => {
     const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
     vi.stubEnv("FLASHPROFITS_BASE_URL", base);
     const wallet = await import("../flashprofits-wallet.js");
@@ -452,7 +452,7 @@ describe("unified quote contract", () => {
       gasPrice: 1_000_000_000n,
       gasUsed: 50_000n,
       approvalGasUsed: 45_000n,
-      setupGasUsed: 220_000n,
+      setupGasUsed,
       approvalReset: false,
       sent: 1_000_000n,
       received: 1_000_100_000_000_000_000n,
@@ -494,7 +494,7 @@ describe("unified quote contract", () => {
       })
     );
     expect(result).toMatchObject({
-      recommendation: "kyberswap",
+      recommendation: "Flashprofits Electric",
       recommendation_basis: "gas_adjusted",
     });
     expect(
@@ -505,10 +505,10 @@ describe("unified quote contract", () => {
       simulation_status: "succeeded",
       gas_used: "50000",
       approval_gas_used: "45000",
-      setup_gas_used: "220000",
-      setup_gas_cost_native: "0.00022",
-      gas_cost_native: "0.000315",
-      net_value_native: "0.999785",
+      setup_gas_used: setupGasUsed.toString(),
+      setup_gas_cost_native: setupGasUsed === 0n ? "0" : "0.00022",
+      gas_cost_native: "0.000095",
+      net_value_native: "1.000005",
     });
   });
 

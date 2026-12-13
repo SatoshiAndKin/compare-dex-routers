@@ -106,14 +106,18 @@ const QuoteSchema = z.object({
   gas_price_gwei: nativeValue,
   native_currency: z.string(),
   gas_cost_native: nativeValue.describe(
-    "Estimated swap, setup, and required approval cost in native currency"
+    "Estimated swap and required trade approval gas cost in native currency. Wallet setup cost is separate."
   ),
   trade_value_native: nativeValue,
-  net_value_native: nativeValue,
+  net_value_native: nativeValue.describe(
+    "Input cost or output value adjusted for swap and required trade approval gas"
+  ),
   gas_cost_usd: nativeValue,
   approval_gas_cost_usd: nativeValue,
   trade_value_usd: nativeValue,
-  net_value_usd: nativeValue,
+  net_value_usd: nativeValue.describe(
+    "USD display of the value adjusted for swap and required trade approval gas"
+  ),
   defillama_price_check: z
     .object({
       worse_than_reference: z.boolean(),
