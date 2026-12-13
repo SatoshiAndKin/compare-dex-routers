@@ -1,5 +1,14 @@
+import { clearTimeout, setTimeout } from "node:timers";
 import { isNativeToken, type SwapParams } from "@spandex/core";
-import { parseAbi, zeroAddress, type Address, type Hex, type PublicClient } from "viem";
+import {
+  encodeFunctionData,
+  maxUint160,
+  parseAbi,
+  zeroAddress,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem";
 import { z } from "zod";
 import type { QuoteResult } from "./quote-response.js";
 import {
@@ -53,37 +62,38 @@ const walletExecution = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("amountFlow"), routeId: routeHash }),
   z.object({ kind: z.literal("indicative") }),
 ]);
+const candidateRoute = z.object({
+  inputAmount: amount,
+  outputAmount: amount,
+  maxInputAmount: amount.optional(),
+  deadlineBlock: z.number().int().positive().optional(),
+  nodes: z.array(z.object({ token: address })),
+  legs: z
+    .array(
+      z.object({
+        inputToken: address,
+        outputToken: address,
+        inputAmount: amount,
+        source: z.string(),
+      })
+    )
+    .min(1),
+  walletExecution: walletExecution.optional(),
+  execution: z
+    .object({
+      account: address,
+      plan: bytes,
+      nativeExecutionCost: amount,
+      requiredContracts: z.array(address).optional(),
+      approvals: z.array(z.object({ token: address, spender: address })),
+    })
+    .nullish(),
+});
 const routeResult = z.discriminatedUnion("status", [
   z.object({ status: z.literal("unavailable"), reason: z.string() }),
   z.object({
     status: z.literal("quoted"),
-    route: z.object({
-      inputAmount: amount,
-      outputAmount: amount,
-      maxInputAmount: amount.optional(),
-      deadlineBlock: z.number().int().positive().optional(),
-      nodes: z.array(z.object({ token: address })),
-      legs: z
-        .array(
-          z.object({
-            inputToken: address,
-            outputToken: address,
-            inputAmount: amount,
-            source: z.string(),
-          })
-        )
-        .min(1),
-      walletExecution: walletExecution.optional(),
-      execution: z
-        .object({
-          account: address,
-          plan: bytes,
-          nativeExecutionCost: amount,
-          requiredContracts: z.array(address).optional(),
-          approvals: z.array(z.object({ token: address, spender: address })),
-        })
-        .nullish(),
-    }),
+    route: candidateRoute.extend({ alternatives: z.array(candidateRoute).max(2).optional() }),
   }),
 ]);
 const responseSchema = z.object({
@@ -191,8 +201,9 @@ async function price(
   try {
     const nativeExecutionCost = direct ? 0n : BigInt(plan?.nativeExecutionCost ?? "0");
     const funding = maxInputAmount ?? inputAmount;
+    const venue = direct ? await venueTransaction(client, swap, direct, funding) : undefined;
     const tx = direct
-      ? await venueTransaction(client, swap, direct, funding)
+      ? venue?.transaction
       : account &&
         plan &&
         flashprofitsTransaction(
@@ -204,6 +215,7 @@ async function price(
           deadlineBlock === undefined ? undefined : BigInt(deadlineBlock)
         );
     if (!tx) return quote;
+    const simulationStarted = performance.now();
     const simulation = await simulateFlashprofitsTrade({
       client,
       swap,
@@ -216,7 +228,12 @@ async function price(
       assets: nodes.map(({ token }) => token),
       approvals: direct ? [] : (plan?.approvals ?? []),
       setup: setup.map(({ to, data }) => ({ to: to as Address, data: data as Hex })),
+      ...(venue?.permit && { permit2Setup: venue.permit.routerApproval }),
     });
+    logger.debug(
+      { provider, durationMs: performance.now() - simulationStarted },
+      "Flashprofits wallet simulation completed"
+    );
     const priced = {
       ...quote,
       walletSimulation: {
@@ -226,6 +243,40 @@ async function price(
         inputAmount: simulation.sent,
       },
     };
+    if (venue?.permit && tx.approval) {
+      const { routerApproval, expiresAt, venueSpender } = venue.permit;
+      const step = simulation.approvalReset
+        ? "reset"
+        : simulation.approvalGasUsed > 0n
+          ? "token"
+          : "router";
+      const next =
+        step === "router"
+          ? routerApproval
+          : {
+              to: tx.approval.token,
+              data: encodeFunctionData({
+                abi: tokenApprovalAbi,
+                functionName: "approve",
+                args: [permit2Address, step === "reset" ? 0n : funding],
+              }),
+            };
+      return {
+        ...priced,
+        wallet_setup: {
+          ...next,
+          contract: {
+            kind: "permit2",
+            step,
+            token: tx.approval.token,
+            spender: venueSpender,
+            amount: funding.toString(),
+            deadline: expiresAt,
+          },
+        },
+        setupGasUsed: simulation.setupGasUsed,
+      };
+    }
     if (setup[0])
       return { ...priced, wallet_setup: setup[0], setupGasUsed: simulation.setupGasUsed };
     return {
@@ -273,10 +324,13 @@ function setupError(error: unknown): string {
   return "Flashprofits setup could not be verified. Refresh quotes to try again.";
 }
 
+const tokenApprovalAbi = parseAbi(["function approve(address spender,uint256 amount)"]);
 const permit2Abi = parseAbi([
+  "function approve(address token,address spender,uint160 amount,uint48 expiration)",
   "function allowance(address owner,address token,address spender) view returns (uint160 amount,uint48 expiration,uint48 nonce)",
 ]);
 const permit2Address = "0x000000000022d473030f116ddee9f6b43ac78ba3";
+const v4DirectRouter = "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca";
 
 async function venueTransaction(
   client: PublicClient,
@@ -309,7 +363,11 @@ async function venueTransaction(
       native ||
       !approval ||
       approval.spender.toLowerCase() !== permit2Address ||
-      permit2.toLowerCase() !== permit2Address
+      permit2.toLowerCase() !== permit2Address ||
+      to.toLowerCase() !== v4DirectRouter ||
+      swap.chainId !== 1 ||
+      funding > maxUint160 ||
+      deadlineTimestamp > 2 ** 48 - 1
     )
       throw new Error("Invalid Flashprofits Permit2 approval");
     const [amount, expiration] = await client.readContract({
@@ -318,12 +376,43 @@ async function venueTransaction(
       functionName: "allowance",
       args: [wallet, approval.token, to],
     });
-    if (amount < funding || BigInt(expiration) < BigInt(deadlineTimestamp))
-      throw new Error("This venue requires Permit2 permission for the router");
+    if (amount < funding || BigInt(expiration) < BigInt(deadlineTimestamp)) {
+      // Leave time to confirm permission and refresh the swap quote.
+      const expiresAt = Number(head.timestamp + 120n);
+      return {
+        transaction: { to, data, value, approval },
+        permit: {
+          routerApproval: {
+            to: permit2Address as Address,
+            data: encodeFunctionData({
+              abi: permit2Abi,
+              functionName: "approve",
+              args: [approval.token, to, funding, expiresAt],
+            }),
+          },
+          venueSpender: to,
+          expiresAt,
+        },
+      };
+    }
   } else if (approval && approval.spender.toLowerCase() !== to.toLowerCase()) {
     throw new Error("Unexpected spender for the Flashprofits venue");
   }
-  return { to, data, value, approval };
+  return { transaction: { to, data, value, approval } };
+}
+
+class StagedRouteUnavailable extends Error {}
+
+function canRefreshStagedRoute(body: unknown): boolean {
+  const error = z
+    .object({ code: z.string().optional(), error: z.string().optional() })
+    .safeParse(body);
+  return (
+    error.success &&
+    (error.data.code === "retiredHead" ||
+      error.data.code === "stagedRouteUnavailable" ||
+      error.data.error === "price graph is awaiting a canonical replacement")
+  );
 }
 
 async function requestFlashprofitsQuote(url: URL, signal?: AbortSignal) {
@@ -345,7 +434,15 @@ async function requestFlashprofitsQuote(url: URL, signal?: AbortSignal) {
     throw error;
   }
   recordFlashprofitsRequest(response.status);
-  if (!response.ok) throw new Error(`Flashprofits request failed with status ${response.status}`);
+  if (!response.ok) {
+    if (
+      url.searchParams.has("executeRoute") &&
+      (response.status === 503 || response.status === 409) &&
+      canRefreshStagedRoute(await response.json().catch(() => undefined))
+    )
+      throw new StagedRouteUnavailable("Flashprofits staged route is unavailable");
+    throw new Error(`Flashprofits request failed with status ${response.status}`);
+  }
   const result = responseSchema.safeParse(await response.json());
   if (!result.success) throw new Error("Flashprofits returned an invalid quote response");
   return result.data;
@@ -363,14 +460,31 @@ export async function fetchFlashprofitsPrices(
   try {
     const resolveWallet = () =>
       client &&
-      flashprofitsWallet(client, swap.swapperAccount, swap.mode === "targetOut").catch(
-        (error: unknown): WalletBinding => ({ kind: "blocked", reason: setupError(error) })
-      );
-    const wallet = client && approvalSpender ? await resolveWallet() : undefined;
-    const lockedAccount = executionWallet(wallet);
-    const lockedProxy =
-      lockedAccount && lockedAccount.account.toLowerCase() === approvalSpender?.toLowerCase()
-        ? lockedAccount
+      Promise.resolve()
+        .then(() => flashprofitsWallet(client, swap.swapperAccount, swap.mode === "targetOut"))
+        .catch((error: unknown): WalletBinding => ({ kind: "blocked", reason: setupError(error) }));
+    const walletLookup =
+      client && (approvalSpender || !onlyProvider || onlyProvider === providers.electric)
+        ? resolveWallet()
+        : undefined;
+    let accountWait: ReturnType<typeof setTimeout> | undefined;
+    const wallet =
+      walletLookup &&
+      (await (
+        approvalSpender
+          ? walletLookup
+          : Promise.race([
+              walletLookup,
+              new Promise<undefined>((resolve) => {
+                accountWait = setTimeout(() => resolve(undefined), 40);
+              }),
+            ])
+      ).finally(() => clearTimeout(accountWait)));
+    const account = executionWallet(wallet);
+    const quotedAccount =
+      account &&
+      (!approvalSpender || account.account.toLowerCase() === approvalSpender.toLowerCase())
+        ? account
         : undefined;
     signal?.throwIfAborted();
     const url = new URL("/api/v2/swap-quote", baseUrl);
@@ -384,14 +498,16 @@ export async function fetchFlashprofitsPrices(
     }
     if (onlyProvider === providers.velora) url.searchParams.set("provider", "velora");
     if (maxHops !== undefined) url.searchParams.set("maxHops", String(maxHops));
-    if (lockedProxy) url.searchParams.set("executionAccount", lockedProxy.account);
+    if (quotedAccount) url.searchParams.set("executionAccount", quotedAccount.account);
     if (client) {
       if (approvalSpender) url.searchParams.set("walletSpender", approvalSpender);
       url.searchParams.set("walletExecution", "true");
       url.searchParams.set("walletOwner", swap.swapperAccount);
       url.searchParams.set("slippageBps", String(swap.slippageBps));
     }
+    const quoteStarted = performance.now();
     const result = await requestFlashprofitsQuote(url, signal);
+    logger.debug({ durationMs: performance.now() - quoteStarted }, "Flashprofits quote received");
     const estimates = new Map<string, Promise<bigint | null>>();
     const estimateSetup = (step: WalletSetup) => {
       const key = `${step.to}:${step.data}`;
@@ -417,67 +533,134 @@ export async function fetchFlashprofitsPrices(
         : (["electric", "direct"] as const).filter(
             (strategy) => !onlyProvider || providers[strategy] === onlyProvider
           );
-    const needsFlow = (strategy: Strategy) => {
-      const quote = result[strategy];
-      return quote?.status === "quoted" && quote.route.walletExecution?.kind === "amountFlow";
-    };
-    const flowWallet =
-      client && strategies.some(needsFlow) ? (wallet ?? resolveWallet()) : undefined;
-    return await Promise.all(
+    const flowWallet = client ? (wallet ?? walletLookup) : undefined;
+    const evaluated = await Promise.all(
       strategies.map(async (strategy) => {
-        let route = result[strategy] ?? { status: "unavailable" as const, reason: "No route" };
-        let binding: WalletBinding | undefined;
-        if (
-          client &&
-          route.status === "quoted" &&
-          route.route.walletExecution?.kind === "amountFlow"
-        ) {
-          binding = await flowWallet;
-          const execution = executionWallet(binding);
-          if (execution) {
-            const request = new URL(url);
-            request.searchParams.set("quoteBlockHash", result.blockHash);
-            request.searchParams.set("executeRoute", route.route.walletExecution.routeId);
-            request.searchParams.set("executionAccount", execution.account);
-            try {
-              const next = await requestFlashprofitsQuote(request, signal);
-              const selected = next[strategy];
-              if (
-                next.blockHash === result.blockHash &&
-                selected?.status === "quoted" &&
-                selected.route.execution
-              ) {
-                route = selected;
-              } else {
+        const initial = result[strategy] ?? { status: "unavailable" as const, reason: "No route" };
+        const evaluate = async (
+          candidate: z.infer<typeof routeResult>,
+          allowRefresh: boolean,
+          candidateSignal?: AbortSignal
+        ): Promise<FlashprofitsPrice | FlashprofitsFailure> => {
+          let route = candidate;
+          let binding: WalletBinding | undefined;
+          if (
+            client &&
+            route.status === "quoted" &&
+            (route.route.walletExecution?.kind === "amountFlow" || route.route.execution != null)
+          ) {
+            binding = await (flowWallet ?? resolveWallet());
+            const execution = executionWallet(binding);
+            if (execution && route.route.walletExecution?.kind === "amountFlow") {
+              const request = new URL(url);
+              request.searchParams.set("executionAccount", execution.account);
+              const bind = async (
+                blockHash: string,
+                routeId: string
+              ): Promise<z.infer<typeof routeResult> | undefined> => {
+                const staged = new URL(request);
+                staged.searchParams.set("quoteBlockHash", blockHash);
+                staged.searchParams.set("executeRoute", routeId);
+                const next = await requestFlashprofitsQuote(staged, candidateSignal);
+                const selected = next[strategy];
+                return next.blockHash === blockHash &&
+                  selected?.status === "quoted" &&
+                  selected.route.execution
+                  ? selected
+                  : undefined;
+              };
+              try {
+                let selected = route.route.execution
+                  ? route
+                  : await bind(result.blockHash, route.route.walletExecution.routeId).catch(
+                      (error: unknown) => {
+                        if (error instanceof StagedRouteUnavailable) return undefined;
+                        throw error;
+                      }
+                    );
+                if (!selected && allowRefresh) {
+                  candidateSignal?.throwIfAborted();
+                  const fresh = await requestFlashprofitsQuote(request, candidateSignal);
+                  const candidate = fresh[strategy];
+                  if (candidate?.status === "quoted") {
+                    selected = candidate;
+                    if (
+                      !candidate.route.execution &&
+                      candidate.route.walletExecution?.kind === "amountFlow"
+                    ) {
+                      selected = await bind(
+                        fresh.blockHash,
+                        candidate.route.walletExecution.routeId
+                      );
+                    }
+                  }
+                }
+                if (selected) route = selected;
+                else binding = undefined;
+              } catch (error) {
+                logger.debug(
+                  { provider: providers[strategy], error },
+                  "Flashprofits plan handoff failed"
+                );
                 binding = undefined;
               }
-            } catch {
-              binding = undefined;
             }
           }
-        }
-        const priced = await price(
-          providers[strategy],
-          route,
-          swap,
-          client,
-          binding,
-          estimateSetup
+          const priced = await price(
+            providers[strategy],
+            route,
+            swap,
+            client,
+            binding,
+            estimateSetup
+          );
+          if (
+            approvalSpender &&
+            priced.success &&
+            priced.walletExecution?.approval?.spender.toLowerCase() !==
+              approvalSpender.toLowerCase()
+          ) {
+            return {
+              success: false,
+              provider: providers[strategy],
+              error: new Error("The approved spender has no executable quote."),
+            };
+          }
+          return priced;
+        };
+        const alternatives =
+          client && initial.status === "quoted" ? (initial.route.alternatives ?? []) : [];
+        const pending = new AbortController();
+        const candidateSignal = signal ? AbortSignal.any([signal, pending.signal]) : pending.signal;
+        const completed: Array<FlashprofitsPrice | FlashprofitsFailure> = [];
+        const alternativesDone = Promise.all(
+          alternatives.map(async (route) => {
+            const alternative = await evaluate({ status: "quoted", route }, false, candidateSignal);
+            if (!candidateSignal.aborted && alternative.success && alternative.walletSimulation)
+              completed.push(alternative);
+          })
         );
-        if (
-          approvalSpender &&
-          priced.success &&
-          priced.walletExecution?.approval?.spender.toLowerCase() !== approvalSpender.toLowerCase()
-        ) {
-          return {
-            success: false,
-            provider: providers[strategy],
-            error: new Error("The approved spender has no executable quote."),
-          };
+        try {
+          const primary = await evaluate(initial, true, signal);
+          if (!alternatives.length) return [primary];
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            await Promise.race([
+              alternativesDone,
+              new Promise<void>((resolve) => {
+                timer = setTimeout(resolve, 1_000);
+              }),
+            ]);
+          } finally {
+            clearTimeout(timer);
+          }
+          return [primary, ...completed];
+        } finally {
+          pending.abort();
         }
-        return priced;
       })
     );
+    return evaluated.flat();
   } catch (failure) {
     const error = failure instanceof Error ? failure : new Error(String(failure));
     const failed = onlyProvider ? [onlyProvider] : [providers.electric, providers.direct];

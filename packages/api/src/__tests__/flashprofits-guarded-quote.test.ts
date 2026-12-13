@@ -125,7 +125,7 @@ function directClient() {
   };
 }
 
-it("simulates the official venue transaction without looking up a proxy", async () => {
+it("simulates the official venue transaction without waiting for a proxy", async () => {
   vi.mocked(simulateFlashprofitsTrade).mockResolvedValue(simulation);
   const fetch = mockQuote({
     walletExecution: {
@@ -155,7 +155,7 @@ it("simulates the official venue transaction without looking up a proxy", async 
   const url = new URL(String(fetch.mock.calls[0]?.[0]));
   expect(url.searchParams.get("walletOwner")).toBe(request.swapperAccount);
   expect(url.searchParams.has("executionAccount")).toBe(false);
-  expect(flashprofitsWallet).not.toHaveBeenCalled();
+  expect(flashprofitsWallet).toHaveBeenCalledTimes(1);
   expect(simulateFlashprofitsTrade).toHaveBeenCalledWith(
     expect.objectContaining({
       inputAmount: 201n,
@@ -187,7 +187,7 @@ it("does not simulate a venue transaction that belongs to another wallet", async
   );
   expect(result).toMatchObject({ walletSimulationError: expect.any(Error) });
   expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
-  expect(flashprofitsWallet).not.toHaveBeenCalled();
+  expect(flashprofitsWallet).toHaveBeenCalledTimes(1);
 });
 
 it("resolves a proxy only for AmountFlow and requests the identified route and head", async () => {
@@ -195,7 +195,7 @@ it("resolves a proxy only for AmountFlow and requests the identified route and h
   const initialFetch = globalThis.fetch;
   const fetch = vi.fn(async (value: URL) => {
     const url = new URL(value);
-    if (!url.searchParams.has("executionAccount")) return initialFetch(value);
+    if (!url.searchParams.has("executeRoute")) return initialFetch(value);
     expect(url.searchParams.get("quoteBlockHash")).toBe(oldHead);
     expect(url.searchParams.get("executeRoute")).toBe(routeId);
     const first = await initialFetch(value);
@@ -226,9 +226,59 @@ it("resolves a proxy only for AmountFlow and requests the identified route and h
   expect(flashprofitsWallet).toHaveBeenCalledTimes(1);
 });
 
-it.each([0n, 201n])(
+it.each(["retiredHead", "stagedRouteUnavailable"])(
+  "refreshes an unavailable staged route once and uses only the fresh plan (%s)",
+  async (code) => {
+    mockQuote({ walletExecution: { kind: "amountFlow", routeId } });
+    const initial = globalThis.fetch;
+    const fetch = vi.fn(async (url: URL) => {
+      if (url.searchParams.has("executeRoute")) {
+        expect(url.searchParams.get("quoteBlockHash")).toBe(oldHead);
+        return Response.json({ code }, { status: code === "retiredHead" ? 503 : 409 });
+      }
+      const response = await initial(url);
+      if (fetch.mock.calls.length === 1) return response;
+      const fresh = await response.json();
+      fresh.blockHash = `0x${"cd".repeat(32)}`;
+      fresh.electric.route.inputAmount = "202";
+      fresh.electric.route.maxInputAmount = "204";
+      fresh.electric.route.execution = {
+        account: proxy,
+        plan: "0x04",
+        nativeExecutionCost: "0",
+        approvals: [],
+      };
+      return Response.json(fresh);
+    });
+    vi.stubGlobal("fetch", fetch);
+    vi.mocked(flashprofitsWallet).mockResolvedValue({
+      kind: "executor",
+      account: proxy,
+      interpreter: venue,
+    });
+    vi.mocked(simulateFlashprofitsTrade).mockResolvedValue(simulation);
+    const [result] = await fetchFlashprofitsPrices(
+      "https://flashprofits.example",
+      request,
+      undefined,
+      directClient() as unknown as PublicClient
+    );
+    expect(result).toMatchObject({ maxInputAmount: 204n, walletExecution: { to: proxy } });
+    expect(simulateFlashprofitsTrade).toHaveBeenCalledWith(
+      expect.objectContaining({ inputAmount: 204n })
+    );
+    expect(fetch).toHaveBeenCalledTimes(3);
+  }
+);
+
+it.each([
+  [0n, 1100, "router"],
+  [201n, 1020, "router"],
+  [201n, 1100, undefined],
+] as const)(
   "checks existing Permit2 router permission before offering a trade (%s)",
-  async (allowance) => {
+  async (allowance, expires, step) => {
+    const router = "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca";
     vi.mocked(simulateFlashprofitsTrade).mockResolvedValue(simulation);
     const permit2 = "0x000000000022d473030f116ddee9f6b43ac78ba3";
     mockQuote({
@@ -237,7 +287,7 @@ it.each([0n, 201n])(
         wallet: request.swapperAccount,
         deadlineTimestamp: 1036,
         transaction: {
-          to: venue,
+          to: router,
           data: "0x01234567",
           value: "0",
           approval: { token: input, spender: permit2 },
@@ -246,7 +296,7 @@ it.each([0n, 201n])(
       },
     });
     const client = directClient();
-    client.readContract.mockResolvedValue([allowance, 1100, 0]);
+    client.readContract.mockResolvedValue([allowance, expires, 0]);
     const [result] = await fetchFlashprofitsPrices(
       "https://flashprofits.example",
       request,
@@ -257,17 +307,114 @@ it.each([0n, 201n])(
       expect.objectContaining({
         address: permit2,
         functionName: "allowance",
-        args: [request.swapperAccount, input, venue],
+        args: [request.swapperAccount, input, router],
       })
     );
-    if (allowance > 0n) {
+    if (!step) {
       expect(result).toMatchObject({
         walletExecution: { approval: { token: input, spender: permit2 } },
       });
     } else {
-      expect(result).toMatchObject({ walletSimulationError: expect.any(Error) });
-      expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        wallet_setup: {
+          to: permit2,
+          contract: {
+            kind: "permit2",
+            step,
+            token: input,
+            spender: router,
+            amount: "201",
+            deadline: 1120,
+          },
+        },
+        walletSimulation: { outputAmount: 102n },
+      });
+      expect(result).not.toHaveProperty("walletExecution");
+      expect(simulateFlashprofitsTrade).toHaveBeenCalledWith(
+        expect.objectContaining({ permit2Setup: { to: permit2, data: expect.any(String) } })
+      );
     }
-    expect(flashprofitsWallet).not.toHaveBeenCalled();
+    expect(flashprofitsWallet).toHaveBeenCalledTimes(1);
   }
 );
+
+it("keeps a standard-approval alternative when the Permit2 swap reverts", async () => {
+  const router = "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca";
+  const permit2 = "0x000000000022d473030f116ddee9f6b43ac78ba3";
+  const direct = (to: string, spender: string) => ({
+    kind: "direct",
+    wallet: request.swapperAccount,
+    deadlineTimestamp: 1036,
+    transaction: {
+      to,
+      value: "0",
+      data: "0x01234567",
+      approval: { token: input, spender },
+      ...(spender === permit2 && { permit2 }),
+    },
+  });
+  mockQuote({
+    walletExecution: direct(router, permit2),
+    alternatives: [
+      {
+        inputAmount: "202",
+        maxInputAmount: "204",
+        outputAmount: "101",
+        deadlineBlock: 103,
+        nodes: [{ token: input }, { token: output }],
+        legs: [
+          { inputToken: input, outputToken: output, inputAmount: "202", source: "other pool" },
+        ],
+        walletExecution: direct(venue, venue),
+      },
+    ],
+  });
+  const client = directClient();
+  client.readContract.mockResolvedValue([0n, 0, 0]);
+  vi.mocked(simulateFlashprofitsTrade).mockImplementation(async ({ tx }) => {
+    if (tx.to === router) throw new Error("Simulated Permit2 router approval failed");
+    return simulation;
+  });
+  const results = await fetchFlashprofitsPrices(
+    "https://flashprofits.example",
+    request,
+    undefined,
+    client as unknown as PublicClient
+  );
+  expect(results).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        provider: "Flashprofits Electric",
+        walletSimulationError: expect.any(Error),
+      }),
+      expect.objectContaining({
+        provider: "Flashprofits Electric",
+        maxInputAmount: 204n,
+        walletExecution: expect.objectContaining({ to: venue }),
+      }),
+    ])
+  );
+});
+
+it("sends the execution account on the initial request when the wallet binding is ready", async () => {
+  const fetch = mockQuote({
+    execution: { account: proxy, plan: "0x04", nativeExecutionCost: "0", approvals: [] },
+  });
+  vi.mocked(flashprofitsWallet).mockResolvedValue({
+    kind: "executor",
+    account: proxy,
+    interpreter: venue,
+  });
+  vi.mocked(simulateFlashprofitsTrade).mockResolvedValue(simulation);
+  const [result] = await fetchFlashprofitsPrices(
+    "https://flashprofits.example",
+    request,
+    undefined,
+    directClient() as unknown as PublicClient
+  );
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(new URL(String(fetch.mock.calls[0]?.[0])).searchParams.get("executionAccount")).toBe(
+    proxy
+  );
+  expect(result).toMatchObject({ walletExecution: { to: proxy } });
+});

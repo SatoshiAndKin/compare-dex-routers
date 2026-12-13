@@ -19,6 +19,7 @@ function fixture({
   logsAvailable = true,
   plannedAllowance,
   deployments = [],
+  permit2,
 }: {
   coldCap?: bigint;
   zeroFirst?: boolean;
@@ -31,6 +32,7 @@ function fixture({
   logsAvailable?: boolean;
   plannedAllowance?: bigint;
   deployments?: Array<{ status: "success" | "failure"; gasUsed: bigint }>;
+  permit2?: "success" | "failure";
 } = {}) {
   const log = {
     address: input,
@@ -120,8 +122,11 @@ function fixture({
             ],
           },
         ]),
+    ...(permit2 ? [{ status: permit2, gasUsed: 2_000n, logs: [] }] : []),
     { status: "success", gasUsed: 21_000n, logs: logsAvailable ? logs : undefined },
-    balance(coldCap === undefined ? 79_000n : zeroFirst ? 77_000n : 78_000n),
+    balance(
+      (coldCap === undefined ? 79_000n : zeroFirst ? 77_000n : 78_000n) - (permit2 ? 2_000n : 0n)
+    ),
     balance(20n - spent),
     balance(received),
     ...(coldCap !== undefined
@@ -170,6 +175,7 @@ function fixture({
     assets: [input, output],
     approvals: plannedAllowance === undefined ? [] : [{ token: input, spender: market }],
     setup: deployments.map(() => ({ to: market, data: "0x0123" })),
+    ...(permit2 && { permit2Setup: { to: market, data: "0x77889900" } }),
   });
   return { simulation, simulateBlocks };
 }
@@ -288,4 +294,28 @@ it("simulates and prices the reset when an existing allowance cannot be replaced
     approvalGasUsed: 2000n,
   });
   expect(simulateBlocks).toHaveBeenCalledTimes(2);
+});
+
+it("simulates the token allowance reset and approval before the Permit2 permission and trade", async () => {
+  const { simulation, simulateBlocks } = fixture({
+    coldCap: 10n,
+    zeroFirst: true,
+    permit2: "success",
+  });
+  await expect(simulation).resolves.toMatchObject({
+    approvalReset: true,
+    approvalGasUsed: 2_000n,
+    setupGasUsed: 2_000n,
+  });
+  expect(simulateBlocks.mock.calls[1]?.[0].blocks[0].calls.slice(4, 8)).toEqual([
+    expect.objectContaining({ to: input }),
+    expect.objectContaining({ to: input }),
+    expect.objectContaining({ to: market, data: "0x77889900" }),
+    expect.objectContaining({ to: wallet, data: "0x1234" }),
+  ]);
+});
+
+it("distinguishes rejected Permit2 permission from swap failure", async () => {
+  const { simulation } = fixture({ coldCap: 10n, permit2: "failure" });
+  await expect(simulation).rejects.toThrow("Simulated Permit2 router approval failed");
 });

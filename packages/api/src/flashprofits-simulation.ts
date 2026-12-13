@@ -254,6 +254,7 @@ export async function simulateFlashprofitsTrade(args: {
   venueDirect?: boolean;
   allowIntermediateRefunds?: boolean;
   setup?: ReadonlyArray<{ to: Address; data: Hex }>;
+  permit2Setup?: { to: Address; data: Hex };
 }) {
   const { client, swap, tx, inputAmount, outputAmount, nativeExecutionCost } = args;
   const wallet = swap.swapperAccount.toLowerCase() as Address;
@@ -314,11 +315,12 @@ export async function simulateFlashprofitsTrade(args: {
   const affordableGas = (nativeBalance - tx.value) / gasPrice;
   const gas = affordableGas < WALLET_TRADE_GAS_LIMIT ? affordableGas : WALLET_TRADE_GAS_LIMIT;
   const trade = { from: wallet, to: tx.to, data: tx.data, value: tx.value, gasPrice, gas };
+  const permits = args.permit2Setup ? [{ ...args.permit2Setup, from: wallet, gasPrice }] : [];
   const simulate = async (approvals: Call[]) => {
     const [block] = await client.simulateBlocks({
       blockNumber,
       traceTransfers: true,
-      blocks: [{ calls: [...setup, ...calls, ...approvals, trade, ...calls] }],
+      blocks: [{ calls: [...setup, ...calls, ...approvals, ...permits, trade, ...calls] }],
     });
     return block?.calls;
   };
@@ -346,23 +348,28 @@ export async function simulateFlashprofitsTrade(args: {
     approve.unshift(reset);
     results = await simulate(approve);
   }
-  const tradeIndex = approvalIndex + approve.length;
-  const execution = results?.[tradeIndex];
-  if (
-    !results ||
-    results.length !== tradeIndex + 1 + calls.length ||
-    execution?.status !== "success" ||
-    !execution.logs ||
-    execution.gasUsed <= 0n
-  )
-    throw new Error("Exact wallet transaction did not complete in simulation");
+  const permitIndex = approvalIndex + approve.length;
+  const tradeIndex = permitIndex + permits.length;
+  if (!results || results.length !== tradeIndex + 1 + calls.length)
+    throw new Error("Wallet simulation returned an incomplete call sequence");
   const deployments = results.slice(0, setup.length);
   if (deployments.some((deployment) => deployment.status !== "success" || deployment.gasUsed <= 0n))
     throw new Error("Flashprofits deployment failed in simulation");
-  const setupGasUsed = deployments.reduce((sum, deployment) => sum + deployment.gasUsed, 0n);
-  const approvals = results.slice(approvalIndex, tradeIndex);
+  const approvals = results.slice(approvalIndex, permitIndex);
   if (approvals.some((approval) => approval.status !== "success"))
     throw new Error("Simulated funding approval failed");
+  const permit = permits.length ? results[permitIndex] : undefined;
+  if (permits.length && (permit?.status !== "success" || permit.gasUsed <= 0n))
+    throw new Error("Simulated Permit2 router approval failed");
+  const permitGas = permit?.gasUsed ?? 0n;
+  const setupGasUsed =
+    deployments.reduce((sum, deployment) => sum + deployment.gasUsed, 0n) + permitGas;
+  const execution = results[tradeIndex];
+  if (execution?.status !== "success" || !execution.logs || execution.gasUsed <= 0n) {
+    const selector = execution?.data?.slice(0, 10);
+    const reason = selector && /^0x[0-9a-f]{8}$/i.test(selector) ? ` (${selector})` : "";
+    throw new Error(`Exact wallet transaction did not complete in simulation${reason}`);
+  }
   const before = snapshot(probes, results.slice(setup.length, setup.length + calls.length));
   const after = snapshot(probes, results.slice(tradeIndex + 1));
   const tracked = new Set(before.keys());
@@ -378,7 +385,7 @@ export async function simulateFlashprofitsTrade(args: {
       throw new Error("Simulated funding approval had unexpected effects");
   }
   const approvalGasUsed = approvals.reduce((gas, approval) => gas + approval.gasUsed, 0n);
-  const fees = (execution.gasUsed + approvalGasUsed) * gasPrice;
+  const fees = (execution.gasUsed + approvalGasUsed + permitGas) * gasPrice;
   const gasPayer = `${wallet}:${native}`;
   checkBalances({
     probes: balanceProbes,

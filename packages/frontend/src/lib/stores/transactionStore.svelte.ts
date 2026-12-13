@@ -2,6 +2,7 @@ import {
   decodeFunctionResult,
   encodeFunctionData,
   keccak256,
+  maxUint160,
   parseAbi,
   type Address,
   type Hex,
@@ -46,6 +47,89 @@ const executorAbi = parseAbi([
   "function interpreter() view returns (address)",
 ]);
 
+const permit2Address = "0x000000000022d473030f116ddee9f6b43ac78ba3";
+const v4DirectRouter = "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca";
+const permit2Abi = parseAbi([
+  "function approve(address token,address spender,uint160 amount,uint48 expiration)",
+  "function allowance(address owner,address token,address spender) view returns (uint160 amount,uint48 expiration,uint48 nonce)",
+]);
+const permit2TokenAbi = parseAbi([
+  "function approve(address spender,uint256 amount)",
+  "function allowance(address owner,address spender) view returns (uint256)",
+]);
+
+async function permit2SetupIsReady(
+  provider: EIP1193Provider,
+  setup: WalletSetup,
+  contract: Extract<WalletSetup["contract"], { kind: "permit2" }>,
+  quote: Quote
+): Promise<boolean> {
+  const token = contract.token as Address;
+  const amount = BigInt(contract.amount);
+  if (
+    quote.chainId !== 1 ||
+    quote.from.toLowerCase() !== token.toLowerCase() ||
+    contract.spender.toLowerCase() !== v4DirectRouter ||
+    amount !== maximumSpend(quote) ||
+    amount <= 0n ||
+    amount > maxUint160 ||
+    contract.deadline > 2 ** 48 - 1
+  )
+    throw new Error("Invalid Flashprofits Permit2 permission.");
+
+  const router = contract.step === "router";
+  const reset = contract.step === "reset";
+  const expected = router
+    ? encodeFunctionData({
+        abi: permit2Abi,
+        functionName: "approve",
+        args: [token, v4DirectRouter, amount, contract.deadline],
+      })
+    : encodeFunctionData({
+        abi: permit2TokenAbi,
+        functionName: "approve",
+        args: [permit2Address, reset ? 0n : amount],
+      });
+  if (
+    setup.to.toLowerCase() !== (router ? permit2Address : token.toLowerCase()) ||
+    setup.data.toLowerCase() !== expected
+  )
+    throw new Error("Unexpected Flashprofits Permit2 transaction.");
+
+  const owner = sender(quote) as Address;
+  const data = router
+    ? encodeFunctionData({
+        abi: permit2Abi,
+        functionName: "allowance",
+        args: [owner, token, v4DirectRouter],
+      })
+    : encodeFunctionData({
+        abi: permit2TokenAbi,
+        functionName: "allowance",
+        args: [owner, permit2Address],
+      });
+  const result = await provider.request({
+    method: "eth_call",
+    params: [{ to: router ? permit2Address : token, data }, "latest"],
+  });
+  if (parseWalletChainId(await provider.request({ method: "eth_chainId" })) !== quote.chainId)
+    throw new Error("Wallet network changed. Switch back to Ethereum to check permission.");
+  if (router) {
+    const [approved, expiration] = decodeFunctionResult({
+      abi: permit2Abi,
+      functionName: "allowance",
+      data: result as Hex,
+    });
+    return approved >= amount && expiration >= contract.deadline;
+  }
+  const approved = decodeFunctionResult({
+    abi: permit2TokenAbi,
+    functionName: "allowance",
+    data: result as Hex,
+  });
+  return reset ? approved === 0n : approved >= amount;
+}
+
 async function walletCode(
   provider: EIP1193Provider,
   address: string,
@@ -65,6 +149,7 @@ async function setupIsReady(
   quote: Quote
 ): Promise<boolean> {
   const { contract } = setup;
+  if (contract.kind === "permit2") return permit2SetupIsReady(provider, setup, contract, quote);
   const code = await walletCode(provider, contract.address, quote.chainId);
   if (code === "0x") return false;
   if (contract.kind === "shared") {
@@ -590,7 +675,12 @@ class TransactionStore {
     if (!provider || !setup || !this.canSetUp(quote) || !this.start()) return;
     comparisonStore.workflowProvider = quote.provider;
     const { contract } = setup;
-    const label = contract.kind === "shared" ? contract.label : "wallet executor";
+    const label =
+      contract.kind === "shared"
+        ? contract.label
+        : contract.kind === "permit2"
+          ? "Permit2 permission"
+          : "wallet executor";
     const epoch = this.epoch;
     let reference: TransactionReference | undefined;
     try {
@@ -624,7 +714,7 @@ class TransactionStore {
     } catch (error) {
       walletStore.setMessage(
         rejected(error)
-          ? "Flashprofits setup canceled. Select Deploy and set up Flashprofits to resume."
+          ? "Flashprofits setup canceled. Use the quote’s setup button to resume."
           : error instanceof Error
             ? error.message
             : "Flashprofits setup failed.",

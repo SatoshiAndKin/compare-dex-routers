@@ -514,6 +514,14 @@ export async function quoteRoutes(
       right = value(b);
     return left === right ? 0 : (left < right ? -1 : 1) * (exactOut ? 1 : -1);
   });
+  // Alternatives use the same ranking and filtering as every other quote.
+  // Publish only the highest-ranked candidate for a provider.
+  const shown = new Set<string>();
+  const bestResults = results.filter((quote) => {
+    if (shown.has(quote.provider)) return false;
+    shown.add(quote.provider);
+    return true;
+  });
   // Display conversion never participates in ranking or transaction readiness.
   const conversion = nativeUsdConversion(usdPrices.native);
   for (const quote of results) {
@@ -533,7 +541,7 @@ export async function quoteRoutes(
     ? (results[0]?.provider ?? null)
     : null;
   return {
-    quotes: results,
+    quotes: bestResults,
     failures: params.provider
       ? failures.filter((failure) => failure.provider === params.provider)
       : failures,

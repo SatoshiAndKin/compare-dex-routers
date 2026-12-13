@@ -368,6 +368,16 @@ export interface components {
               kind: "executor";
               address: string;
               interpreter: string;
+            }
+          | {
+              /** @enum {string} */
+              kind: "permit2";
+              /** @enum {string} */
+              step: "reset" | "token" | "router";
+              token: string;
+              spender: string;
+              amount: string;
+              deadline: number;
             };
       };
       wallet_setup_error?: string;
@@ -396,7 +406,7 @@ export interface components {
       gas_used: string | null;
       /** @description Remaining approval gas units; zero when unnecessary, null when unknown */
       approval_gas_used: string | null;
-      /** @description Gas units for required deployments when the first trade is simulated, or the next setup step when only that step can be estimated */
+      /** @description Gas units for required wallet setup when the first trade is simulated, or the next setup step when only that step can be estimated */
       setup_gas_used?: string | null;
       setup_gas_cost_native?: string | null;
       setup_gas_cost_usd?: string | null;
