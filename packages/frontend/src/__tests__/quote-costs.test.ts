@@ -31,7 +31,7 @@ describe("USD display", () => {
       ]);
     }
   );
-  it("labels complete deployment gas and a partial next-step estimate separately", () => {
+  it("labels wallet setup gas separately from ranked costs", () => {
     const address = "0x1111111111111111111111111111111111111111";
     const quote = makeQuote({
       wallet_setup: {
@@ -44,8 +44,8 @@ describe("USD display", () => {
       setup_gas_cost_usd: "6",
     });
     expect(quoteCostFields(quote, "gas_adjusted", true)).toContainEqual([
-      "Required deployment gas cost",
-      "$6.00 (included above)",
+      "Wallet setup gas cost (excluded from ranking)",
+      "$6.00",
     ]);
     expect(
       quoteCostFields(

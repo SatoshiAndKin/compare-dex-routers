@@ -48,8 +48,10 @@ export function quoteCostFields(
           ? `${setup} ${quote.native_currency}`
           : formatUsd(quote.setup_gas_cost_usd);
     fields.push([
-      quote.gas_used === null ? "Next setup step gas cost" : "Required deployment gas cost",
-      `${cost}${quote.gas_cost_native === null ? "" : " (included above)"}`,
+      quote.gas_used === null
+        ? "Next setup step gas cost"
+        : "Wallet setup gas cost (excluded from ranking)",
+      cost,
     ]);
   }
   if (

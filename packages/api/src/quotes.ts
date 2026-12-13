@@ -460,21 +460,13 @@ export async function quoteRoutes(
       quote.approval_gas_used !== null && gas.gasPriceWei !== null
         ? BigInt(quote.approval_gas_used) * gas.gasPriceWei
         : null;
-    const setupCost =
-      quote.setup_gas_used != null && gas.gasPriceWei !== null
-        ? BigInt(quote.setup_gas_used) * gas.gasPriceWei
-        : quote.wallet_setup
-          ? null
-          : 0n;
-    if (quote.wallet_setup && setupCost !== null) {
+    if (quote.wallet_setup && quote.setup_gas_used != null && gas.gasPriceWei !== null) {
+      const setupCost = BigInt(quote.setup_gas_used) * gas.gasPriceWei;
       quote.setup_gas_cost_native = formatUnits(setupCost, native.decimals);
     }
     const cost =
-      quote.gas_used !== null &&
-      gas.gasPriceWei !== null &&
-      approvalCost !== null &&
-      setupCost !== null
-        ? BigInt(quote.gas_used) * gas.gasPriceWei + approvalCost + setupCost
+      quote.gas_used !== null && gas.gasPriceWei !== null && approvalCost !== null
+        ? BigInt(quote.gas_used) * gas.gasPriceWei + approvalCost
         : null;
     const amount = BigInt(exactOut ? quote.input_amount_raw : quote.output_amount_raw);
     const value = rate ? (amount * rate.nativeRaw) / rate.tokenRaw : null;
@@ -563,7 +555,7 @@ export async function quoteRoutes(
             ? "No verified route. No route simulated successfully for this wallet."
             : "Best quoted price — preview. Connect a wallet to simulate."
           : adjusted
-            ? `${exactOut ? "Lowest input plus estimated gas" : "Highest output after estimated gas"} in ${native.symbol}, including required setup and approvals. Equal values use provider configuration order.`
+            ? `${exactOut ? "Lowest input plus estimated gas" : "Highest output after estimated gas"} in ${native.symbol}, including required trade approvals. Wallet setup costs are shown separately. Equal values use provider configuration order.`
             : `Comparing simulated wallet routes by raw ${exactOut ? "input" : "output"} amounts because comparable gas or conversion data is unavailable. Equal values use provider configuration order.`,
     simulation_basis: "wallet_balance",
     simulation_account: account,

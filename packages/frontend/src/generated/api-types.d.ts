@@ -413,13 +413,15 @@ export interface components {
       approval_gas_cost_native: string | null;
       gas_price_gwei: string | null;
       native_currency: string;
-      /** @description Estimated swap, setup, and required approval cost in native currency */
+      /** @description Estimated swap and required trade approval gas cost in native currency. Wallet setup cost is separate. */
       gas_cost_native: string | null;
       trade_value_native: string | null;
+      /** @description Input cost or output value adjusted for swap and required trade approval gas */
       net_value_native: string | null;
       gas_cost_usd: string | null;
       approval_gas_cost_usd: string | null;
       trade_value_usd: string | null;
+      /** @description USD display of the value adjusted for swap and required trade approval gas */
       net_value_usd: string | null;
       /** @description Trade value shortfall versus DeFiLlama token prices, before gas, rounded down */
       defillama_price_check?: {
