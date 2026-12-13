@@ -11,6 +11,7 @@ export interface CompareParams {
   to: string;
   amount: string;
   slippageBps: number;
+  maxHops?: number;
   mode: "exactIn" | "exactOut";
   sender?: string;
   provider?: string;

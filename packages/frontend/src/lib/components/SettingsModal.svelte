@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import QuoteHopLimit from "./QuoteHopLimit.svelte";
   import { dialogFocus } from "../dialog-focus.js";
   /**
    * SettingsModal — gear icon panel for app settings.
@@ -210,6 +211,10 @@
       </div>
 
       <div class="modal-body">
+        <div class="settings-section">
+          <h3 class="settings-section-title">Flashprofits hop limit</h3>
+          <QuoteHopLimit />
+        </div>
         <form
           class="settings-section"
           onsubmit={(event) => {
