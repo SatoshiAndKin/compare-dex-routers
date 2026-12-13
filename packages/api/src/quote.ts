@@ -27,6 +27,8 @@ export function isValidAddress(address: string): boolean {
   return ADDRESS_REGEX.test(address);
 }
 
+export const MAX_FLASHPROFITS_QUOTE_HOPS = 8;
+
 export function parseQuoteParams(searchParams: URLSearchParams): ParseResult {
   const chainIdStr = searchParams.get("chainId");
   const from = searchParams.get("from");
@@ -80,8 +82,14 @@ export function parseQuoteParams(searchParams: URLSearchParams): ParseResult {
     return { success: false, error: `Invalid slippageBps: ${slippageBpsStr} (must be 0-10000)` };
   }
 
-  if (maxHops !== null && !/^[1-5]$/.test(maxHops)) {
-    return { success: false, error: "maxHops must be an integer from 1 to 5" };
+  if (
+    maxHops !== null &&
+    (!/^[1-9]$/.test(maxHops) || Number(maxHops) > MAX_FLASHPROFITS_QUOTE_HOPS)
+  ) {
+    return {
+      success: false,
+      error: `maxHops must be an integer from 1 to ${MAX_FLASHPROFITS_QUOTE_HOPS}`,
+    };
   }
 
   if (provider !== null && !/^[a-zA-Z0-9][a-zA-Z0-9 -]{0,63}$/.test(provider))

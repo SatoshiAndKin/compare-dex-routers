@@ -239,7 +239,7 @@ describe("unified quote contract", () => {
     );
   });
 
-  it.each([undefined, 3, 5])("ranks Flashprofits preview with maxHops=%s", async (maxHops) => {
+  it.each([undefined, 3, 5, 8])("ranks Flashprofits preview with maxHops=%s", async (maxHops) => {
     const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
     vi.stubEnv("FLASHPROFITS_BASE_URL", base);
     const remote = vi.fn((url: URL) => {
@@ -288,7 +288,7 @@ describe("unified quote contract", () => {
     });
   });
 
-  it.each(["0", "6", "3.5", "3junk"])("rejects invalid maxHops=%s", async (maxHops) => {
+  it.each(["0", "9", "3.5", "3junk"])("rejects invalid maxHops=%s", async (maxHops) => {
     const { response } = await call({ maxHops });
     expect(response.status).toBe(400);
   });

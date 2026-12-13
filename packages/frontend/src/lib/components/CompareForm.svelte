@@ -60,7 +60,8 @@
     const slippageBps = formStore.slippageBps;
     const mode = formStore.mode;
     if (formStore.nativeConversion || !formStore.canSubmit || !from || !to || !amount) return null;
-    return { chainId, from, to, amount, sender, slippageBps, mode };
+    const maxHops = chainId === 1 ? preferencesStore.maxHops : undefined;
+    return { chainId, from, to, amount, sender, slippageBps, mode, maxHops };
   }
 
   $effect(() => {
@@ -271,6 +272,7 @@
             amount: exactAmount(raw, token.decimals),
             mode: "exactIn",
             slippageBps: formStore.slippageBps,
+            maxHops: chainId === 1 ? preferencesStore.maxHops : undefined,
             sender: account,
           };
           const preview = await requestQuotes(params);

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { FROM, TO, SENDER } from "../packages/frontend/src/__tests__/quote-fixture.js";
+import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
 
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
@@ -173,6 +173,85 @@ for (const theme of ["light", "dark"] as const) {
     expect(await page.locator("#sell-amount").inputValue()).toBe("100");
   });
 }
+
+test("sets the Flashprofits hop limit with touch controls, keyboard, and direct entry", async ({
+  page,
+}) => {
+  await fixture(page);
+  const quoteRequest = (hops: number) =>
+    page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return url.pathname === "/api/quote" && url.searchParams.get("maxHops") === String(hops);
+    });
+  const initial = quoteRequest(5);
+  await page.goto("/?chainId=1&from=" + FROM + "&to=" + TO + "&amount=100");
+  await initial;
+  await page.getByRole("button", { name: "Open settings" }).click();
+
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const decrease = settings.getByRole("button", { name: "Decrease hop limit" });
+  const increase = settings.getByRole("button", { name: "Increase hop limit" });
+  const slider = settings.getByRole("slider", { name: "Hop limit slider" });
+  const number = settings.getByRole("textbox", { name: "Maximum hops" });
+  await expect(slider).toHaveValue("5");
+  await expect(number).toHaveValue("5");
+  const positions = () =>
+    Promise.all([decrease, slider, number, increase].map((control) => control.boundingBox()));
+  const before = await positions();
+  const [left, track, field, right] = before;
+  if (!left || !track || !field || !right) throw new Error("Hop limit controls must be visible.");
+  for (const position of [left, track, field, right])
+    expect(position.height).toBeGreaterThanOrEqual(44);
+  expect(left.x).toBeLessThan(track.x);
+  expect(field.x).toBeLessThan(right.x);
+  expect(right.x + right.width).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
+
+  const release = deferred<boolean>();
+  await page.route(
+    (url) => url.pathname === "/api/quote" && url.searchParams.get("maxHops") === "4",
+    async (route) => {
+      await release.promise;
+      await route.fallback();
+    }
+  );
+  const lower = quoteRequest(4);
+  try {
+    await decrease.click();
+    await lower;
+    expect(await positions()).toEqual(before);
+  } finally {
+    release.resolve(true);
+  }
+  await expect(number).toHaveValue("4");
+  await increase.click();
+  await expect(number).toHaveValue("5");
+  await slider.press("Home");
+  await expect(number).toHaveValue("1");
+  await expect(decrease).toBeDisabled();
+  await increase.click();
+  await expect(slider).toHaveValue("2");
+
+  for (const invalid of ["", "0", "9", "3.5", "1e0"]) {
+    await number.fill(invalid);
+    await number.press("Enter");
+    await expect(number).toHaveAttribute("aria-invalid", "true");
+    await expect(settings.getByText("Enter a whole number from 1 to 8.")).toBeVisible();
+    await expect(slider).toHaveValue("2");
+  }
+
+  await number.fill("8");
+  const maximum = quoteRequest(8);
+  await number.press("Tab");
+  await maximum;
+  await expect(slider).toHaveValue("8");
+  await expect(increase).toBeDisabled();
+
+  const restored = quoteRequest(8);
+  await page.reload();
+  await restored;
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await expect(number).toHaveValue("8");
+});
 
 for (const injected of [false, true]) {
   test(`embedded wallet menu supports regular wallets (injected: ${injected})`, async ({

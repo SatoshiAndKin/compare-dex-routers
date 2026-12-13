@@ -9,6 +9,8 @@ import { CoinbaseEstimateSchema, TakerFeePercentSchema } from "./coinbase.js";
 import { QuoteResponseSchema } from "./quote-response.js";
 import { BlockDetailsSchema, BlockedTokenlistSchema } from "./blocked-tokenlist.js";
 
+import { MAX_FLASHPROFITS_QUOTE_HOPS } from "./quote.js";
+
 extendZodWithOpenApi(z);
 
 const registry = new OpenAPIRegistry();
@@ -77,11 +79,11 @@ const QuoteQuerySchema = z.object({
     .number()
     .int()
     .min(1)
-    .max(5)
+    .max(MAX_FLASHPROFITS_QUOTE_HOPS)
     .optional()
     .openapi({
       param: { name: "maxHops", in: "query" },
-      description: "Maximum swaps per Flashprofits route on Ethereum.",
+      description: "Maximum swaps per Flashprofits route on Ethereum. Defaults to 5 when omitted.",
       example: 3,
     }),
   sender: AddressSchema.optional().openapi({

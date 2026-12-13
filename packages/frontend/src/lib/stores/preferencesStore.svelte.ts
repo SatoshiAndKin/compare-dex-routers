@@ -15,6 +15,9 @@ import type { TokenInfo } from "./formStore.svelte.js";
 
 const PREFERENCES_KEY = "compare-dex-preferences";
 const DEFAULT_DEFILLAMA_WARNING_BPS = 50;
+export const MIN_QUOTE_HOPS = 1;
+const DEFAULT_QUOTE_HOPS = 5;
+export const MAX_QUOTE_HOPS = 8;
 export const DEFAULT_COINBASE_TAKER_FEE_PERCENT = "0.9";
 
 export interface ChainPreferences {
@@ -28,6 +31,7 @@ export interface Preferences {
   coinbaseTakerFeePercent?: string;
   defillamaWarningBps?: number;
   tokenSafetyFilter?: boolean;
+  maxHops?: number;
   chains: Record<number, ChainPreferences>;
 }
 
@@ -77,7 +81,34 @@ export function getChainPreferences(chainId: number): ChainPreferences | null {
   return prefs.chains[chainId] ?? null;
 }
 
+function validMaxHops(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= MIN_QUOTE_HOPS &&
+    value <= MAX_QUOTE_HOPS
+  );
+}
+
 class PreferencesStore {
+  private maxHopsRevision = $state(0);
+
+  get maxHops(): number {
+    void this.maxHopsRevision;
+    const value = loadPreferences()?.maxHops;
+    return validMaxHops(value) ? value : DEFAULT_QUOTE_HOPS;
+  }
+
+  setMaxHops(value: number): string | null {
+    if (!validMaxHops(value))
+      return `Enter a whole number from ${MIN_QUOTE_HOPS} to ${MAX_QUOTE_HOPS}.`;
+    if (value === this.maxHops) return null;
+    if (!savePreferences({ ...(loadPreferences() ?? { chains: {} }), maxHops: value }))
+      return "This browser could not save the hop limit.";
+    this.maxHopsRevision++;
+    return null;
+  }
+
   private explorerRevision = $state(0);
   private coinbaseRevision = $state(0);
   private defillamaRevision = $state(0);
