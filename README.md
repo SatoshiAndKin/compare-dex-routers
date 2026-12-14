@@ -5,9 +5,8 @@
 Compare DEX quotes in one ranked list and execute a selected route through your wallet.
 The [Spandex](https://www.spandex.exchange/) SDK supplies quotes from providers including Curve.
 
-Production: https://compare-dex-routers.shorthair-fir.ts.net/ (Tailscale required).
-The API base URL is `https://compare-dex-routers.shorthair-fir.ts.net/api`.
-See [private access](TAILSCALE.md) for a health check.
+Public URL: https://swap.stytt.com/. The API uses `/api` on the same origin.
+See [private access](TAILSCALE.md) for the operator health check.
 
 ![Web UI screenshot](docs/screenshot.png)
 

@@ -147,7 +147,8 @@ for (const theme of ["light", "dark"] as const) {
     await fixture(page);
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
-    await expect(page.getByRole("heading", { name: "Compare DEX Routers" })).toBeVisible();
+    await expect(page).toHaveTitle("Swap Anything");
+    await expect(page.getByRole("heading", { name: "Swap Anything", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Compare Quotes", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
     await expect(page.getByText("Via 0x", { exact: true })).toBeVisible();

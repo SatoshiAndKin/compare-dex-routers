@@ -107,7 +107,7 @@ describe("App startup", () => {
       });
       localStorage.setItem("compare-dex-settings", JSON.stringify({ mevEnabled: true }));
       const { getByText } = render(App);
-      expect(getByText("Compare DEX Routers")).toBeTruthy();
+      expect(getByText("Swap Anything")).toBeTruthy();
       if (order === "config first") {
         config.resolve(undefined);
         await waitFor(() => expect(formStore.fromToken?.decimals).toBe(6));

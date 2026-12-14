@@ -142,7 +142,7 @@
   <header class="app-header">
     <div class="brand">
       <div>
-        <h1>Compare DEX Routers</h1>
+        <h1>Swap Anything</h1>
       </div>
     </div>
     <div class="header-actions">

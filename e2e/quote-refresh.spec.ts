@@ -3,6 +3,31 @@ import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
 import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
 
+test("pauses input-driven quotes after a rate limit response", async ({ page }) => {
+  await fixture(page);
+  let requests = 0;
+  await page.route("**/api/quote?**", (route) => {
+    requests++;
+    if (requests > 1) return route.fallback();
+    return route.fulfill({
+      status: 429,
+      headers: { "Retry-After": "60" },
+      json: { error: "Rate limited" },
+    });
+  });
+
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  const message = page.getByRole("alert").filter({ hasText: "Too many requests" });
+  await expect(message).toBeVisible();
+  await page.locator("#sell-amount").fill("200");
+  await expect(page.getByRole("button", { name: "Compare Quotes", exact: true })).toBeEnabled();
+  expect(requests).toBe(1);
+
+  await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
+  await expect(page.getByText("Via 0x", { exact: true })).toBeVisible();
+  expect(requests).toBe(2);
+});
+
 for (const wallet of ["preview", "approved", "needs approval"]) {
   test(`keeps ${wallet} quotes in place while refreshing`, async ({ page }) => {
     const connected = wallet !== "preview";
