@@ -25,7 +25,7 @@ test("reviews the selected DEX route during a delayed refresh", async ({ page, i
     await expect(selected).toBeFocused();
     await expect(details).toHaveAttribute("aria-expanded", "true");
     await expect(selected).toBeInViewport();
-    await expect(selected.getByText("Via 0x", { exact: true })).toBeVisible();
+    await expect(selected.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
     refresh.resolve(undefined);
     await expect(page.getByRole("button", { name: "Refresh DEX quotes" })).toBeEnabled();
     await expect(details).toHaveAttribute("aria-expanded", "true");
@@ -221,7 +221,7 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   );
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(panel.getByRole("button", { name: /swap|approve/i })).toHaveCount(0);
-  await expect(page.getByText("Via 0x", { exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
   await page.reload();
   await expect(feeButton).toHaveText("Assumed fee 0.04%");
   await expect(panel.getByRole("textbox")).toHaveCount(0);
@@ -303,7 +303,7 @@ test("uses gas to rank the working DEX routes against Coinbase", async ({ page }
   const panel = page.getByRole("region", { name: "Coinbase Advanced estimate" });
   await expect(panel.getByRole("img", { name: "Better quoted price" })).toHaveText("⭐");
   await expect(dex.getByText("≈ 99.91 USDT")).toBeVisible();
-  await expect(page.getByText("Via 0x", { exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
 });
 
 test("keeps DEX expiry after refreshing Coinbase during a pending approval", async ({ page }) => {
@@ -434,15 +434,22 @@ test("ages both prices and only updates them on request", async ({ page }) => {
   ).toBeVisible();
   await expect(refresh).toHaveText("");
   const positions = () =>
-    Promise.all([
-      panel.boundingBox(),
-      refresh.boundingBox(),
-      dexRefresh.boundingBox(),
-      dexTimer.boundingBox(),
-      timer.boundingBox(),
-      panel.getByRole("link", { name: "Open Coinbase Advanced ↗" }).boundingBox(),
-      page.locator(".quote-card").boundingBox(),
-    ]);
+    Promise.all(
+      [
+        panel,
+        refresh,
+        dexRefresh,
+        dexTimer,
+        timer,
+        panel.getByRole("link", { name: "Open Coinbase Advanced ↗" }),
+        page.locator(".quote-card"),
+      ].map((locator) =>
+        locator.evaluate((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return { x, y: y + window.scrollY, width, height };
+        })
+      )
+    );
   const before = await positions();
   await page.clock.runFor(20_000);
   await expect(timer).toHaveText("20s ago");

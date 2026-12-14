@@ -33,18 +33,18 @@ test("approval retains its provider through refresh, then cancellation follows t
   await page.getByRole("button", { name: "Select curve" }).click();
   await page.getByRole("button", { name: "Approve token spending" }).click();
   await expect(page.getByRole("button", { name: "Execute swap" })).toBeEnabled();
-  await expect(page.getByText("Via curve", { exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
   await expect(page.getByText("Recommended: 0x", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
   await expect(page.getByRole("button", { name: "Execute swap" })).toBeEnabled();
-  await expect(page.getByText("Via curve", { exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Execute swap" }).click();
   const dialog = page.getByRole("dialog", { name: "Confirm Swap" });
   await expect(dialog).toBeVisible();
   await expect(page.getByRole("button", { name: "Use recommended route" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Select 0x" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page.getByText("Via 0x", { exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
   await expect(page.getByText("Selected for approval / swap: curve")).toHaveCount(0);
 });
 
@@ -238,7 +238,7 @@ for (const scenario of [
     await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
     await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
     await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
-    await expect(page.getByText("Via 0x", { exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
     await expect(page.locator(".quote-card")).toContainText(
       "Simulation passed. Wallet checks required."
     );
@@ -366,7 +366,7 @@ test("zero balances keep prices visible and block an unfunded wallet", async ({ 
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
   await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
   await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
-  await expect(page.getByText("Via 0x", { exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
   await expect(page.getByLabel("From token balance")).toContainText("Balance: 0 USDC");
   await expect(page.getByLabel("To token balance")).toContainText("Balance: 0 USDT");
   await expect(

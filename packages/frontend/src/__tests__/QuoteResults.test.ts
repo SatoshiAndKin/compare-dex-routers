@@ -76,33 +76,47 @@ describe("provider results", () => {
     );
     expect(view.container.querySelector("details.provider-list")?.hasAttribute("open")).toBe(false);
   });
-  it("discloses positive-slippage capture on provider rows and the selected route", async () => {
+  it("puts the positive-slippage warning next to best price and on provider rows", async () => {
     store.quotes = [
       makeQuote({ provider: "nordstern" }),
       makeQuote({ provider: "kyberswap" }),
       makeQuote({ provider: "velora" }),
+      makeQuote({ provider: "lifi" }),
       makeQuote({ provider: "0x" }),
       makeQuote({ provider: "curve" }),
     ];
     store.recommendation = "nordstern";
+    const { chainId, from, to, amount, slippage_bps: slippageBps, mode } = makeQuote();
+    store.params = { chainId, from, to, amount, slippageBps, mode };
     const view = render(QuoteResults);
     const selectedRoute = view.getByRole("region", { name: "Selected DEX route" });
-    expect(within(selectedRoute).getByText("Keeps positive slippage")).toBeVisible();
+    expect(within(selectedRoute).queryByText("nordstern", { exact: true })).toBeNull();
+    const dex = view.getByRole("region", { name: "DEX router quotes" });
+    const best = within(dex).getByRole("button", { name: "nordstern: keeps positive slippage" });
+    expect(within(dex).getByText("nordstern", { exact: true })).toBeVisible();
+    await fireEvent.click(best);
+    expect(within(dex).getByText(/the router keeps the surplus/)).toBeVisible();
+    await fireEvent.click(best);
 
     await fireEvent.click(view.getByText(/Provider results and failures/));
-    for (const provider of ["nordstern", "kyberswap"]) {
-      const row = view.getByRole("button", { name: `Select ${provider}` });
-      expect(within(row).getByText("· Keeps positive slippage")).toBeVisible();
-      expect(row).toHaveAccessibleDescription(/Keeps positive slippage/);
+    const list = view.container.querySelector("details.provider-list") as HTMLElement;
+    for (const [provider, label] of [
+      ["nordstern", "Keeps positive slippage"],
+      ["kyberswap", "May keep positive slippage"],
+      ["velora", "May keep positive slippage"],
+      ["lifi", "May keep positive slippage"],
+      ["0x", "May keep positive slippage"],
+    ] as const) {
+      const row = within(list).getByRole("button", { name: `Select ${provider}` });
+      expect(row).toHaveAccessibleDescription(label);
+      expect(
+        within(list).getByRole("button", { name: `${provider}: ${label.toLowerCase()}` })
+      ).toBeVisible();
     }
-    for (const provider of ["velora", "0x"]) {
-      const row = view.getByRole("button", { name: `Select ${provider}` });
-      expect(within(row).getByText("· May keep positive slippage")).toBeVisible();
-      expect(row).toHaveAccessibleDescription(/May keep positive slippage/);
-    }
-    await fireEvent.click(view.getByRole("button", { name: "Select curve" }));
-    expect(within(selectedRoute).getByText("Via curve")).toBeVisible();
-    expect(within(selectedRoute).queryByText("Keeps positive slippage")).toBeNull();
+    await fireEvent.click(within(list).getByRole("button", { name: "Select curve" }));
+    expect(within(selectedRoute).getByText("curve", { exact: true })).toBeVisible();
+    const active = within(selectedRoute).getByRole("group", { name: "Quote from curve" });
+    expect(within(active).queryByRole("button", { name: /positive slippage/ })).toBeNull();
     expect(store.recommendation).toBe("nordstern");
   });
 
@@ -114,7 +128,7 @@ describe("provider results", () => {
     await fireEvent.click(view.getByRole("button", { name: "Select curve" }));
     expect(store.selectedProvider).toBe("curve");
     expect(store.recommendation).toBe("0x");
-    expect(view.getByText("Via curve")).toBeVisible();
+    expect(view.getByRole("group", { name: "Quote from curve" })).toBeVisible();
     expect(view.getByRole("button", { name: "Select curve" })).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -247,7 +261,7 @@ describe("provider results", () => {
     ];
     const view = render(QuoteResults);
     expect(view.getByRole("alert")).toHaveTextContent("curve is unavailable");
-    expect(view.queryByText("Via 0x")).toBeNull();
+    expect(view.queryByRole("group", { name: "Quote from 0x" })).toBeNull();
     expect(view.container.textContent).toContain("No route for this trade");
   });
 });

@@ -66,6 +66,7 @@
   $effect(() => {
     const params = currentParams();
     const isConversion = Boolean(formStore.nativeConversion);
+    void preferencesStore.skipPositiveSlippage;
     const walletChain = walletStore.chainId;
     const provider = walletStore.provider;
     // Wallet state is part of the execution context even when the form chain stays fixed.

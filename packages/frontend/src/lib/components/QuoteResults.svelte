@@ -8,6 +8,7 @@
   import QuoteCosts from "./QuoteCosts.svelte";
   import QuoteRefresh from "./QuoteRefresh.svelte";
   import DisclosureChevron from "./DisclosureChevron.svelte";
+  import PositiveSlippageWarning from "./PositiveSlippageWarning.svelte";
   import { positiveSlippageLabel } from "../positive-slippage.js";
 
   const providerListId = $props.id();
@@ -80,7 +81,7 @@
           {/if}
         </div>
       {/snippet}
-      {#snippet dex()}
+      {#snippet dex(bestPriceProvider)}
         <div class="quote-body">
           {#if comparisonStore.activeQuote}
             <QuoteCard
@@ -88,6 +89,7 @@
               quote={comparisonStore.activeQuote}
               error={null}
               loading={false}
+              showProvider={comparisonStore.activeQuote.provider !== bestPriceProvider}
               refreshing={comparisonStore.isLoading}
               isRecommended={comparisonStore.activeQuote.provider ===
                 comparisonStore.recommendation}
@@ -104,8 +106,10 @@
                   {comparisonStore.workflowProvider || comparisonStore.selectedProvider
                     ? `${comparisonStore.activeProvider} is unavailable for this workflow. Select and review a route to continue.`
                     : comparisonStore.quotes.length
-                      ? "No verified route. Review provider prices below."
-                      : "No successful quotes. Review provider failures below."}
+                      ? (comparisonStore.recommendationReason ??
+                        "No verified route. Review provider prices below.")
+                      : (comparisonStore.recommendationReason ??
+                        "No successful quotes. Review provider failures below.")}
                 </p>{/if}
             </div>
           {/if}
@@ -118,6 +122,7 @@
             <span>
               {recommendedVerified ? "Recommended" : "Best quoted price"}: {comparisonStore.recommendation}
             </span>
+            <PositiveSlippageWarning provider={comparisonStore.recommendation} />
             <button
               type="button"
               disabled={transactionStore.busy || comparisonStore.isLoading}
@@ -130,6 +135,7 @@
         {#if comparisonStore.workflowProvider}
           <div class="route-choice">
             <span>Selected for approval / swap: {comparisonStore.workflowProvider}</span>
+            <PositiveSlippageWarning provider={comparisonStore.workflowProvider} />
             <button
               type="button"
               disabled={transactionStore.busy}
@@ -153,27 +159,29 @@
             {/if}
             {#each comparisonStore.quotes.filter((quote) => (quote.simulation_status === "succeeded") === verified) as quote (quote.provider)}
               {@const surplusLabel = positiveSlippageLabel(quote.provider)}
-              <button
-                type="button"
-                aria-label={`Select ${quote.provider}`}
-                aria-describedby={surplusLabel ? `${providerListId}-${quote.provider}` : undefined}
-                disabled={transactionStore.busy || comparisonStore.isLoading}
-                aria-pressed={comparisonStore.activeProvider === quote.provider}
-                onclick={() => selectProvider(quote.provider)}
-              >
-                {quote.provider}{quote.provider === comparisonStore.recommendation
-                  ? quote.simulation_status === "succeeded"
-                    ? " — Recommended"
-                    : " — Best quoted price"
-                  : ""}{quote.provider === comparisonStore.activeProvider ? " — Selected" : ""}: {quote.input_amount}
-                {quote.from_symbol} → {quote.output_amount}
-                {quote.to_symbol}
-                {#if surplusLabel}<small id={`${providerListId}-${quote.provider}`}>
-                    · {surplusLabel}
-                  </small>{/if}
-                <QuoteSimulation {quote} />
-                <QuoteCosts {quote} basis={comparisonStore.recommendationBasis} />
-              </button>
+              {@const descriptionId = `${providerListId}-surplus-${quote.provider}`}
+              <div class="provider-entry">
+                <button
+                  type="button"
+                  aria-label={`Select ${quote.provider}`}
+                  aria-describedby={surplusLabel ? descriptionId : undefined}
+                  disabled={transactionStore.busy || comparisonStore.isLoading}
+                  aria-pressed={comparisonStore.activeProvider === quote.provider}
+                  onclick={() => selectProvider(quote.provider)}
+                >
+                  {quote.provider}{quote.provider === comparisonStore.recommendation
+                    ? quote.simulation_status === "succeeded"
+                      ? " — Recommended"
+                      : " — Best quoted price"
+                    : ""}{quote.provider === comparisonStore.activeProvider ? " — Selected" : ""}: {quote.input_amount}
+                  {quote.from_symbol} → {quote.output_amount}
+                  {quote.to_symbol}
+                  <QuoteSimulation {quote} />
+                  <QuoteCosts {quote} basis={comparisonStore.recommendationBasis} />
+                </button>
+                {#if surplusLabel}<span id={descriptionId} hidden>{surplusLabel}</span>{/if}
+                <PositiveSlippageWarning provider={quote.provider} />
+              </div>
             {/each}
           {/each}
           {#each comparisonStore.failures as failure (failure.provider)}
@@ -218,6 +226,7 @@
     border-top: 1px solid var(--border-light);
   }
   .route-choice {
+    position: relative;
     padding: 0.5rem 0;
     display: flex;
     flex-wrap: wrap;
@@ -233,14 +242,28 @@
     padding: 0.5rem;
     cursor: pointer;
   }
-  .provider-list button {
+  .provider-entry {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    margin-top: 0.5rem;
+  }
+  .provider-entry > :global(.slippage-warning) {
+    grid-area: 1 / 2;
+    z-index: 1;
+  }
+  .provider-entry:has(> :global(.slippage-warning)) > button {
+    padding-inline-end: 44px;
+  }
+  .provider-entry > button {
+    grid-area: 1 / 1 / 2 / -1;
     text-transform: none;
     letter-spacing: normal;
     line-height: 1.5;
     font-size: 0.85rem;
     cursor: pointer;
     padding: 0.5rem;
-    margin-top: 0.5rem;
     width: 100%;
     text-align: left;
     font: inherit;
