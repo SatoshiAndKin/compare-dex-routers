@@ -133,7 +133,7 @@ runtime hashes in Flashprofits' deployment manifest. Rehearse the wallet
 setup on a fork and check the factory runtime before publishing the update.
 
 Use the [private Tailscale origin](../../TAILSCALE.md) for deployment health
-checks. The public entry point is `https://swap.stytt.com/`.
+checks. The public entry point is `https://swap.satoshiandkin.com/`.
 Traefik binds only host loopback on NUC3 and Lambo. Application pods use
 the pod network and ClusterIP Services; no public Kubernetes listener is installed.
 
