@@ -132,9 +132,8 @@ The generator checks the shared contracts against the addresses, salts, and
 runtime hashes in Flashprofits' deployment manifest. Rehearse the wallet
 setup on a fork and check the factory runtime before publishing the update.
 
-The production URL is `https://compare-dex-routers.shorthair-fir.ts.net/`, with
-the API under `/api` on the same origin. Connect to Tailscale before checking it.
-The former `https://ski-nuc-3.shorthair-fir.ts.net:8443/` URL is retired.
+Use the [private Tailscale origin](../../TAILSCALE.md) for deployment health
+checks. The public entry point is `https://swap.stytt.com/`.
 Traefik binds only host loopback on NUC3 and Lambo. Application pods use
 the pod network and ClusterIP Services; no public Kubernetes listener is installed.
 

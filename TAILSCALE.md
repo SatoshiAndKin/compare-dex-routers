@@ -1,14 +1,10 @@
 # Private Tailscale access
 
-The deployed app uses https://compare-dex-routers.shorthair-fir.ts.net/.
-The API uses `https://compare-dex-routers.shorthair-fir.ts.net/api`.
-Connect to Tailscale before opening the app or calling the API. The previous
-`ski-nuc-3.shorthair-fir.ts.net:8443` and `swap.stytt.com` routes are retired.
-
-Check the live API without a wallet or a transaction:
+Connect to Tailscale and use the Swap service URL listed in the private
+infrastructure runbook. Check the live API without a wallet or transaction.
 
 ```sh
-curl --fail https://compare-dex-routers.shorthair-fir.ts.net/api/health
+curl --fail "${CDR_PRIVATE_ORIGIN%/}/api/health"
 ```
 
 The private Dockerfiles repository owns production K3s routing and RPC

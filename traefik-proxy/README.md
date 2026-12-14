@@ -2,9 +2,8 @@
 
 Repo-local shared Traefik stack for running `ypricemagic-server` and other Docker apps on the same machine.
 
-This is the retained Compose setup. Production Compare DEX Routers uses
-https://compare-dex-routers.shorthair-fir.ts.net/ with its API under `/api`.
-See [private access](../TAILSCALE.md). The NUC3 `:8443` route below is historical.
+This is the retained Compose setup. See [private access](../TAILSCALE.md) for the
+production health check. The NUC3 `:8443` route below is historical.
 
 ## Run
 

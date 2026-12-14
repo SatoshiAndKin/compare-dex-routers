@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from "svelte";
   import { formatUnits, parseUnits } from "viem";
+  import { isRateLimited, RATE_LIMIT_MESSAGE } from "../rate-limit.js";
   import { apiClient } from "../api.js";
   import type { components } from "../../generated/api-types.js";
   import type { CompareParams, Quote, QuoteResponse } from "../stores/comparisonStore.svelte.js";
@@ -102,6 +103,11 @@
     lastTrade = trade;
     loading = Boolean(query);
     if (!query) return;
+    if (isRateLimited()) {
+      loading = false;
+      error = RATE_LIMIT_MESSAGE;
+      return;
+    }
     const controller = new AbortController();
     void apiClient
       .GET("/coinbase-estimate", {
@@ -113,9 +119,10 @@
         },
         signal: controller.signal,
       })
-      .then(({ data, error: responseError }) => {
+      .then(({ data, error: responseError, response }) => {
         if (controller.signal.aborted) return;
-        if (responseError || !data)
+        if (response?.status === 429) error = RATE_LIMIT_MESSAGE;
+        else if (responseError || !data)
           error = responseError?.error ?? "Coinbase estimate unavailable.";
         else if (data.status === "unavailable") error = data.reason;
         else {

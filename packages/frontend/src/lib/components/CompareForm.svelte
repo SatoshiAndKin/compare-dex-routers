@@ -3,6 +3,7 @@
    * CompareForm — container assembling all form components.
    * Calls the comparison API and updates the comparison store on submit.
    */
+  import { isRateLimited, RATE_LIMIT_MESSAGE } from "../rate-limit.js";
   import { formStore } from "../stores/formStore.svelte.js";
   import {
     comparisonStore,
@@ -120,6 +121,11 @@
     if (epoch !== generation) return;
     if (transactionStore.busy) {
       compareAfterTransaction = true;
+      return;
+    }
+    if (!forceBalance && isRateLimited()) {
+      comparisonStore.isLoading = false;
+      comparisonStore.error = RATE_LIMIT_MESSAGE;
       return;
     }
     updateUrl(params);
