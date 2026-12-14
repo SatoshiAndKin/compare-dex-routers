@@ -24,8 +24,49 @@ test("pauses input-driven quotes after a rate limit response", async ({ page }) 
   expect(requests).toBe(1);
 
   await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
-  await expect(page.getByText("Via 0x", { exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
   expect(requests).toBe(2);
+});
+
+test("explains and skips positive-slippage routers using the saved browser preference", async ({
+  page,
+}) => {
+  await fixture(page, (comparison) => {
+    const [first, second] = comparison.quotes;
+    if (!first || !second) throw new Error("Expected two provider quotes");
+    first.provider = "nordstern";
+    first.output_amount_raw = "100000000";
+    first.output_amount = "100";
+    comparison.recommendation = first.provider;
+  });
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  const dex = page.getByRole("region", { name: "DEX router quotes" });
+  const warning = dex.getByRole("button", { name: "nordstern: keeps positive slippage" });
+  await expect(dex.getByText("nordstern", { exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quote from nordstern" })).toBeVisible();
+  await warning.click();
+  await expect(dex.getByText(/the router keeps the surplus/)).toBeVisible();
+  await warning.click();
+
+  const open = page.getByRole("button", { name: "Open settings" });
+  const close = page.getByRole("button", { name: "Close settings" });
+  const filter = page.getByRole("checkbox", { name: "Skip routers that keep positive slippage" });
+  await open.click();
+  await expect(filter).not.toBeChecked();
+  await filter.check();
+  await close.click();
+  await expect(page.getByRole("group", { name: "Quote from curve" })).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  await page.getByText(/Provider results and failures/).click();
+  await expect(page.getByRole("button", { name: "Select nordstern" })).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByRole("group", { name: "Quote from curve" })).toBeVisible();
+  await open.click();
+  await expect(filter).toBeChecked();
+  await filter.uncheck();
+  await close.click();
+  await expect(page.getByRole("group", { name: "Quote from nordstern" })).toBeVisible();
 });
 
 for (const wallet of ["preview", "approved", "needs approval"]) {
@@ -133,7 +174,7 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
       await expect(approved ? swap : approve).toBeEnabled();
       await expect(approved ? approve : swap).toBeDisabled();
     }
-    await expect(page.getByText("Via 0x", { exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Select curve" })).toContainText("200 USDC");
     await expect(providers).toHaveAttribute("open", "");
   });
@@ -267,7 +308,7 @@ for (const mode of ["exactIn", "exactOut"] as const) {
     await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
     await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
     await expect(page.locator(".quote-card")).toContainText("Simulation passed.");
-    await expect(page.getByText("Via curve", { exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
     await page.locator("details.provider-list summary").click();
     const label =
       mode === "exactIn"
@@ -289,7 +330,7 @@ for (const mode of ["exactIn", "exactOut"] as const) {
     }
     recommendation = "0x";
     await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
-    await expect(page.getByText("Via 0x", { exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Select curve" }).click();
     await expect(page.getByRole("button", { name: "Select curve" })).toHaveAttribute(
       "aria-pressed",
@@ -297,7 +338,7 @@ for (const mode of ["exactIn", "exactOut"] as const) {
     );
     await expect(page.getByText("Recommended: 0x", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
-    await expect(page.getByText("Via 0x", { exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
     raw = true;
     await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
     await page.getByRole("button", { name: "Selected route details" }).click();

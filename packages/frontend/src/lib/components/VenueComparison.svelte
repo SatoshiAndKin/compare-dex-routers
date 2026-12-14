@@ -11,6 +11,7 @@
   import QuoteRefresh from "./QuoteRefresh.svelte";
   import InfoPopover from "./InfoPopover.svelte";
   import TokenSymbol from "./TokenSymbol.svelte";
+  import PositiveSlippageWarning from "./PositiveSlippageWarning.svelte";
 
   let {
     params,
@@ -30,7 +31,7 @@
     dexExpiresAt: number;
     dexRefresh?: Snippet<[number]>;
     dexStatus?: Snippet;
-    dex?: Snippet;
+    dex?: Snippet<[string | null]>;
     onReviewDex?: (potentialElectric: boolean) => boolean;
   } = $props();
   type ReadyEstimate = Extract<components["schemas"]["CoinbaseEstimate"], { status: "ready" }>;
@@ -357,10 +358,14 @@
               {bestDex.to_symbol}
             </span>
           </div>
-          <div class="venue-row">
+          <div class="venue-row best-price">
             <span class="row-label">
               {adjustedDexAmount === null ? "Potential best" : "Best price"}
-            </span><span>{bestDex.provider}</span>
+            </span>
+            <span class="best-price-provider">
+              <span>{bestDex.provider}</span>
+              <PositiveSlippageWarning provider={bestDex.provider} />
+            </span>
           </div>
           <div class="venue-row">
             <span class="row-label">{exactOut ? "Cost with gas" : "Value after gas"}</span>
@@ -523,7 +528,7 @@
     tabindex="-1"
     bind:this={selectedRoute}
   >
-    {@render dex()}
+    {@render dex(bestDex?.provider ?? null)}
   </section>
 {/if}
 
@@ -624,6 +629,20 @@
     gap: 0.5rem;
     min-height: 1.375rem;
     font-size: 0.8125rem;
+  }
+  .best-price {
+    position: relative;
+    align-items: center;
+    min-height: 44px;
+  }
+  .best-price-provider {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+  .best-price-provider > span:first-child {
+    min-width: 0;
   }
   .amounts strong {
     text-align: right;

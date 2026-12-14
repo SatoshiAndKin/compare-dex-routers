@@ -91,10 +91,14 @@ test("reviews the better Electric quote and resumes deployment in the trade acti
   const swap = region.getByRole("button", { name: "Execute swap" });
   const review = page.getByRole("link", { name: "Review DEX route" });
 
-  await expect(region.getByText("Via nordstern", { exact: true })).toBeVisible();
+  await expect(
+    region.getByRole("group", { name: "Quote from nordstern", exact: true })
+  ).toBeVisible();
   await expect(page.getByText("Potential best", { exact: true })).toBeVisible();
   await review.click();
-  await expect(region.getByText("Via Flashprofits Electric", { exact: true })).toBeVisible();
+  await expect(
+    region.getByRole("group", { name: "Quote from Flashprofits Electric", exact: true })
+  ).toBeVisible();
   await expect(region.locator("#selected-dex-actions")).toBeFocused();
   await expect(region.getByText(/Next: deploy the AmountFlow interpreter/)).toContainText(
     "Next step gas estimate: 0.000531052956694 ETH (≈$1.27)."
@@ -116,7 +120,9 @@ test("reviews the better Electric quote and resumes deployment in the trade acti
   expect(transactions).toBe(1);
 
   await page.reload();
-  await expect(region.getByText("Via nordstern", { exact: true })).toBeVisible();
+  await expect(
+    region.getByRole("group", { name: "Quote from nordstern", exact: true })
+  ).toBeVisible();
   await review.click();
   await expect(region.getByText(/Next: create your wallet executor/)).toBeVisible();
   await expect(swap).toHaveCount(0);

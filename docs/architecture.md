@@ -234,13 +234,15 @@ quoted output and the simulated output in the same response. A fresh wallet resu
 through confirmation without a new simulation. Indicated prices are still visible when every
 wallet simulation fails, and the response has no recommended route.
 
-
 1. The browser loads the SPA from nginx.
 2. Config, preferences, or URL parameters select token addresses. Comparison waits for actual token decimals.
 3. The SPA requests `/api/quote`. An expired wallet quote refreshes only its provider during a trade workflow. Vite or Traefik strips `/api` before forwarding it.
 4. The API builds one Spandex provider set, including Curve when enabled. All providers use the same request parameters and simulation rules.
 5. The API filters failed quotes and simulations, formats the common `Quote` schema, and computes the recommendation using exact integer arithmetic and the chain's native asset.
 6. The SPA displays one recommended quote and an expandable list of provider results and failures. A request sequence prevents older responses from changing current state.
+   The optional positive-slippage filter removes providers flagged for retaining surplus from the
+   browser's results. It keeps the server's ranking order among the remaining quotes and still
+   requires simulation for wallet recommendations. The browser saves the setting locally.
 7. A preview has no execution data. Connecting a wallet obtains a fresh quote for that account.
 8. Approval and swap operations check the current quote, form, provider, account, chain, and allowance before sending through the wallet RPC. Context changes cancel confirmation. Swap refreshes the selected provider before confirmation. The main quote list shows the age of the comparison and offers a manual refresh.
 
