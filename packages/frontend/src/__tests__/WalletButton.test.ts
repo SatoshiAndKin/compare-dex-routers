@@ -109,16 +109,17 @@ describe("WalletButton", () => {
     expect(link).toHaveAttribute("href", `https://etherscan.io/address/${address}`);
   });
 
-  it("shows full 0x address (never truncated)", () => {
+  it("links the full address when the wallet has no ENS name", () => {
     const fullAddress = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
     walletStore.address = fullAddress;
+    walletStore.chainId = 8453;
 
-    const { getByText } = render(WalletButton);
-
-    const addressEl = getByText(fullAddress);
-    expect(addressEl.textContent).toBe(fullAddress);
-    expect(addressEl.textContent).not.toContain("...");
-    expect(addressEl.textContent).toHaveLength(42);
+    const { getByRole } = render(WalletButton);
+    const link = getByRole("link", { name: fullAddress });
+    expect(link).toHaveTextContent(fullAddress);
+    expect(link).toHaveAttribute("href", `https://basescan.org/address/${fullAddress}`);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
   });
 
   it("shows an × button with a Disconnect tooltip when connected", () => {

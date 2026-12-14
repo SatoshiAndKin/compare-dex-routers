@@ -12,8 +12,8 @@
   const { onConnectClick }: Props = $props();
 
   const explorer = $derived.by(() => {
-    const { address, ensProfile, chainId } = walletStore;
-    if (!address || !ensProfile) return null;
+    const { address, chainId } = walletStore;
+    if (!address) return null;
     const chain = chainId ?? 1;
     return (
       addressExplorer(chain, address, preferencesStore.getExplorerUrl(chain)) ??
@@ -26,15 +26,15 @@
   {@const profile = walletStore.ensProfile}
   <div class="wallet-connected">
     <div class="wallet-identity">
-      {#if profile && explorer}
+      {#if explorer}
         <a
-          class="ens-profile"
+          class={profile ? "ens-profile" : "connected-address"}
           href={explorer.url}
           title="View wallet on {explorer.name}"
           target="_blank"
           rel="noopener noreferrer"
         >
-          {#if profile.avatar}
+          {#if profile?.avatar}
             {#key profile.avatar}
               <img
                 class="ens-avatar"
@@ -47,7 +47,7 @@
               />
             {/key}
           {/if}
-          <span>{profile.name}</span>
+          <span>{profile?.name ?? walletStore.address}</span>
         </a>
       {:else}
         <span
@@ -107,12 +107,19 @@
     overflow-wrap: anywhere;
   }
 
-  .ens-profile {
+  .wallet-identity a {
     display: flex;
     align-items: center;
-    gap: 0.25rem;
     min-height: 44px;
     text-decoration: underline;
+  }
+
+  .wallet-identity a > span {
+    min-width: 0;
+  }
+
+  .ens-profile {
+    gap: 0.25rem;
     font-size: 0.75rem;
     font-weight: 600;
     line-height: 1.2;

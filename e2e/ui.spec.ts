@@ -275,7 +275,10 @@ for (const injected of [false, true]) {
     await expect(providers.getByRole("button")).toHaveCount(injected ? 1 : 0);
     if (injected) {
       await providers.getByRole("button", { name: "Connect with Local fork wallet" }).click();
-      await expect(app.getByTitle("Connected wallet address")).toHaveText(SENDER);
+      await expect(app.getByRole("link", { name: SENDER, exact: true })).toHaveAttribute(
+        "href",
+        `https://etherscan.io/address/${SENDER}`
+      );
     } else {
       await expect(
         providers.getByText(

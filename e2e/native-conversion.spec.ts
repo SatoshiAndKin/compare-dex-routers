@@ -63,7 +63,10 @@ test("wraps and unwraps POL with a stable action and no trade quote", async ({ p
 
   await page.goto(`/?chainId=137&from=${zeroAddress}&to=${wrapped}&amount=1.25`);
   const wrap = page.getByRole("button", { name: "Wrap POL", exact: true });
-  await expect(page.getByTitle("Connected wallet address")).toHaveText(SENDER);
+  await expect(page.getByRole("link", { name: SENDER, exact: true })).toHaveAttribute(
+    "href",
+    `https://polygonscan.com/address/${SENDER}`
+  );
   await expect(page.getByRole("spinbutton", { name: "YOU RECEIVE WPOL" })).toHaveValue("1.25");
 
   await page.getByRole("button", { name: "From token balance" }).click();
