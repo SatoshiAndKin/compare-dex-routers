@@ -14,7 +14,7 @@
   import { walletStore } from "../stores/walletStore.svelte.js";
   import InfoPopover from "./InfoPopover.svelte";
   import { formatUsd } from "../quote-costs.js";
-  import { positiveSlippageLabel } from "../positive-slippage.js";
+  import PositiveSlippageWarning from "./PositiveSlippageWarning.svelte";
 
   interface Props {
     provider: string;
@@ -23,6 +23,7 @@
     loading?: boolean;
     refreshing?: boolean;
     isRecommended?: boolean;
+    showProvider?: boolean;
     gasPriceGwei?: string | null;
     recommendationBasis?: QuoteResponse["recommendation_basis"];
     usdConversion?: QuoteResponse["usd_conversion"];
@@ -37,6 +38,7 @@
     loading = false,
     refreshing = false,
     isRecommended = false,
+    showProvider = true,
     gasPriceGwei = null,
     recommendationBasis = "none",
     usdConversion = null,
@@ -45,7 +47,6 @@
   }: Props = $props();
 
   const providerName = $derived(quote?.provider ?? provider);
-  const surplusLabel = $derived(positiveSlippageLabel(providerName));
 
   // ---------------------------------------------------------------------------
   // Transaction state
@@ -108,6 +109,8 @@
 
 <div
   class="quote-card"
+  role="group"
+  aria-label="Quote from {providerName}"
   class:winner={isRecommended}
   class:alternative={!isRecommended && !loading && !error}
 >
@@ -129,13 +132,15 @@
     <div class="quote-result">
       <div class="route-header">
         <div class="route-info">
-          <strong>Via {providerName}</strong>
+          {#if showProvider}
+            <strong>{providerName}</strong>
+            <PositiveSlippageWarning provider={providerName} />
+          {/if}
           {#if quote.simulation_status !== "succeeded"}
             <span class="route-status">Quote only</span>
           {:else if isRecommended}
             <span class="route-status recommended">Recommended</span>
           {/if}
-          {#if surplusLabel}<small class="route-status">{surplusLabel}</small>{/if}
         </div>
         <InfoPopover label="Selected route details">
           {#if rankingNote}<span>{rankingNote}</span>{/if}

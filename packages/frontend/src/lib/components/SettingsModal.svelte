@@ -44,6 +44,17 @@
     tokenListStore.refreshBuiltInList();
   }
 
+  let positiveSlippageError = $state("");
+
+  function setSkipPositiveSlippage(input: HTMLInputElement): void {
+    if (!preferencesStore.setSkipPositiveSlippage(input.checked)) {
+      input.checked = preferencesStore.skipPositiveSlippage;
+      positiveSlippageError = "This browser could not save the positive-slippage setting.";
+      return;
+    }
+    positiveSlippageError = "";
+  }
+
   let coinbaseFee = $state("");
   let coinbaseFeeError = $state("");
   let coinbaseFeeSaved = $state(false);
@@ -215,6 +226,44 @@
       </div>
 
       <div class="modal-body">
+        {#snippet settingsSwitch(
+          name: string,
+          checked: boolean,
+          change: (input: HTMLInputElement) => void,
+          description?: string,
+          disabled = false
+        )}
+          <label class="tokenlist-switch">
+            <input
+              type="checkbox"
+              {checked}
+              {disabled}
+              onchange={(event) => change(event.currentTarget)}
+              aria-describedby={description}
+            />
+            <span class="tokenlist-switch-track" aria-hidden="true"></span>
+            <span>{name}</span>
+          </label>
+        {/snippet}
+        <div class="settings-section">
+          <h3 class="settings-section-title">Router preferences</h3>
+          <div class="tokenlist-entry" class:error={!!positiveSlippageError}>
+            {@render settingsSwitch(
+              "Skip routers that keep positive slippage",
+              preferencesStore.skipPositiveSlippage,
+              setSkipPositiveSlippage,
+              "positive-slippage-description",
+              transactionStore.busy
+            )}
+            <p id="positive-slippage-description" class="tokenlist-entry-help">
+              Exclude routers that keep or may keep the surplus when a swap executes at a better
+              price than quoted.
+            </p>
+            {#if positiveSlippageError}
+              <span class="tokenlist-entry-error" role="alert">{positiveSlippageError}</span>
+            {/if}
+          </div>
+        </div>
         <div class="settings-section">
           <h3 class="settings-section-title">Flashprofits hop limit</h3>
           <QuoteHopLimit />
@@ -325,7 +374,7 @@
           <div class="settings-section-title">Token Lists</div>
           <h3 class="tokenlist-heading">Flashprofits denied token list</h3>
           <div class="tokenlist-entry" class:error={!!tokenSafetyError}>
-            {@render tokenListSwitch(
+            {@render settingsSwitch(
               "Filter blocked tokens and routes",
               preferencesStore.tokenSafetyFilter,
               setTokenSafetyFilter,
@@ -355,27 +404,9 @@
               ).toLocaleString()}{/if}
           </p>
 
-          {#snippet tokenListSwitch(
-            name: string,
-            checked: boolean,
-            change: (input: HTMLInputElement) => void,
-            description?: string
-          )}
-            <label class="tokenlist-switch">
-              <input
-                type="checkbox"
-                {checked}
-                onchange={(event) => change(event.currentTarget)}
-                aria-describedby={description}
-              />
-              <span class="tokenlist-switch-track" aria-hidden="true"></span>
-              <span>{name}</span>
-            </label>
-          {/snippet}
-
           {#snippet tokenListRow(list: TokenListEntry)}
             <div class="tokenlist-entry" class:error={!!list.error}>
-              {@render tokenListSwitch(list.name, list.enabled, () =>
+              {@render settingsSwitch(list.name, list.enabled, () =>
                 tokenListStore.toggleList(list.url)
               )}
 

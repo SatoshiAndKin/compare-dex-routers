@@ -11,6 +11,7 @@
   import QuoteRefresh from "./QuoteRefresh.svelte";
   import InfoPopover from "./InfoPopover.svelte";
   import TokenSymbol from "./TokenSymbol.svelte";
+  import PositiveSlippageWarning from "./PositiveSlippageWarning.svelte";
 
   let {
     params,
@@ -30,7 +31,7 @@
     dexExpiresAt: number;
     dexRefresh?: Snippet<[number]>;
     dexStatus?: Snippet;
-    dex?: Snippet;
+    dex?: Snippet<[string | null]>;
     onReviewDex?: (potentialElectric: boolean) => boolean;
   } = $props();
   type ReadyEstimate = Extract<components["schemas"]["CoinbaseEstimate"], { status: "ready" }>;
@@ -311,13 +312,11 @@
     <div class="venue-grid">
       <section aria-label="DEX router quotes" class="venue-card">
         <header class="venue-heading">
-          <h3 class="venue-title">
-            <span>DEX routers</span>
-            <span class="winner-slot">
-              {#if comparison?.winner === "dex" || comparison?.winner === "tie"}{@render winnerStar()}{/if}
-            </span>
-          </h3>
+          <h3 class="venue-title">DEX routers</h3>
           {@render dexRefresh?.(now)}
+          <span class="winner-slot">
+            {#if comparison?.winner === "dex" || comparison?.winner === "tie"}{@render winnerStar()}{/if}
+          </span>
           <InfoPopover label="About DEX prices">
             <strong>DEX comparison includes gas</strong>
             <span>
@@ -357,10 +356,14 @@
               {bestDex.to_symbol}
             </span>
           </div>
-          <div class="venue-row">
+          <div class="venue-row best-price">
             <span class="row-label">
               {adjustedDexAmount === null ? "Potential best" : "Best price"}
-            </span><span>{bestDex.provider}</span>
+            </span>
+            <span class="best-price-provider">
+              <span>{bestDex.provider}</span>
+              <PositiveSlippageWarning provider={bestDex.provider} />
+            </span>
           </div>
           <div class="venue-row">
             <span class="row-label">{exactOut ? "Cost with gas" : "Value after gas"}</span>
@@ -385,12 +388,7 @@
       {#if params}
         <section aria-label="Coinbase Advanced estimate" class="venue-card coinbase-estimate">
           <header class="venue-heading">
-            <h3 class="venue-title">
-              <span>Coinbase Advanced</span>
-              <span class="winner-slot">
-                {#if comparison?.winner === "coinbase" || comparison?.winner === "tie"}{@render winnerStar()}{/if}
-              </span>
-            </h3>
+            <h3 class="venue-title">Coinbase Advanced</h3>
             <QuoteRefresh
               label="Refresh estimate"
               timerLabel="Coinbase estimate age"
@@ -399,6 +397,9 @@
               {loading}
               onRefresh={() => revision++}
             />
+            <span class="winner-slot">
+              {#if comparison?.winner === "coinbase" || comparison?.winner === "tie"}{@render winnerStar()}{/if}
+            </span>
             <InfoPopover label="About the Coinbase estimate">
               <strong>Mobile trading not verified</strong>
               <span>
@@ -523,7 +524,7 @@
     tabindex="-1"
     bind:this={selectedRoute}
   >
-    {@render dex()}
+    {@render dex(bestDex?.provider ?? null)}
   </section>
 {/if}
 
@@ -589,27 +590,28 @@
   }
   .venue-heading {
     position: relative;
-    display: flex;
+    display: grid;
+    grid-template:
+      "title title  refresh info"
+      "age   winner refresh info" / max-content minmax(0, 1fr) 44px 44px;
     align-items: center;
-    justify-content: space-between;
     min-height: 44px;
   }
+  .venue-heading > :global(.info-control) {
+    grid-area: info;
+  }
   .venue-title {
-    display: flex;
-    align-items: baseline;
-    gap: 0.2rem;
-    min-width: 0;
-    flex: 1;
+    grid-area: title;
+    align-self: end;
+    overflow-wrap: normal;
     line-height: 1.2;
   }
   .winner-slot {
-    display: inline-flex;
-    align-items: center;
-    flex: 0 0 1.125rem;
-    height: 1em;
-  }
-  .venue-title > :first-child {
-    min-width: 0;
+    grid-area: winner;
+    align-self: start;
+    padding-inline-start: 0.25rem;
+    font-size: 0.6875rem;
+    line-height: 1;
   }
   h3 {
     font-size: 0.9375rem;
@@ -624,6 +626,20 @@
     gap: 0.5rem;
     min-height: 1.375rem;
     font-size: 0.8125rem;
+  }
+  .best-price {
+    position: relative;
+    align-items: center;
+    min-height: 44px;
+  }
+  .best-price-provider {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+  .best-price-provider > span:first-child {
+    min-width: 0;
   }
   .amounts strong {
     text-align: right;

@@ -41,7 +41,7 @@ describe("QuoteCard", () => {
         isRecommended: false,
       },
     });
-    expect(getByText(/Via 0x/)).toBeTruthy();
+    expect(getByText(/^0x$/)).toBeTruthy();
   });
 
   it('renders provider name "Curve" for curve provider', () => {
@@ -53,7 +53,7 @@ describe("QuoteCard", () => {
         isRecommended: false,
       },
     });
-    expect(getByText(/Via curve/)).toBeTruthy();
+    expect(getByText(/^curve$/)).toBeTruthy();
   });
 
   it("shows loading state with aria-busy when loading=true", () => {
@@ -189,6 +189,6 @@ describe("QuoteCard", () => {
         isRecommended: false,
       },
     });
-    expect(getByText(/Via 0x/)).toBeTruthy();
+    expect(getByText(/^0x$/)).toBeTruthy();
   });
 });

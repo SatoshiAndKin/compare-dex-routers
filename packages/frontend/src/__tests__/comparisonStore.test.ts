@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { comparisonStore as store } from "../lib/stores/comparisonStore.svelte.js";
-import { deferred, FROM, TO, makeComparison } from "./quote-fixture.js";
+import { preferencesStore } from "../lib/stores/preferencesStore.svelte.js";
+import { deferred, FROM, TO, SENDER, makeComparison, makeQuote } from "./quote-fixture.js";
 type TestResponse = { data: ReturnType<typeof makeComparison>; response: Response };
 const { get } = vi.hoisted(() => ({ get: vi.fn<(...args: unknown[]) => Promise<TestResponse>>() }));
 vi.mock("../lib/api.js", () => ({ apiClient: { GET: get } }));
@@ -13,6 +14,7 @@ const params = {
   mode: "exactIn" as const,
 };
 beforeEach(() => {
+  localStorage.clear();
   store.invalidate();
   get.mockReset();
 });
@@ -79,6 +81,60 @@ describe("one comparison response", () => {
       expect(store.recommendationBasis).toBe("raw_amount");
     }
   );
+  it("drops flagged routes and keeps the first eligible result in server order", async () => {
+    const data = makeComparison({
+      recommendation: "nordstern",
+      quotes: [
+        makeQuote({ provider: "nordstern" }),
+        makeQuote({ provider: "velora" }),
+        makeQuote({ provider: "curve" }),
+        makeQuote({ provider: "relay", output_amount_raw: "99999999" }),
+      ],
+    });
+    get.mockResolvedValue({ data, response: new Response() });
+    await store.compare({ ...params, sender: SENDER });
+    const previous = store.activeQuote;
+    if (!previous) throw new Error("Expected the original recommendation");
+
+    expect(preferencesStore.setSkipPositiveSlippage(true)).toBe(true);
+    expect(store.isCurrent(previous)).toBe(false);
+    await store.compare({ ...params, sender: SENDER });
+    expect(store.quotes.map((quote) => quote.provider)).toEqual(["curve", "relay"]);
+    expect(store.recommendation).toBe("curve");
+    expect(store.recommendationBasis).toBe("gas_adjusted");
+    expect(get.mock.lastCall?.[1]).toMatchObject({
+      params: { query: { ...params, sender: SENDER } },
+    });
+  });
+
+  it("does not recommend a wallet preview after excluding its verified route", async () => {
+    preferencesStore.setSkipPositiveSlippage(true);
+    const data = makeComparison({
+      recommendation: "kyberswap",
+      quotes: [
+        makeQuote({ provider: "kyberswap" }),
+        makeQuote({ provider: "curve", simulation_status: "not_run", execution: null }),
+      ],
+    });
+    get.mockResolvedValue({ data, response: new Response() });
+    await store.compare({ ...params, sender: SENDER });
+    expect(store.quotes.map((quote) => quote.provider)).toEqual(["curve"]);
+    expect(store.activeQuote).toBeNull();
+    expect(store.recommendationBasis).toBe("none");
+    expect(store.recommendationReason).toMatch(/No verified route remains/);
+  });
+
+  it("reports when no quotes remain under the filter", async () => {
+    preferencesStore.setSkipPositiveSlippage(true);
+    const data = makeComparison({ quotes: [makeQuote({ provider: "0x" })] });
+    get.mockResolvedValue({ data, response: new Response() });
+    await store.compare(params);
+    expect(store.quotes).toEqual([]);
+    expect(store.recommendation).toBeNull();
+    expect(store.recommendationReason).toMatch(/No quotes remain/);
+    expect(store.hasResults).toBe(true);
+  });
+
   it("keeps a manual selection on failure and replaces it only with the latest successful response", async () => {
     get.mockResolvedValue({ data: makeComparison(), response: new Response() });
     await store.compare(params);

@@ -151,7 +151,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByRole("heading", { name: "Swap Anything", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Compare Quotes", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
-    await expect(page.getByText("Via 0x", { exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true
     );

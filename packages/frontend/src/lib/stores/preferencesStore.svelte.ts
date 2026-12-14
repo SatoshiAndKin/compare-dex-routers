@@ -31,6 +31,7 @@ export interface Preferences {
   coinbaseTakerFeePercent?: string;
   defillamaWarningBps?: number;
   tokenSafetyFilter?: boolean;
+  skipPositiveSlippage?: boolean;
   maxHops?: number;
   chains: Record<number, ChainPreferences>;
 }
@@ -113,6 +114,20 @@ class PreferencesStore {
   private coinbaseRevision = $state(0);
   private defillamaRevision = $state(0);
   private tokenSafetyRevision = $state(0);
+
+  private positiveSlippageRevision = $state(0);
+
+  get skipPositiveSlippage(): boolean {
+    void this.positiveSlippageRevision;
+    return loadPreferences()?.skipPositiveSlippage === true;
+  }
+
+  setSkipPositiveSlippage(skip: boolean): boolean {
+    const preferences = loadPreferences() ?? { chains: {} };
+    if (!savePreferences({ ...preferences, skipPositiveSlippage: skip })) return false;
+    this.positiveSlippageRevision++;
+    return true;
+  }
 
   get tokenSafetyFilter(): boolean {
     void this.tokenSafetyRevision;

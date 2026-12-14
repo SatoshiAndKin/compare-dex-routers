@@ -3,6 +3,7 @@ import { canQuoteWallet, mergePreview } from "../quote-preview.js";
 import { preferencesStore } from "./preferencesStore.svelte.js";
 import { RATE_LIMIT_MESSAGE } from "../rate-limit.js";
 import { apiClient } from "../api.js";
+import { positiveSlippageLabel } from "../positive-slippage.js";
 
 export type Quote = components["schemas"]["Quote"];
 export type QuoteResponse = components["schemas"]["QuoteResponse"];
@@ -19,17 +20,46 @@ export interface CompareParams {
   approvalSpender?: string;
 }
 
+function providerAllowed(provider: string): boolean {
+  return !preferencesStore.skipPositiveSlippage || !positiveSlippageLabel(provider);
+}
+
+function filterPositiveSlippage(data: QuoteResponse, walletQuote: boolean): QuoteResponse {
+  const quotes = data.quotes.filter((quote) => !positiveSlippageLabel(quote.provider));
+  const failures = data.failures.filter((failure) => !positiveSlippageLabel(failure.provider));
+  if (quotes.length === data.quotes.length && failures.length === data.failures.length) return data;
+
+  const recommendation =
+    data.recommendation && positiveSlippageLabel(data.recommendation)
+      ? (quotes.find((quote) => !walletQuote || quote.simulation_status === "succeeded")
+          ?.provider ?? null)
+      : data.recommendation;
+  let reason = data.recommendation_reason;
+  if (quotes.length === 0) reason = "No quotes remain with the positive-slippage filter on.";
+  else if (data.recommendation && !recommendation)
+    reason = "No verified route remains with the positive-slippage filter on.";
+  return {
+    ...data,
+    quotes,
+    failures,
+    recommendation,
+    recommendation_basis: recommendation ? data.recommendation_basis : "none",
+    recommendation_reason: reason,
+  };
+}
+
 export async function requestQuotes(
   params: CompareParams,
   signal?: AbortSignal
 ): Promise<QuoteResponse> {
+  const skipPositiveSlippage = preferencesStore.skipPositiveSlippage;
   const { data, error, response } = await apiClient.GET("/quote", {
     params: { query: { ...params, ...preferencesStore.tokenSafetyQuery } },
     signal,
   });
   if (response?.status === 429) throw new Error(RATE_LIMIT_MESSAGE);
   if (error || !data) throw new Error(error?.error ?? "Quote request failed");
-  return data;
+  return skipPositiveSlippage ? filterPositiveSlippage(data, Boolean(params.sender)) : data;
 }
 
 class ComparisonStore {
@@ -71,6 +101,7 @@ class ComparisonStore {
   private refresh: { walletResult: Promise<void> | null; tokenSafetyFilter: boolean } | null = null;
 
   selectProvider(provider: string): void {
+    if (!providerAllowed(provider)) return;
     this.releaseWorkflow();
     this.selectedProvider = provider;
   }
@@ -96,7 +127,20 @@ class ComparisonStore {
     this.releaseWorkflow(retainResults);
     // Retained results are display-only until a replacement request succeeds.
     this.isStale = retainResults;
-    if (retainResults) return;
+    if (retainResults) {
+      if (preferencesStore.skipPositiveSlippage) {
+        this.quotes = this.quotes.filter((quote) => !positiveSlippageLabel(quote.provider));
+        this.failures = this.failures.filter((failure) => !positiveSlippageLabel(failure.provider));
+        if (this.selectedProvider && positiveSlippageLabel(this.selectedProvider))
+          this.selectedProvider = null;
+        if (this.recommendation && positiveSlippageLabel(this.recommendation)) {
+          this.recommendation = null;
+          this.recommendationBasis = "none";
+          this.recommendationReason = null;
+        }
+      }
+      return;
+    }
     this.quotes = [];
     this.failures = [];
     this.error = null;
@@ -111,7 +155,13 @@ class ComparisonStore {
   }
 
   isCurrent(quote: Quote): boolean {
-    return !this.isStale && !this.isLoading && !this.error && this.quotes.includes(quote);
+    return (
+      !this.isStale &&
+      !this.isLoading &&
+      !this.error &&
+      providerAllowed(quote.provider) &&
+      this.quotes.includes(quote)
+    );
   }
 
   isFresh(quote: Quote): boolean {
@@ -122,6 +172,7 @@ class ComparisonStore {
     const params = this.params;
     if (!this.isLoading || !this.refresh || !params?.sender || !quote.sender) return false;
     return (
+      providerAllowed(quote.provider) &&
       params.sender.toLowerCase() === quote.sender.toLowerCase() &&
       params.chainId === quote.chainId &&
       params.from.toLowerCase() === quote.from.toLowerCase() &&
