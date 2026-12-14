@@ -17,7 +17,7 @@ import {
 } from "./config.js";
 import { getGasPriceWithCache } from "./gas-price.js";
 import { logger } from "./logger.js";
-import { InvalidExactOutputAmount, type QuoteParams } from "./quote.js";
+import { InvalidQuoteAmount, type QuoteParams } from "./quote.js";
 import type { QuoteResponse, QuoteResult, ProviderFailure } from "./quote-response.js";
 import { redact, redactText } from "./redaction.js";
 import { createApprovalGasEstimator } from "./approval-gas.js";
@@ -427,10 +427,11 @@ export async function quoteRoutes(
   ]);
   const native = getNativeAsset(params.chainId);
   const exactOut = params.mode === "exactOut";
-  if (exactOut && (params.amount.split(".")[1]?.replace(/0+$/, "").length ?? 0) > outputDecimals) {
-    throw new InvalidExactOutputAmount(
-      `Output amount has more than ${outputDecimals} decimal places.`
-    );
+  const amountDecimals = exactOut ? outputDecimals : inputDecimals;
+  const fractionalDigits = params.amount.split(".")[1]?.replace(/0+$/, "").length ?? 0;
+  if (fractionalDigits > amountDecimals) {
+    const side = exactOut ? "Output" : "Input";
+    throw new InvalidQuoteAmount(`${side} amount has more than ${amountDecimals} decimal places.`);
   }
   // Trade quotes and their reference price do not depend on each other's results.
   const valuation = config.aggregators.length
