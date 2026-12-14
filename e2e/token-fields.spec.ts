@@ -9,6 +9,7 @@ test("keeps token fields compact with one full address and a working copy button
   page,
   context,
   browserName,
+  isMobile,
 }, info) => {
   const tokens = [
     { chainId: 1, address: FROM, name: "USD Coin", symbol: "USDC", decimals: 6 },
@@ -74,7 +75,8 @@ test("keeps token fields compact with one full address and a working copy button
         })
       ).toBe(1);
     }
-    await trigger.click();
+    if (isMobile) await trigger.tap();
+    else await trigger.click();
     const button = page.getByRole("button", { name: `Copy ${side} token address`, exact: true });
     const row = button.locator("..");
     await expect(row.locator(".selected-token-address")).toHaveText(address);
@@ -84,7 +86,8 @@ test("keeps token fields compact with one full address and a working copy button
     if (!size) throw new Error("Missing copy button");
     expect(size.width).toBeGreaterThanOrEqual(44);
     expect(size.height).toBeGreaterThanOrEqual(44);
-    await button.click();
+    if (isMobile) await button.tap();
+    else await button.click();
     await expect(button).toHaveText("Copied");
     const clipboard = await page.evaluate(
       async (native) =>
@@ -92,17 +95,18 @@ test("keeps token fields compact with one full address and a working copy button
       browserName === "chromium"
     );
     expect(clipboard).toBe(address);
-    await page.keyboard.press("Escape");
+    if (isMobile) await trigger.tap();
+    else await page.keyboard.press("Escape");
+    await expect(addressText).toBeHidden();
   }
-  if ((page.viewportSize()?.width ?? 0) <= 600) {
+  if (isMobile) {
     await page.setViewportSize({ width: 320, height: 844 });
     for (const [side, address] of [
       ["Sell", FROM],
       ["Buy", YFI],
     ] as const) {
       const trigger = page.getByRole("button", { name: `${side} token details` });
-      await page.keyboard.press("Escape");
-      await trigger.click();
+      await trigger.tap();
       const text = page.getByText(address, { exact: true });
       await expect(text).toBeVisible();
       const bounds = await text.locator("../..").boundingBox();
@@ -113,6 +117,8 @@ test("keeps token fields compact with one full address and a working copy button
       expect(await text.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
         true
       );
+      await trigger.tap();
+      await expect(text).toBeHidden();
     }
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
