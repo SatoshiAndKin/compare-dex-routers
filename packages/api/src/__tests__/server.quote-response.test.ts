@@ -50,7 +50,8 @@ vi.mock("../config.js", async (original) => {
         provider.fetchQuote = (swap, options) => mocks.preview(provider.name(), swap, options);
       return config;
     },
-    getTokenDecimals: async (_chain: number, token: string) => (token === FROM ? 6 : 18),
+    getTokenDecimals: async (_chain: number, token: string) =>
+      token === FROM ? 6 : token === WBTC ? 8 : 18,
     getTokenSymbol: async () => "TOKEN",
     getClient: () => ({
       getGasPrice: mocks.gas,
@@ -69,6 +70,7 @@ const FROM = "0x1111111111111111111111111111111111111111";
 const TO = "0x2222222222222222222222222222222222222222";
 const SENDER = "0x3333333333333333333333333333333333333333";
 const ROUTER = "0x4444444444444444444444444444444444444444";
+const WBTC = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599";
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
 function quote(
   provider = "kyberswap",
@@ -1050,16 +1052,55 @@ describe("unified quote contract", () => {
     });
     expect(body.quotes[0].execution.approval).toBeNull();
   });
-  it("rejects Exact Output amounts that would round to a different receive amount", async () => {
-    const { response, body } = await call({
-      from: WETH,
-      to: FROM,
-      mode: "exactOut",
-      amount: "1.0000001",
-    });
+  it.each([
+    ["exactIn", FROM, 6],
+    ["exactIn", WBTC, 8],
+    ["exactIn", WETH, 18],
+    ["exactOut", FROM, 6],
+    ["exactOut", WBTC, 8],
+    ["exactOut", WETH, 18],
+  ] as const)(
+    "rejects %s amounts beyond %s precision (%i decimals)",
+    async (mode, token, decimals) => {
+      const { response, body } = await call({
+        mode,
+        ...(mode === "exactIn" ? { from: token, to: TO } : { from: TO, to: token }),
+        amount: `1.${"0".repeat(decimals)}9`,
+      });
+      expect(response.status).toBe(400);
+      expect(body).toMatchObject({ error: expect.stringContaining(`${decimals} decimal places`) });
+      expect(mocks.quotes).not.toHaveBeenCalled();
+      expect(mocks.preview).not.toHaveBeenCalled();
+      expect(mocks.rate).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    [FROM, 6, 1_000_001n],
+    [WBTC, 8, 100_000_001n],
+    [WETH, 18, 1_000_000_000_000_000_001n],
+  ] as const)(
+    "preserves the smallest unit and accepts trailing zeros for %s",
+    async (from, decimals, raw) => {
+      const { response } = await call({
+        from,
+        to: TO,
+        amount: `1.${"0".repeat(decimals - 1)}100`,
+      });
+      expect(response.status).toBe(200);
+      expect(mocks.quotes).toHaveBeenCalledWith(
+        expect.objectContaining({ swap: expect.objectContaining({ inputAmount: raw }) })
+      );
+    }
+  );
+
+  it.each(["0.0000004", "1e2"])("returns 400 for an invalid USDC input of %s", async (amount) => {
+    const { response } = await call({ amount });
     expect(response.status).toBe(400);
-    expect(body).toMatchObject({ error: expect.stringContaining("6 decimal places") });
+    expect(mocks.quotes).not.toHaveBeenCalled();
+    expect(mocks.preview).not.toHaveBeenCalled();
   });
+
   it("returns an Exact Output preview from the common Flashprofits endpoint", async () => {
     const base = "https://flashprofits.example";
     vi.stubEnv("FLASHPROFITS_BASE_URL", base);

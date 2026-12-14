@@ -2,7 +2,7 @@ import { isNativeToken } from "@spandex/core";
 import { type Address } from "viem";
 import { SUPPORTED_CHAINS } from "./config.js";
 
-export class InvalidExactOutputAmount extends Error {}
+export class InvalidQuoteAmount extends Error {}
 
 export type QuoteMode = "exactIn" | "exactOut";
 
@@ -73,7 +73,7 @@ export function parseQuoteParams(searchParams: URLSearchParams): ParseResult {
     return { success: false, error: "Missing required param: amount" };
   }
 
-  if (isNaN(Number(amount)) || Number(amount) <= 0) {
+  if (!/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(amount) || !/[1-9]/.test(amount)) {
     return { success: false, error: `Invalid amount: ${amount}` };
   }
 
