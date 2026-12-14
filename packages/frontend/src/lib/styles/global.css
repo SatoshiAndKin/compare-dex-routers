@@ -433,47 +433,6 @@ input::placeholder {
   flex: 1;
   min-width: 0;
 }
-.tokenlist-entry {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem;
-  border: 1px solid var(--border-light);
-  margin-bottom: 0.5rem;
-  background: var(--bg-muted);
-}
-.tokenlist-entry:last-child {
-  margin-bottom: 0;
-}
-.tokenlist-entry.disabled {
-  opacity: 0.5;
-  background: var(--bg-muted);
-}
-.tokenlist-entry.error {
-  border-color: var(--red);
-  border-left: 4px solid var(--red);
-  background: var(--bg-muted);
-}
-.tokenlist-entry-name {
-  flex: 1;
-  min-width: 0;
-  font-weight: 600;
-  font-size: 0.875rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tokenlist-entry-count {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-.tokenlist-entry-error {
-  font-size: 0.75rem;
-  color: var(--red);
-  font-weight: 600;
-  margin-left: 0.25rem;
-}
 .tokenlist-chain-warning {
   font-size: 0.75rem;
   color: var(--warning);
@@ -492,47 +451,6 @@ input::placeholder {
 .tokenlist-trust-warning strong {
   font-weight: 700;
   color: var(--warning);
-}
-.tokenlist-toggle {
-  position: relative;
-  width: 36px;
-  height: 20px;
-  background: var(--bg-muted);
-  border: 2px solid var(--border);
-  cursor: pointer;
-  flex-shrink: 0;
-}
-.tokenlist-toggle::after {
-  content: "";
-  position: absolute;
-  top: 1px;
-  left: 1px;
-  width: 14px;
-  height: 14px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  transition: transform 0.15s;
-}
-.tokenlist-toggle.on {
-  background: var(--accent);
-}
-.tokenlist-toggle.on::after {
-  transform: translateX(16px);
-}
-.tokenlist-remove-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-size: 1rem;
-  padding: 0 0.25rem;
-  cursor: pointer;
-  line-height: 1;
-}
-.tokenlist-remove-btn:hover {
-  color: var(--red);
-}
-.tokenlist-remove-btn:focus {
-  outline: 3px solid var(--accent);
 }
 .tokenlist-retry-btn {
   font-size: 0.625rem;

@@ -107,8 +107,16 @@ test("keeps the Flashprofits list status below its toggle during a failed refres
   await page.goto("/");
   await page.getByRole("button", { name: "Open settings" }).click();
   const toggle = page.getByRole("checkbox", { name: "Flashprofits allowed token list" });
-  const row = page.locator(".flashprofits-list-entry");
+  const row = page.locator(".tokenlist-entry").filter({ has: toggle });
   await expect(row.getByText("0 tokens")).toBeVisible();
+  const rows = page.locator(".tokenlist-entry");
+  expect(await rows.count()).toBeGreaterThanOrEqual(3);
+  for (const entry of await rows.all()) {
+    await expect(entry).toHaveCSS("border-top-width", "1px");
+    await expect(entry.locator(".tokenlist-switch-track")).toHaveCSS("width", "44px");
+    await expect(entry.locator(".tokenlist-switch-track")).toHaveCSS("height", "24px");
+    await expect(entry.getByRole("checkbox")).toHaveCSS("height", "44px");
+  }
   await toggle.scrollIntoViewIfNeeded();
 
   const position = () =>
