@@ -83,6 +83,56 @@ test("contains focused inputs in the trade form, dropdown, and settings", async 
   );
 });
 
+test("keeps the Flashprofits list status below its toggle during a failed refresh", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+  await fixture(page);
+  const finishRefresh = deferred<boolean>();
+  const refreshStarted = deferred<boolean>();
+  let failRefresh = false;
+  await page.route("**/api/allowed-tokenlist.json", async (route) => {
+    if (!failRefresh) return route.fulfill({ json: { tokens: [] } });
+    refreshStarted.resolve(true);
+    await finishRefresh.promise;
+    return route.fulfill({ status: 503, json: { code: "TOKENLIST_UNAVAILABLE" } });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open settings" }).click();
+  const toggle = page.getByRole("checkbox", { name: "Flashprofits allowed token list" });
+  const row = page.locator(".flashprofits-list-entry");
+  await expect(row.getByText("0 tokens")).toBeVisible();
+  await toggle.scrollIntoViewIfNeeded();
+
+  const position = () =>
+    toggle.evaluate((element) => {
+      if (!(element instanceof HTMLInputElement)) throw new Error("Missing Flashprofits toggle");
+      return [element.offsetLeft, element.offsetTop];
+    });
+  const before = await position();
+  failRefresh = true;
+  try {
+    await page.getByRole("button", { name: "Refresh token lists" }).click();
+    await refreshStarted.promise;
+    await expect(row.getByText("0 tokens")).toBeVisible();
+    expect(await position()).toEqual(before);
+  } finally {
+    finishRefresh.resolve(true);
+  }
+
+  await expect(row.getByRole("status")).toHaveText("List unavailable.");
+  expect(await position()).toEqual(before);
+  const label = await row.locator("label").boundingBox();
+  const status = await row.getByRole("status").boundingBox();
+  const bounds = await row.boundingBox();
+  if (!label || !status || !bounds) throw new Error("Missing Flashprofits list row");
+  expect(status.y).toBeGreaterThanOrEqual(label.y + label.height);
+  expect(label.x + label.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+  expect(status.x + status.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+});
+
 for (const mode of ["exactIn", "exactOut"] as const) {
   test(`shows loading in the computed ${mode} amount after an edit`, async ({ page }) => {
     const nextQuote = deferred<boolean>();
