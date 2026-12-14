@@ -25,9 +25,15 @@ for (const approved of [false, true]) {
       await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
       await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
     }
-    await expect(page.getByTitle("Connected wallet address")).toHaveText(SENDER);
+    await expect(page.getByRole("link", { name: SENDER, exact: true })).toHaveAttribute(
+      "href",
+      `https://etherscan.io/address/${SENDER}`
+    );
     await page.reload();
-    await expect(page.getByTitle("Connected wallet address")).toHaveText(SENDER);
+    await expect(page.getByRole("link", { name: SENDER, exact: true })).toHaveAttribute(
+      "href",
+      `https://etherscan.io/address/${SENDER}`
+    );
     await expect(page.getByRole("dialog", { name: "Select wallet provider" })).toHaveCount(0);
     const requests = () =>
       page.evaluate(

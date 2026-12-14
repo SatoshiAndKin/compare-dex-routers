@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { addressExplorer } from "../explorers.js";
+  import { preferencesStore } from "../stores/preferencesStore.svelte.js";
   import { walletStore } from "../stores/walletStore.svelte.js";
   import TransactionLink from "./TransactionLink.svelte";
 
@@ -8,15 +10,31 @@
   }
 
   const { onConnectClick }: Props = $props();
+
+  const explorer = $derived.by(() => {
+    const { address, chainId } = walletStore;
+    if (!address) return null;
+    const chain = chainId ?? 1;
+    return (
+      addressExplorer(chain, address, preferencesStore.getExplorerUrl(chain)) ??
+      addressExplorer(1, address, preferencesStore.getExplorerUrl(1))
+    );
+  });
 </script>
 
 {#if walletStore.address}
   {@const profile = walletStore.ensProfile}
   <div class="wallet-connected">
     <div class="wallet-identity">
-      {#if profile}
-        <div class="ens-profile">
-          {#if profile.avatar}
+      {#if explorer}
+        <a
+          class={profile ? "ens-profile" : "connected-address"}
+          href={explorer.url}
+          title="View wallet on {explorer.name}"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {#if profile?.avatar}
             {#key profile.avatar}
               <img
                 class="ens-avatar"
@@ -29,17 +47,18 @@
               />
             {/key}
           {/if}
-          <span class="ens-name">{profile.name}</span>
-        </div>
+          <span>{profile?.name ?? walletStore.address}</span>
+        </a>
+      {:else}
+        <span
+          class="connected-address"
+          role="status"
+          aria-label="Connected wallet address"
+          title="Connected wallet address"
+        >
+          {walletStore.address}
+        </span>
       {/if}
-      <span
-        class="connected-address"
-        role="status"
-        aria-label="Connected wallet address"
-        title="Connected wallet address"
-      >
-        {walletStore.address}
-      </span>
     </div>
     <button
       type="button"
@@ -88,9 +107,18 @@
     overflow-wrap: anywhere;
   }
 
-  .ens-profile {
+  .wallet-identity a {
     display: flex;
     align-items: center;
+    min-height: 44px;
+    text-decoration: underline;
+  }
+
+  .wallet-identity a > span {
+    min-width: 0;
+  }
+
+  .ens-profile {
     gap: 0.25rem;
     font-size: 0.75rem;
     font-weight: 600;

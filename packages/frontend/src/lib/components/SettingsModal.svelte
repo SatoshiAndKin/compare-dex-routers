@@ -339,7 +339,7 @@
             Block explorer for {chainName}
           </label>
           <p class="refresh-note">
-            Leave empty to use the chain default. Custom explorers use /tx/ links.
+            Leave empty to use the chain default. Custom explorers use /tx/ and /address/ links.
           </p>
           <div class="explorer-controls">
             <input
