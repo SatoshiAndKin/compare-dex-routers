@@ -34,6 +34,54 @@ test("reviews the selected DEX route during a delayed refresh", async ({ page, i
   }
 });
 
+test("keeps venue headings and adjacent icon targets compact with a long warning", async ({
+  page,
+  isMobile,
+}) => {
+  await page.setViewportSize({ width: isMobile ? 320 : 1024, height: 844 });
+  await fixture(page);
+  const address = "0xf939e0a03fb07f59a73314e73794be0e57ac1b4e";
+  const reason = `Coinbase does not publish an unambiguous identity for crvUSD (${address}) on Ethereum.`;
+  await page.route("**/api/coinbase-estimate?**", (route) =>
+    route.fulfill({ json: { status: "unavailable", reason } })
+  );
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+
+  const dex = page.getByRole("region", { name: "DEX router quotes" });
+  const coinbase = page.getByRole("region", { name: "Coinbase Advanced estimate" });
+  const warning = coinbase.getByRole("status");
+  await expect(warning).toHaveText(reason);
+  for (const [panel, label] of [
+    [dex, "DEX routers"],
+    [coinbase, "Coinbase Advanced"],
+  ] as const) {
+    const heading = panel.getByRole("heading", { name: new RegExp(label) });
+    const header = panel.locator("header");
+    await expect(heading).toBeVisible();
+    const lines = await heading.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getClientRects().length;
+    });
+    expect(lines).toBe(1);
+
+    const controls = await header.getByRole("button").evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return { x, y, width, height };
+      })
+    );
+    const [refresh, info] = controls;
+    if (!refresh || !info) throw new Error("Expected a refresh and an info button");
+    expect(controls).toHaveLength(2);
+    expect(refresh).toMatchObject({ width: 44, height: 44 });
+    expect(info).toEqual({ ...refresh, x: refresh.x + 44 });
+  }
+  expect(await warning.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+    true
+  );
+});
+
 async function mockCoinbase(
   page: Page,
   afterFeeOutput?: string,
@@ -93,7 +141,7 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   await expect(feeButton).toHaveText("Assumed fee 0.9%");
   const dex = page.getByRole("region", { name: "DEX router quotes" });
   await expect(panel.getByRole("heading", { level: 3 })).toHaveText("Coinbase Advanced");
-  await expect(dex.getByRole("heading", { level: 3 })).toHaveText("DEX routers ⭐");
+  await expect(dex.getByRole("heading", { level: 3 })).toHaveText("DEX routers");
   await expect(dex.getByRole("img", { name: "Potential better quoted price" })).toBeVisible();
   await expect(dex.getByText("Gas unavailable")).toBeVisible();
   await expect(panel.getByText("Mobile trading not verified")).toBeHidden();
