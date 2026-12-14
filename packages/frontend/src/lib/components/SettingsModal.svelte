@@ -324,19 +324,20 @@
         <div class="settings-section">
           <div class="settings-section-title">Token Lists</div>
           <h3 class="tokenlist-heading">Flashprofits denied token list</h3>
-          <label>
-            <input
-              type="checkbox"
-              checked={preferencesStore.tokenSafetyFilter}
-              onchange={(event) => setTokenSafetyFilter(event.currentTarget)}
-              aria-describedby="token-safety-description"
-            />
-            Filter blocked tokens and routes
-          </label>
-          <p id="token-safety-description" class="token-safety-help">
-            Turn off to add blocked tokens and see a warning before swapping.
-          </p>
-          {#if tokenSafetyError}<p role="alert">{tokenSafetyError}</p>{/if}
+          <div class="tokenlist-entry" class:error={!!tokenSafetyError}>
+            {@render tokenListSwitch(
+              "Filter blocked tokens and routes",
+              preferencesStore.tokenSafetyFilter,
+              setTokenSafetyFilter,
+              "token-safety-description"
+            )}
+            <p id="token-safety-description" class="tokenlist-entry-help">
+              Turn off to add blocked tokens and see a warning before swapping.
+            </p>
+            {#if tokenSafetyError}
+              <span class="tokenlist-entry-error" role="alert">{tokenSafetyError}</span>
+            {/if}
+          </div>
           <p class="refresh-note">Enabled lists update once per day while this page is open.</p>
           <button
             type="button"
@@ -354,36 +355,29 @@
               ).toLocaleString()}{/if}
           </p>
 
+          {#snippet tokenListSwitch(
+            name: string,
+            checked: boolean,
+            change: (input: HTMLInputElement) => void,
+            description?: string
+          )}
+            <label class="tokenlist-switch">
+              <input
+                type="checkbox"
+                {checked}
+                onchange={(event) => change(event.currentTarget)}
+                aria-describedby={description}
+              />
+              <span class="tokenlist-switch-track" aria-hidden="true"></span>
+              <span>{name}</span>
+            </label>
+          {/snippet}
+
           {#snippet tokenListRow(list: TokenListEntry)}
-            <div
-              class="tokenlist-entry"
-              class:disabled={!list.enabled}
-              class:error={!!list.error}
-              class:personal-ignore-entry={list.kind === "ignore"}
-              class:flashprofits-list-entry={list.url === FLASHPROFITS_ALLOWED_PATH}
-            >
-              {#if list.url === FLASHPROFITS_ALLOWED_PATH}
-                <label class="flashprofits-list-toggle">
-                  <input
-                    type="checkbox"
-                    checked={list.enabled}
-                    onchange={() => tokenListStore.toggleList(list.url)}
-                  />
-                  <span>{list.name}</span>
-                </label>
-              {:else}
-                <button
-                  type="button"
-                  class="tokenlist-toggle"
-                  class:on={list.enabled}
-                  aria-label="{list.enabled ? 'Disable' : 'Enable'} {list.name}"
-                  aria-pressed={list.enabled}
-                  onclick={() => tokenListStore.toggleList(list.url)}
-                ></button>
-                <span class="tokenlist-entry-name" title={list.name}>
-                  {list.name}
-                </span>
-              {/if}
+            <div class="tokenlist-entry" class:error={!!list.error}>
+              {@render tokenListSwitch(list.name, list.enabled, () =>
+                tokenListStore.toggleList(list.url)
+              )}
 
               {#if list.error}
                 <span class="tokenlist-entry-error" role="status">{list.error}</span>
@@ -629,12 +623,6 @@
     border-bottom: none;
   }
 
-  .token-safety-help {
-    margin: 0.375rem 0 0.75rem;
-    color: var(--text-muted);
-    font-size: 0.875rem;
-  }
-
   .settings-section-title {
     font-size: 0.75rem;
     font-weight: 700;
@@ -655,138 +643,100 @@
   }
 
   .tokenlist-entry {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem;
+    --switch-width: 2.75rem;
+    --switch-gap: 0.5rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: var(--switch-gap);
+    padding: 0 0.5rem 0.5rem;
     margin-bottom: 0.5rem;
     background: var(--bg-muted, #f0f0f0);
     border: 1px solid var(--border-light, #ddd);
   }
 
-  .tokenlist-entry:last-of-type {
-    margin-bottom: 0;
-  }
-
-  .tokenlist-entry.disabled {
-    opacity: 0.5;
-  }
-
   .tokenlist-entry.error {
     border-color: var(--red, #cc0000);
-    border-left: 4px solid var(--red, #cc0000);
-  }
-
-  .flashprofits-list-entry {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.25rem;
-  }
-
-  .personal-ignore-entry {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-
-  .personal-ignore-entry :is(.tokenlist-entry-count, .tokenlist-entry-error) {
-    grid-column: 2;
-    overflow-wrap: anywhere;
-  }
-
-  .personal-ignore-entry .tokenlist-remove-btn {
-    grid-column: 3;
-    grid-row: 1;
-  }
-
-  :is(.flashprofits-list-entry, .personal-ignore-entry).error {
-    border-left-width: 1px;
     box-shadow: inset 3px 0 var(--red, #cc0000);
   }
 
-  .flashprofits-list-entry :is(.tokenlist-entry-count, .tokenlist-entry-error) {
-    min-block-size: 1lh;
-    margin-inline-start: 1.5rem;
-    overflow-wrap: anywhere;
-  }
-
-  .flashprofits-list-toggle {
-    display: flex;
+  .tokenlist-switch {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--switch-width) minmax(0, 1fr);
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--switch-gap);
+    min-block-size: 44px;
     margin: 0;
+    color: var(--text);
     font-size: 0.875rem;
     font-weight: 600;
+    letter-spacing: normal;
+    text-transform: none;
+    overflow-wrap: anywhere;
+    cursor: pointer;
   }
 
-  .flashprofits-list-toggle input {
-    flex: 0 0 1rem;
-    inline-size: 1rem;
-    block-size: 1rem;
+  .tokenlist-switch input {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    inline-size: var(--switch-width);
+    block-size: 44px;
     margin: 0;
+    opacity: 0;
+    cursor: pointer;
   }
 
-  .flashprofits-list-toggle span {
-    min-inline-size: 0;
+  .tokenlist-switch-track {
+    box-sizing: border-box;
+    display: flex;
+    align-items: stretch;
+    inline-size: 100%;
+    block-size: 24px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    background: var(--bg-input);
+  }
+
+  .tokenlist-switch-track::after {
+    content: "";
+    inline-size: 50%;
+    background: var(--text-muted);
+  }
+
+  .tokenlist-switch input:checked + .tokenlist-switch-track {
+    justify-content: end;
+    background: var(--accent);
+  }
+
+  .tokenlist-switch input:checked + .tokenlist-switch-track::after {
+    background: var(--bg-card);
+  }
+
+  .tokenlist-switch input:focus-visible + .tokenlist-switch-track {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .tokenlist-entry :is(.tokenlist-entry-count, .tokenlist-entry-error, .tokenlist-entry-help) {
+    grid-column: 1 / -1;
+    min-block-size: 1lh;
+    margin: 0 0 0 calc(var(--switch-width) + var(--switch-gap));
+    color: var(--text-muted, #666);
+    font-size: 0.75rem;
     overflow-wrap: anywhere;
   }
 
-  .tokenlist-entry-name {
-    flex: 1;
-    min-width: 0;
-    font-weight: 600;
-    font-size: 0.875rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .tokenlist-entry-count {
-    font-size: 0.75rem;
-    color: var(--text-muted, #666);
-    white-space: nowrap;
-  }
-
-  .tokenlist-entry-error {
-    font-size: 0.75rem;
+  .tokenlist-entry .tokenlist-entry-error {
     color: var(--red, #cc0000);
     font-weight: 600;
   }
 
-  .tokenlist-toggle {
-    position: relative;
-    width: 36px;
-    height: 20px;
-    background: var(--border-light, #ccc);
-    border: 1px solid var(--border, #000);
-    cursor: pointer;
-    flex-shrink: 0;
-  }
-
-  .tokenlist-toggle::after {
-    content: "";
-    position: absolute;
-    top: 1px;
-    left: 1px;
-    width: 16px;
-    height: 16px;
-    background: var(--bg-card, #fff);
-    border: 1px solid var(--border, #000);
-    transition: transform 0.15s;
-  }
-
-  .tokenlist-toggle.on {
-    background: var(--accent, #0055ff);
-  }
-
-  .tokenlist-toggle.on::after {
-    transform: translateX(16px);
-  }
-
-  .tokenlist-toggle:focus {
-    outline: 3px solid var(--accent, #0055ff);
-  }
-
   .tokenlist-remove-btn {
+    grid-column: 2;
+    grid-row: 1;
+    min-inline-size: 44px;
     background: transparent;
     border: none;
     color: var(--text-muted, #666);

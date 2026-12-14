@@ -187,12 +187,12 @@ test("adds a hosted token list and imports a JSON list alongside Flashprofits", 
   const openSettings = page.getByRole("button", { name: "Open settings" });
   const closeSettings = page.getByRole("button", { name: "Close settings" });
   const flashprofits = page.getByRole("checkbox", { name: "Flashprofits allowed token list" });
-  const hostedToggle = page.getByRole("button", { name: "Disable My hosted list" });
+  const hostedToggle = page.getByRole("checkbox", { name: "My hosted list" });
   await openSettings.click();
   await expect(flashprofits).toBeChecked();
   await page.getByRole("textbox", { name: "Token list URL" }).fill(customUrl);
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(hostedToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(hostedToggle).toBeChecked();
 
   const [chooser] = await Promise.all([
     page.waitForEvent("filechooser"),
@@ -211,7 +211,7 @@ test("adds a hosted token list and imports a JSON list alongside Flashprofits", 
 
   await openSettings.click();
   await expect(flashprofits).not.toBeChecked();
-  await expect(hostedToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(hostedToggle).toBeChecked();
   await expect(page.getByText(imported.address, { exact: true })).toBeVisible();
   await closeSettings.click();
   for (const side of ["From", "To"]) {
@@ -242,8 +242,7 @@ test("adds, restores, toggles, and removes a personal ignore list", async ({ pag
 
   const openSettings = page.getByRole("button", { name: "Open settings" });
   const closeSettings = page.getByRole("button", { name: "Close settings" });
-  const disable = page.getByRole("button", { name: "Disable My ignore list" });
-  const enable = page.getByRole("button", { name: "Enable My ignore list" });
+  const ignore = page.getByRole("checkbox", { name: "My ignore list" });
   const remove = page.getByRole("button", { name: "Remove My ignore list" });
   const from = page.getByRole("combobox", { name: "From token", exact: true });
   const option = page.getByRole("option", { name: /HIDDEN/ });
@@ -254,7 +253,7 @@ test("adds, restores, toggles, and removes a personal ignore list", async ({ pag
   await openSettings.click();
   await page.getByRole("textbox", { name: "Ignore list URL" }).fill(ignoreUrl);
   await page.getByRole("button", { name: "Add ignore list" }).click();
-  await expect(disable).toBeVisible();
+  await expect(ignore).toBeChecked();
   await closeSettings.click();
 
   for (const side of ["From", "To"]) {
@@ -271,18 +270,18 @@ test("adds, restores, toggles, and removes a personal ignore list", async ({ pag
 
   await page.reload();
   await openSettings.click();
-  const ignoredRow = page.locator(".personal-ignore-entry").filter({ hasText: "My ignore list" });
+  const ignoredRow = page.locator(".tokenlist-entry").filter({ has: ignore });
   await expect(ignoredRow.getByText("1 token", { exact: true })).toBeVisible();
-  await disable.click();
-  await expect(enable).toBeVisible();
+  await ignore.uncheck();
+  await expect(ignore).not.toBeChecked();
   await closeSettings.click();
   await from.fill("HIDDEN");
   await expect(option).toBeVisible();
   await from.press("Escape");
 
   await openSettings.click();
-  await enable.click();
-  await expect(disable).toBeVisible();
+  await ignore.check();
+  await expect(ignore).toBeChecked();
   await remove.click();
   await expect(remove).toHaveCount(0);
   await closeSettings.click();
