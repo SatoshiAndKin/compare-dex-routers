@@ -1,5 +1,7 @@
 import { fireEvent, render } from "@testing-library/svelte";
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { tick } from "svelte";
+import { preferencesStore } from "../lib/stores/preferencesStore.svelte.js";
 import WalletButton from "../lib/components/WalletButton.svelte";
 import { walletStore } from "../lib/stores/walletStore.svelte.js";
 
@@ -24,6 +26,7 @@ function resetWalletStore(): void {
 
 describe("WalletButton", () => {
   beforeEach(() => {
+    localStorage.clear();
     resetWalletStore();
   });
 
@@ -63,23 +66,47 @@ describe("WalletButton", () => {
   // Connected state
   // ---------------------------------------------------------------------------
 
-  it("shows ENS name and avatar alongside the full address", async () => {
+  it("links the ENS name and hides the full address when a name resolves", async () => {
     const address = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
     walletStore.address = address;
+    walletStore.chainId = 1;
     const avatar = "https://example.test/avatar.png";
     walletStore.ensProfile = { name: "wallet.eth", avatar };
     walletStore.walletInfo = { uuid: "metamask", name: "MetaMask", icon: "/wallet.svg" };
 
-    const { getByRole, getByText, queryByText, container } = render(WalletButton);
+    const { getByRole, queryByText, container } = render(WalletButton);
 
-    expect(getByRole("status", { name: "Connected wallet address" })).toHaveTextContent(address);
-    expect(getByText("wallet.eth")).toBeVisible();
+    const link = getByRole("link", { name: "wallet.eth" });
+    expect(link).toBeVisible();
+    expect(link).toHaveAttribute("href", `https://etherscan.io/address/${address}`);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(queryByText(address)).toBeNull();
     expect(queryByText("MetaMask")).toBeNull();
     const image = container.querySelector("img")!;
     expect(image).toHaveAttribute("src", avatar);
     await fireEvent.error(image);
     expect(image).not.toBeVisible();
-    expect(getByText("wallet.eth")).toBeVisible();
+    expect(link).toBeVisible();
+  });
+
+  it("uses the wallet chain and its explorer preference, with an Ethereum fallback", async () => {
+    const address = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+    walletStore.address = address;
+    walletStore.chainId = 8453;
+    walletStore.ensProfile = { name: "wallet.eth", avatar: null };
+
+    const { getByRole } = render(WalletButton);
+    const link = getByRole("link", { name: "wallet.eth" });
+    expect(link).toHaveAttribute("href", `https://basescan.org/address/${address}`);
+
+    preferencesStore.setExplorerUrl(8453, "https://base.blockscout.com/");
+    await tick();
+    expect(link).toHaveAttribute("href", `https://base.blockscout.com/address/${address}`);
+
+    walletStore.chainId = 999999;
+    await tick();
+    expect(link).toHaveAttribute("href", `https://etherscan.io/address/${address}`);
   });
 
   it("shows full 0x address (never truncated)", () => {
