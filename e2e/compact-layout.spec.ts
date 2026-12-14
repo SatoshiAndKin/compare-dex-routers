@@ -74,7 +74,12 @@ test("contains focused inputs in the trade form, dropdown, and settings", async 
 
   await page.getByRole("button", { name: "Open settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
-  for (const name of ["DeFiLlama warning threshold (%)", "Your taker fee (%)", "Token list URL"]) {
+  for (const name of [
+    "DeFiLlama warning threshold (%)",
+    "Your taker fee (%)",
+    "Token list URL",
+    "Ignore list URL",
+  ]) {
     await expectFocusWithin(dialog.getByRole("textbox", { name }), ".add-list-row");
   }
   await expectFocusWithin(

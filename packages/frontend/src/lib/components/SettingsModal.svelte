@@ -16,7 +16,11 @@
    * - Backdrop click closes
    */
   import { settingsStore } from "../stores/settingsStore.svelte.js";
-  import { FLASHPROFITS_ALLOWED_PATH, tokenListStore } from "../stores/tokenListStore.svelte.js";
+  import {
+    FLASHPROFITS_ALLOWED_PATH,
+    tokenListStore,
+    type TokenListEntry,
+  } from "../stores/tokenListStore.svelte.js";
   import {
     DEFAULT_COINBASE_TAKER_FEE_PERCENT,
     preferencesStore,
@@ -94,9 +98,9 @@
   // Internal state
   // ---------------------------------------------------------------------------
 
-  let addListUrl = $state("");
-  let addListError = $state("");
-  let isAddingList = $state(false);
+  type AddListForm = { url: string; error: string; pending: boolean };
+  const allowListForm = $state<AddListForm>({ url: "", error: "", pending: false });
+  const ignoreListForm = $state<AddListForm>({ url: "", error: "", pending: false });
 
   let fileInputEl = $state<HTMLInputElement | null>(null);
   let importError = $state("");
@@ -104,8 +108,10 @@
 
   $effect(() => {
     if (settingsStore.isSettingsOpen) {
-      addListUrl = "";
-      addListError = "";
+      allowListForm.url = "";
+      allowListForm.error = "";
+      ignoreListForm.url = "";
+      ignoreListForm.error = "";
       importError = "";
       importSuccess = "";
     }
@@ -134,16 +140,14 @@
 
   // -- Token lists --
 
-  async function handleAddList(): Promise<void> {
-    addListError = "";
-    isAddingList = true;
-    const err = await tokenListStore.addList(addListUrl);
-    isAddingList = false;
-    if (err) {
-      addListError = err;
-    } else {
-      addListUrl = "";
-    }
+  async function handleAddList(form: AddListForm, kind?: "ignore"): Promise<void> {
+    if (form.pending || !form.url.trim()) return;
+    form.error = "";
+    form.pending = true;
+    const error = await tokenListStore.addList(form.url, kind);
+    form.pending = false;
+    if (error) form.error = error;
+    else form.url = "";
   }
 
   // -- Local tokens --
@@ -333,7 +337,6 @@
             Turn off to add blocked tokens and see a warning before swapping.
           </p>
           {#if tokenSafetyError}<p role="alert">{tokenSafetyError}</p>{/if}
-          <h3 class="tokenlist-heading">Allowed token lists</h3>
           <p class="refresh-note">Enabled lists update once per day while this page is open.</p>
           <button
             type="button"
@@ -351,11 +354,12 @@
               ).toLocaleString()}{/if}
           </p>
 
-          {#each tokenListStore.lists as list (list.url ?? "__default__")}
+          {#snippet tokenListRow(list: TokenListEntry)}
             <div
               class="tokenlist-entry"
               class:disabled={!list.enabled}
               class:error={!!list.error}
+              class:personal-ignore-entry={list.kind === "ignore"}
               class:flashprofits-list-entry={list.url === FLASHPROFITS_ALLOWED_PATH}
             >
               {#if list.url === FLASHPROFITS_ALLOWED_PATH}
@@ -402,32 +406,47 @@
                 </button>
               {/if}
             </div>
-          {/each}
+          {/snippet}
 
-          <!-- Add new list -->
-          <div class="add-list-row">
-            <input
-              type="url"
-              class="add-list-input"
-              placeholder="https://example.com/tokenlist.json"
-              aria-label="Token list URL"
-              bind:value={addListUrl}
-              onkeydown={(e) => {
-                if (e.key === "Enter") void handleAddList();
-              }}
-            />
-            <button
-              type="button"
-              class="add-list-btn"
-              disabled={isAddingList || !addListUrl.trim()}
-              onclick={() => void handleAddList()}
-            >
-              {isAddingList ? "Adding…" : "Add"}
-            </button>
-          </div>
-          {#if addListError}
-            <p class="add-list-error" role="alert">{addListError}</p>
-          {/if}
+          {#snippet addTokenList(form: AddListForm, label: string, button: string, kind?: "ignore")}
+            <div class="add-list-row">
+              <input
+                type="url"
+                class="add-list-input"
+                placeholder="https://example.com/tokenlist.json"
+                aria-label={label}
+                bind:value={form.url}
+                onkeydown={(event) => {
+                  if (event.key === "Enter") void handleAddList(form, kind);
+                }}
+              />
+              <button
+                type="button"
+                class="add-list-btn"
+                disabled={form.pending || !form.url.trim()}
+                aria-busy={form.pending}
+                onclick={() => void handleAddList(form, kind)}
+              >
+                {button}
+              </button>
+            </div>
+            {#if form.error}
+              <p class="add-list-error" role="alert">{form.error}</p>
+            {/if}
+          {/snippet}
+
+          <h3 class="tokenlist-heading">Personal ignore lists</h3>
+          <p class="token-safety-help">Hide tokens from both selectors in this browser.</p>
+          {#each tokenListStore.lists.filter((list) => list.kind === "ignore") as list (list.url)}
+            {@render tokenListRow(list)}
+          {/each}
+          {@render addTokenList(ignoreListForm, "Ignore list URL", "Add ignore list", "ignore")}
+
+          <h3 class="tokenlist-heading">Allowed token lists</h3>
+          {#each tokenListStore.lists.filter((list) => list.kind !== "ignore") as list (list.url)}
+            {@render tokenListRow(list)}
+          {/each}
+          {@render addTokenList(allowListForm, "Token list URL", "Add")}
         </div>
 
         <!-- ---------------------------------------------------------------- -->
@@ -664,7 +683,22 @@
     gap: 0.25rem;
   }
 
-  .flashprofits-list-entry.error {
+  .personal-ignore-entry {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .personal-ignore-entry :is(.tokenlist-entry-count, .tokenlist-entry-error) {
+    grid-column: 2;
+    overflow-wrap: anywhere;
+  }
+
+  .personal-ignore-entry .tokenlist-remove-btn {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  :is(.flashprofits-list-entry, .personal-ignore-entry).error {
     border-left-width: 1px;
     box-shadow: inset 3px 0 var(--red, #cc0000);
   }

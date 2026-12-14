@@ -127,6 +127,11 @@ source. Tokens from other enabled lists remain available. The API reads
 metadata, and keeps the last usable list if a refresh fails. The denied list
 also applies to tokens from this source.
 
+In Settings, add an HTTPS Token Lists JSON URL under **Personal ignore lists**.
+Enabled lists hide matching tokens in both selectors by chain ID and address.
+The browser saves the URL and enabled state. Use each list's toggle or remove
+button to restore its tokens to the selectors when another list supplies them.
+
 The API checks the reviewed Flashprofits list for updates on demand, at most
 once per minute. It keeps the last valid copy in memory if a refresh fails.
 It republishes the list at `/api/blocked-tokenlist.json` in the [Token Lists

@@ -6,6 +6,7 @@
  * fetched directly by the browser.
  */
 
+import { isAddress } from "viem";
 import { preferencesStore } from "./preferencesStore.svelte.js";
 import { apiClient } from "../api.js";
 import type { paths } from "../../generated/api-types.js";
@@ -32,6 +33,7 @@ export function blockedTokenMessage(token: BlockedTokenDetails): string {
 }
 
 const CUSTOM_TOKENLISTS_KEY = "customTokenlists";
+const IGNORE_TOKENLISTS_KEY = "personalIgnoreTokenlists";
 const LOCAL_TOKEN_LIST_KEY = "localTokenList";
 const LOCAL_TOKENS_ENABLED_KEY = "localTokensEnabled";
 const DEFAULT_TOKENLIST_ENABLED_KEY = "defaultTokenlistEnabled";
@@ -63,6 +65,7 @@ export interface TokenListEntry {
   name: string;
   enabled: boolean;
   tokens: Token[];
+  kind?: "ignore";
   error?: string;
 }
 
@@ -112,7 +115,7 @@ class TokenListStore {
     const result: Token[] = [];
 
     for (const list of this.lists) {
-      if (!list.enabled) continue;
+      if (!list.enabled || list.kind === "ignore") continue;
       for (const token of list.tokens) {
         if (!token.address || this.blocksToken(token.chainId, token.address)) continue;
         const key = `${token.address.toLowerCase()}_${Number(token.chainId)}`;
@@ -139,9 +142,24 @@ class TokenListStore {
   // Initialization
   // -------------------------------------------------------------------------
 
+  private ignoredTokens = $derived.by(() => {
+    const tokens = new Map<string, BlockedTokenDetails>();
+    for (const list of this.lists) {
+      if (!list.enabled || list.kind !== "ignore" || !list.url) continue;
+      const details = {
+        source: list.name,
+        reason: "This token is on one of your ignore lists.",
+        url: list.url,
+      };
+      for (const token of list.tokens) tokens.set(tokenKey(token.chainId, token.address), details);
+    }
+    return tokens;
+  });
+
   blocksToken(chainId: number, address: string): BlockedTokenDetails | undefined {
-    if (!preferencesStore.tokenSafetyFilter) return undefined;
-    return this.blockedTokens.get(tokenKey(chainId, address));
+    const key = tokenKey(chainId, address);
+    const reviewed = preferencesStore.tokenSafetyFilter ? this.blockedTokens.get(key) : undefined;
+    return reviewed ?? this.ignoredTokens.get(key);
   }
 
   refreshBuiltInList(): void {
@@ -198,14 +216,20 @@ class TokenListStore {
     } catch {
       /* Storage is optional. */
     }
-    const saved = this._loadPersistedCustomLists() ?? [];
-    const unique = new Map(saved.map((entry) => [this._normalizeUrl(entry.url), entry]));
+    const unique = new Map<string, PersistedList & { kind?: "ignore" }>();
+    for (const { url, name, enabled } of this.loadPersistedLists(CUSTOM_TOKENLISTS_KEY)) {
+      unique.set(this._normalizeUrl(url), { url, name, enabled });
+    }
     if (!unique.has(this._normalizeUrl(DEFAULT_UNISWAP_URL))) {
       unique.set(this._normalizeUrl(DEFAULT_UNISWAP_URL), {
         url: DEFAULT_UNISWAP_URL,
         name: "Uniswap Labs Default",
         enabled: true,
       });
+    }
+    for (const { url, name, enabled } of this.loadPersistedLists(IGNORE_TOKENLISTS_KEY)) {
+      if (url.toLowerCase().startsWith("https://"))
+        unique.set(this._normalizeUrl(url), { url, name, enabled, kind: "ignore" });
     }
     this.lists = [
       { url: null, name: "Built-in Tokenlist", enabled: defaultEnabled, tokens: [] },
@@ -221,7 +245,10 @@ class TokenListStore {
       await Promise.all([
         this.refreshBlockedTokens(),
         ...this.lists
-          .filter((entry) => entry.url !== FLASHPROFITS_ALLOWED_PATH || entry.enabled)
+          .filter(
+            (entry) =>
+              entry.enabled || (entry.url !== FLASHPROFITS_ALLOWED_PATH && entry.kind !== "ignore")
+          )
           .map((entry) => this.refreshList(entry.url)),
       ]);
       this.initialized = true;
@@ -303,13 +330,14 @@ class TokenListStore {
     const signal = AbortSignal.any([controller.signal, lifecycle, AbortSignal.timeout(30_000)]);
     this.attempts.set(key, Date.now());
     this.isRefreshing = true;
+    const kind = this.lists.find((entry) => entry.url === url)?.kind;
     const promise = (async () => {
       try {
         const update =
           url === FLASHPROFITS_ALLOWED_PATH
             ? await this.loadFlashprofitsList(signal)
             : url
-              ? await this._fetchCustomList(url, signal)
+              ? await this._fetchCustomList(url, signal, kind)
               : await this.loadDefaultList(signal);
         signal.throwIfAborted();
         this.lists = this.lists.map((entry) =>
@@ -391,9 +419,9 @@ class TokenListStore {
       }));
   }
 
-  private _loadPersistedCustomLists(): PersistedList[] | null {
+  private loadPersistedLists(storageKey: string): PersistedList[] {
     try {
-      const raw = localStorage.getItem(CUSTOM_TOKENLISTS_KEY);
+      const raw = localStorage.getItem(storageKey);
       if (raw) {
         const saved: unknown = JSON.parse(raw);
         if (Array.isArray(saved))
@@ -409,12 +437,13 @@ class TokenListStore {
     } catch {
       // corrupt data
     }
-    return null;
+    return [];
   }
 
   private async _fetchCustomList(
     url: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    kind?: "ignore"
   ): Promise<{ tokens: Token[]; name: string }> {
     this.activate();
     signal ??= AbortSignal.any([this.lifecycle.signal, AbortSignal.timeout(30_000)]);
@@ -427,7 +456,23 @@ class TokenListStore {
     const data = (await response.json()) as { name?: unknown; tokens?: unknown } | null;
     signal.throwIfAborted();
     const name = typeof data?.name === "string" ? data.name : url;
-    return { name, tokens: this.parseTokens(data?.tokens, name) };
+    const tokens = this.parseTokens(data?.tokens, name);
+    if (kind === "ignore") {
+      const entries = data?.tokens;
+      if (
+        !Array.isArray(entries) ||
+        tokens.length !== entries.length ||
+        tokens.some(
+          ({ chainId, address }) =>
+            !Number.isSafeInteger(chainId) || chainId < 1 || !isAddress(address, { strict: false })
+        )
+      ) {
+        throw new Error(
+          "Invalid ignore list. Use Token Lists JSON with a chain ID and token address for each entry."
+        );
+      }
+    }
+    return { name, tokens };
   }
 
   // -------------------------------------------------------------------------
@@ -437,7 +482,7 @@ class TokenListStore {
   /**
    * Add a new tokenlist by URL. Returns an error string on failure.
    */
-  async addList(url: string): Promise<string | null> {
+  async addList(url: string, kind?: "ignore"): Promise<string | null> {
     const trimmed = url.trim();
     if (!trimmed) return "Enter a tokenlist URL";
 
@@ -446,20 +491,19 @@ class TokenListStore {
     } catch {
       return "Invalid URL format";
     }
-
     if (!trimmed.toLowerCase().startsWith("https://")) {
       return "URL must use HTTPS";
     }
 
     // Check for duplicate URL
     const normalizedNew = this._normalizeUrl(trimmed);
-    const isDuplicateUrl = this.lists.some(
-      (l) => l.url && this._normalizeUrl(l.url) === normalizedNew
-    );
-    if (isDuplicateUrl) return "This tokenlist is already added";
+    const isDuplicateUrl = () =>
+      this.lists.some((l) => l.url && this._normalizeUrl(l.url) === normalizedNew);
+    if (isDuplicateUrl()) return "This tokenlist is already added";
 
     try {
-      const { tokens, name } = await this._fetchCustomList(trimmed);
+      const { tokens, name } = await this._fetchCustomList(trimmed, undefined, kind);
+      if (isDuplicateUrl()) return "This tokenlist is already added";
 
       // Check for duplicate by name
       const nameNorm = (name ?? "").trim().toLowerCase();
@@ -468,7 +512,10 @@ class TokenListStore {
       );
       if (isDuplicateName) return `This tokenlist is already loaded ("${name}")`;
 
-      this.lists = [...this.lists, { url: trimmed, name, enabled: true, tokens }];
+      this.lists = [
+        ...this.lists,
+        { url: trimmed, name, enabled: true, tokens, ...(kind ? { kind } : {}) },
+      ];
       this.attempts.set(trimmed, Date.now());
       this._saveCustomLists();
       this.scheduleRefresh();
@@ -515,16 +562,24 @@ class TokenListStore {
   }
 
   private _saveCustomLists(): void {
-    const customLists = this.lists
-      .filter((l) => l.url !== null && l.url !== FLASHPROFITS_ALLOWED_PATH)
-      .map((l) => ({ url: l.url as string, enabled: l.enabled, name: l.name }));
+    const customLists = this.lists.filter(
+      (list) => list.url !== null && list.url !== FLASHPROFITS_ALLOWED_PATH
+    );
+    const persistable = ({ url, name, enabled }: TokenListEntry) => ({ url, name, enabled });
 
     const defaultList = this.lists.find((l) => l.url === null);
     const defaultEnabled = defaultList ? defaultList.enabled : true;
     const flashprofitsList = this.lists.find((l) => l.url === FLASHPROFITS_ALLOWED_PATH);
 
     try {
-      localStorage.setItem(CUSTOM_TOKENLISTS_KEY, JSON.stringify(customLists));
+      localStorage.setItem(
+        CUSTOM_TOKENLISTS_KEY,
+        JSON.stringify(customLists.filter((list) => list.kind !== "ignore").map(persistable))
+      );
+      localStorage.setItem(
+        IGNORE_TOKENLISTS_KEY,
+        JSON.stringify(customLists.filter((list) => list.kind === "ignore").map(persistable))
+      );
       localStorage.setItem(DEFAULT_TOKENLIST_ENABLED_KEY, String(defaultEnabled));
       if (flashprofitsList)
         localStorage.setItem(FLASHPROFITS_ALLOWED_ENABLED_KEY, String(flashprofitsList.enabled));
