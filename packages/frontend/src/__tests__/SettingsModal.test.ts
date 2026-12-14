@@ -193,7 +193,7 @@ describe("SettingsModal", () => {
   it('renders "Add" button for adding new token list', () => {
     settingsStore.isSettingsOpen = true;
     const { getByRole } = render(SettingsModal);
-    expect(getByRole("button", { name: /add/i })).toBeTruthy();
+    expect(getByRole("button", { name: "Add" })).toBeTruthy();
   });
 
   it("renders existing token lists", () => {

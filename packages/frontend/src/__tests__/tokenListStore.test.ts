@@ -289,6 +289,33 @@ describe("tokenListStore", () => {
     expect(err).toMatch(/already added/i);
   });
 
+  it("keeps the last valid personal ignore list when its refresh is invalid", async () => {
+    const url = "https://example.com/ignore.json";
+    let contents = {
+      name: "My ignored tokens",
+      tokens: [{ ...mockUSDC, address: mockUSDC.address.toLowerCase() }],
+    };
+    const defaultFetch = mockFetchImpl;
+    mockFetchImpl = (input, init) =>
+      input === url ? Promise.resolve(Response.json(contents)) : defaultFetch(input, init);
+    await tokenListStore.init();
+    expect(await tokenListStore.addList(url, "ignore")).toBeNull();
+    expect(tokenListStore.blocksToken(1, mockUSDC.address)).toMatchObject({ url });
+    expect(tokenListStore.blocksToken(8453, mockUSDC.address)).toBeUndefined();
+    expect(tokenListStore.allTokens).not.toContainEqual(
+      expect.objectContaining({ symbol: "USDC", chainId: 1 })
+    );
+    expect(localStorage.getItem("personalIgnoreTokenlists")).toContain(url);
+    expect(localStorage.getItem("customTokenlists")).not.toContain(url);
+
+    contents = { ...contents, tokens: [{ ...mockUSDC, address: "invalid" }] };
+    await tokenListStore.refresh();
+    expect(tokenListStore.lists.find((list) => list.url === url)?.error).toMatch(
+      /Invalid ignore list/
+    );
+    expect(tokenListStore.blocksToken(1, mockUSDC.address)).toMatchObject({ url });
+  });
+
   it("rejects duplicate by name", async () => {
     mockFetchImpl = async (url: string | URL | Request) => {
       const urlStr = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;

@@ -224,6 +224,72 @@ test("adds a hosted token list and imports a JSON list alongside Flashprofits", 
   }
 });
 
+test("adds, restores, toggles, and removes a personal ignore list", async ({ page }) => {
+  const address = "0x1111111111111111111111111111111111111111";
+  const token = { chainId: 1, address, name: "Hidden Token", symbol: "HIDDEN", decimals: 18 };
+  const ignoreUrl = "https://custom.example/ignore.json";
+  await fixture(page);
+  await page.route("**/api/allowed-tokenlist.json", (route) =>
+    route.fulfill({ json: { name: "Flashprofits allowed token list", tokens: [token] } })
+  );
+  await page.route(ignoreUrl, (route) =>
+    route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { name: "My ignore list", tokens: [token] },
+    })
+  );
+  await page.goto("/?chainId=1&from=" + FROM + "&to=" + TO);
+
+  const openSettings = page.getByRole("button", { name: "Open settings" });
+  const closeSettings = page.getByRole("button", { name: "Close settings" });
+  const disable = page.getByRole("button", { name: "Disable My ignore list" });
+  const enable = page.getByRole("button", { name: "Enable My ignore list" });
+  const remove = page.getByRole("button", { name: "Remove My ignore list" });
+  const from = page.getByRole("combobox", { name: "From token", exact: true });
+  const option = page.getByRole("option", { name: /HIDDEN/ });
+  await from.fill("HIDDEN");
+  await expect(option).toBeVisible();
+  await from.press("Escape");
+
+  await openSettings.click();
+  await page.getByRole("textbox", { name: "Ignore list URL" }).fill(ignoreUrl);
+  await page.getByRole("button", { name: "Add ignore list" }).click();
+  await expect(disable).toBeVisible();
+  await closeSettings.click();
+
+  for (const side of ["From", "To"]) {
+    const field = page.getByRole("combobox", { name: side + " token", exact: true });
+    await field.fill("HIDDEN");
+    await expect(page.getByText("No tokens match", { exact: true })).toBeVisible();
+    await expect(option).toHaveCount(0);
+    await field.fill(address);
+    const warning = page.getByRole("alert").filter({ hasText: "My ignore list" });
+    await expect(warning).toContainText("This token is on one of your ignore lists.");
+    await expect(warning.getByRole("link", { name: "Source" })).toHaveAttribute("href", ignoreUrl);
+    await field.fill("");
+  }
+
+  await page.reload();
+  await openSettings.click();
+  const ignoredRow = page.locator(".personal-ignore-entry").filter({ hasText: "My ignore list" });
+  await expect(ignoredRow.getByText("1 token", { exact: true })).toBeVisible();
+  await disable.click();
+  await expect(enable).toBeVisible();
+  await closeSettings.click();
+  await from.fill("HIDDEN");
+  await expect(option).toBeVisible();
+  await from.press("Escape");
+
+  await openSettings.click();
+  await enable.click();
+  await expect(disable).toBeVisible();
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  await closeSettings.click();
+  await from.fill("HIDDEN");
+  await expect(option).toBeVisible();
+});
+
 test("filters blocked tokens from both selectors and explains a pasted address", async ({
   page,
 }) => {
