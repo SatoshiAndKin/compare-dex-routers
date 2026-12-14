@@ -365,7 +365,7 @@
                     checked={list.enabled}
                     onchange={() => tokenListStore.toggleList(list.url)}
                   />
-                  {list.name}
+                  <span>{list.name}</span>
                 </label>
               {:else}
                 <button
@@ -658,28 +658,42 @@
     border-left: 4px solid var(--red, #cc0000);
   }
 
+  .flashprofits-list-entry {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+
   .flashprofits-list-entry.error {
     border-left-width: 1px;
     box-shadow: inset 3px 0 var(--red, #cc0000);
   }
 
   .flashprofits-list-entry :is(.tokenlist-entry-count, .tokenlist-entry-error) {
-    flex: 0 0 6rem;
-    text-align: right;
+    min-block-size: 1lh;
+    margin-inline-start: 1.5rem;
+    overflow-wrap: anywhere;
   }
 
   .flashprofits-list-toggle {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    flex: 1;
+    margin: 0;
     font-size: 0.875rem;
     font-weight: 600;
   }
 
   .flashprofits-list-toggle input {
-    flex-shrink: 0;
+    flex: 0 0 1rem;
+    inline-size: 1rem;
+    block-size: 1rem;
     margin: 0;
+  }
+
+  .flashprofits-list-toggle span {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
   }
 
   .tokenlist-entry-name {
