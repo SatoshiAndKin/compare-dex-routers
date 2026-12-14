@@ -203,7 +203,7 @@ describe("TokenInput", () => {
     expect(getByRole("button", { name: "Clear from token" })).toBeTruthy();
   });
 
-  it("shows clear button in the selected token details", async () => {
+  it("shows the copy action in selected token details", async () => {
     formStore.toToken = {
       address: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
       symbol: "USDT",
@@ -211,9 +211,10 @@ describe("TokenInput", () => {
       name: "Tether USD",
     };
 
-    const { getByRole } = render(TokenInput, { props: { type: "to" } });
+    const { getByRole, queryByRole } = render(TokenInput, { props: { type: "to" } });
     await fireEvent.click(getByRole("button", { name: "Buy token details" }));
-    expect(getByRole("button", { name: "Clear to token" })).toBeTruthy();
+    expect(getByRole("button", { name: "Copy to token address" })).toBeTruthy();
+    expect(queryByRole("button", { name: "Clear to token" })).toBeNull();
   });
 
   it("clears only the connected field, hides dropdown, and returns focus", async () => {

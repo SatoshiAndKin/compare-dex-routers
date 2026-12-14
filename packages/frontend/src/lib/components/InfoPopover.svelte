@@ -6,11 +6,13 @@
     children,
     icon,
     hover = true,
+    wide = false,
   }: {
     label: string;
     children: Snippet;
     icon?: Snippet;
     hover?: boolean;
+    wide?: boolean;
   } = $props();
   const id = $props.id();
   let wrapper: HTMLSpanElement;
@@ -77,7 +79,7 @@
   >
     {#if icon}{@render icon()}{:else}<span aria-hidden="true">i</span>{/if}
   </button>
-  <span class="info-popover" class:above {id} hidden={!open}>
+  <span class="info-popover" class:above class:wide {id} hidden={!open}>
     {@render children()}
   </span>
 </span>
@@ -135,6 +137,17 @@
     text-align: start;
     letter-spacing: 0;
     text-transform: none;
+  }
+  .info-popover.wide {
+    width: min(28rem, 100%);
+  }
+  @media (max-width: 600px) {
+    .info-popover.wide {
+      left: 50%;
+      right: auto;
+      width: calc(100vw - 1rem);
+      transform: translateX(-50%);
+    }
   }
   .info-popover.above {
     inset-block-start: auto;
