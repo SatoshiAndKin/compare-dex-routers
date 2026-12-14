@@ -9,6 +9,7 @@ test("keeps token fields compact with one full address and a working copy button
   page,
   context,
   browserName,
+  isMobile,
 }, info) => {
   const tokens = [
     { chainId: 1, address: FROM, name: "USD Coin", symbol: "USDC", decimals: 6 },
@@ -59,18 +60,34 @@ test("keeps token fields compact with one full address and a working copy button
   ] as const) {
     if (browserName === "chromium") await page.mouse.move(0, 0);
     await expect(page.getByText(address, { exact: true })).toBeHidden();
-    await page
-      .getByRole("button", { name: side === "from" ? "Sell token details" : "Buy token details" })
-      .click();
+    const trigger = page.getByRole("button", {
+      name: side === "from" ? "Sell token details" : "Buy token details",
+    });
+    const addressText = page.locator(".selected-token-address").filter({ hasText: address });
+    if (browserName === "chromium") {
+      await trigger.hover();
+      await expect(addressText).toBeVisible();
+      expect(
+        await addressText.evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return range.getClientRects().length;
+        })
+      ).toBe(1);
+    }
+    if (isMobile) await trigger.tap();
+    else await trigger.click();
     const button = page.getByRole("button", { name: `Copy ${side} token address`, exact: true });
     const row = button.locator("..");
     await expect(row.locator(".selected-token-address")).toHaveText(address);
+    await expect(row.locator("..").getByText("Change token", { exact: true })).toHaveCount(0);
     await expect(page.locator(".token-pair").getByText(address, { exact: true })).toHaveCount(1);
     const size = await button.boundingBox();
     if (!size) throw new Error("Missing copy button");
     expect(size.width).toBeGreaterThanOrEqual(44);
     expect(size.height).toBeGreaterThanOrEqual(44);
-    await button.click();
+    if (isMobile) await button.tap();
+    else await button.click();
     await expect(button).toHaveText("Copied");
     const clipboard = await page.evaluate(
       async (native) =>
@@ -78,22 +95,30 @@ test("keeps token fields compact with one full address and a working copy button
       browserName === "chromium"
     );
     expect(clipboard).toBe(address);
-    await page.keyboard.press("Escape");
+    if (isMobile) await trigger.tap();
+    else await page.keyboard.press("Escape");
+    await expect(addressText).toBeHidden();
   }
-  if ((page.viewportSize()?.width ?? 0) <= 600) {
+  if (isMobile) {
     await page.setViewportSize({ width: 320, height: 844 });
     for (const [side, address] of [
       ["Sell", FROM],
       ["Buy", YFI],
     ] as const) {
       const trigger = page.getByRole("button", { name: `${side} token details` });
-      await page.keyboard.press("Escape");
-      await trigger.click();
+      await trigger.tap();
       const text = page.getByText(address, { exact: true });
       await expect(text).toBeVisible();
+      const bounds = await text.locator("../..").boundingBox();
+      if (!bounds) throw new Error("Missing token details popover");
+      expect(bounds.width).toBeCloseTo(304, 0);
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
       expect(await text.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
         true
       );
+      await trigger.tap();
+      await expect(text).toBeHidden();
     }
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -450,8 +475,8 @@ for (const mode of ["exactIn", "exactOut"] as const) {
     await expect(compare).toBeEnabled();
     expect(await position()).toEqual(before);
 
-    await page.getByRole("button", { name: "Buy token details" }).click();
-    await page.getByRole("button", { name: "Clear to token", exact: true }).click();
+    await to.click();
+    await to.press("Backspace");
     await expect(swap).toBeDisabled();
   });
 }
@@ -478,14 +503,10 @@ test("keeps fields and amounts fixed when addresses appear and clear", async ({ 
   if (!viewport) throw new Error("The address layout check requires a viewport");
   for (const width of viewport.width <= 600 ? [viewport.width, 320] : [viewport.width]) {
     await page.setViewportSize({ width, height: viewport.height });
-    if (await page.getByRole("button", { name: "Sell token details" }).isVisible()) {
-      await page.getByRole("button", { name: "Sell token details" }).click();
-      await page.getByRole("button", { name: "Clear from token", exact: true }).click();
-    }
-    if (await page.getByRole("button", { name: "Buy token details" }).isVisible())
-      await page.getByRole("button", { name: "Buy token details" }).click();
-    if (await page.getByRole("button", { name: "Clear to token", exact: true }).isVisible())
-      await page.getByRole("button", { name: "Clear to token", exact: true }).click();
+    await from.click();
+    await from.press("Backspace");
+    await to.click();
+    await to.press("Backspace");
     await expect(from).toHaveValue("");
     await expect(to).toHaveValue("");
     const empty = await positions();
@@ -502,15 +523,11 @@ test("keeps fields and amounts fixed when addresses appear and clear", async ({ 
       expect(await positions()).toEqual(empty);
     }
     await page.screenshot({ path: info.outputPath(`selected-addresses-${width}.png`) });
-    if (await page.getByRole("button", { name: "Sell token details" }).isVisible()) {
-      await page.getByRole("button", { name: "Sell token details" }).click();
-      await page.getByRole("button", { name: "Clear from token", exact: true }).click();
-    }
+    await from.click();
+    await from.press("Backspace");
     expect(await positions()).toEqual(empty);
-    if (await page.getByRole("button", { name: "Buy token details" }).isVisible())
-      await page.getByRole("button", { name: "Buy token details" }).click();
-    if (await page.getByRole("button", { name: "Clear to token", exact: true }).isVisible())
-      await page.getByRole("button", { name: "Clear to token", exact: true }).click();
+    await to.click();
+    await to.press("Backspace");
     expect(await positions()).toEqual(empty);
 
     // Restore both fields before checking the next viewport.

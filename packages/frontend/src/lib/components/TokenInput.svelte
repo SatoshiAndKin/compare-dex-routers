@@ -53,7 +53,6 @@
   const copyFailed = $derived(
     copyResult?.address === currentToken?.address && copyResult?.status === "failed"
   );
-  let showClearButton = $derived(inputValue.trim().length > 0 || currentToken !== null);
   const block = $derived(tokenListStore.blocksToken(formStore.chainId, inputValue.trim()));
 
   // ---------------------------------------------------------------------------
@@ -243,6 +242,16 @@
   }
 
   function handleKeydown(event: KeyboardEvent): void {
+    if (
+      currentToken &&
+      dropdownVisible &&
+      !query &&
+      (event.key === "Backspace" || event.key === "Delete")
+    ) {
+      event.preventDefault();
+      clearToken();
+      return;
+    }
     if (!dropdownVisible && (event.key === "ArrowDown" || event.key === "ArrowUp"))
       flushSync(openDropdown);
     dropdown?.handleKeydown(event);
@@ -390,11 +399,11 @@
 
   <div class="token-info">
     {#if currentToken}
-      <InfoPopover label={type === "from" ? "Sell token details" : "Buy token details"}>
-        <strong>
-          {currentToken.symbol}{isNativeToken(currentToken.address) ? " · Native" : ""}
-        </strong>
+      <InfoPopover label={type === "from" ? "Sell token details" : "Buy token details"} wide>
         <span class="selected-token-details">
+          <strong>
+            {currentToken.symbol}{isNativeToken(currentToken.address) ? " · Native" : ""}
+          </strong>
           <span class="selected-token-address">{currentToken.address}</span>
           <button
             type="button"
@@ -426,22 +435,11 @@
             </span>
           </button>
         </span>
-        <span class="token-detail-actions">
-          <button
-            type="button"
-            class="change-token-button"
-            aria-label={type === "from" ? "Clear from token" : "Clear to token"}
-            onmousedown={handleClearMousedown}
-            onclick={clearToken}
-          >
-            Change token
-          </button>
-        </span>
         {#if copyFailed}<span class="copy-error" role="alert">
             Could not copy. Select and copy the full address.
           </span>{/if}
       </InfoPopover>
-    {:else if showClearButton}
+    {:else if inputValue.trim()}
       {@render clearButton()}
     {/if}
   </div>
@@ -515,14 +513,15 @@
   }
 
   .selected-token-details {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 0.5rem;
-    min-width: 0;
-    min-height: 44px;
+    column-gap: 0.5rem;
+  }
+  .selected-token-details strong {
+    grid-column: 1 / -1;
   }
   .selected-token-address {
-    flex: 1;
     min-width: 0;
     margin: 0;
     color: var(--text-muted);
@@ -534,7 +533,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    flex-shrink: 0;
+    grid-column: 2;
     width: 44px;
     height: 44px;
     padding: 0;
@@ -550,6 +549,17 @@
   .copy-address-button:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
+  }
+  @media (max-width: 600px) {
+    .selected-token-details strong {
+      grid-column: 1;
+    }
+    .selected-token-address {
+      grid-column: 1 / -1;
+    }
+    .copy-address-button {
+      grid-row: 1;
+    }
   }
   .copy-status {
     position: absolute;
@@ -600,18 +610,6 @@
     color: var(--text-muted);
     font-size: 0.625rem;
     font-weight: 700;
-  }
-  .token-detail-actions {
-    display: flex;
-    justify-content: flex-end;
-  }
-
-  .change-token-button {
-    font: inherit;
-    text-transform: none;
-    letter-spacing: normal;
-    padding: 0 0.5rem;
-    border: 1px solid var(--border-light);
   }
   .token-name {
     display: grid;
