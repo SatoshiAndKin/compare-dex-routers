@@ -362,13 +362,11 @@ describe("Venue price winners and mobile availability", () => {
       });
       const star = await view.findByRole("img", { name: "Better quoted price" });
       expect(star).toHaveTextContent("⭐");
-      expect(view.getByRole("heading", { name: `${venue} Better quoted price` })).toContainElement(
-        star
-      );
       const dex = view.getByRole("region", { name: "DEX router quotes" });
       const coinbase = view.getByRole("region", { name: "Coinbase Advanced estimate" });
       expect(dex.parentElement).toBe(coinbase.parentElement);
       const [better, worse] = venue === "DEX routers" ? [dex, coinbase] : [coinbase, dex];
+      expect(better).toContainElement(star);
       expect(within(worse).getByText(difference)).toBeVisible();
       expect(within(better).queryByText(difference)).toBeNull();
       if (dexLead) expect(within(dex).getByText(dexLead)).toBeVisible();
@@ -490,7 +488,7 @@ describe("Venue price winners and mobile availability", () => {
     });
     expect(view.queryByText(/% more value/)).toBeNull();
   });
-  it("marks both venue headings when prices tie", async () => {
+  it("marks both venues when prices tie", async () => {
     const response = reply("0");
     response.data.output_amount_raw = "3800000000";
     response.data.output_amount = "3800";
@@ -503,11 +501,9 @@ describe("Venue price winners and mobile availability", () => {
     });
     expect(await view.findAllByRole("img", { name: "Tied quoted price" })).toHaveLength(2);
     expect(view.queryByText(/% (less value|more value)/)).toBeNull();
-    for (const venue of ["DEX routers", "Coinbase Advanced"]) {
-      const heading = view.getByRole("heading", { name: `${venue} Tied quoted price` });
-      expect(within(heading).getByRole("img", { name: "Tied quoted price" })).toHaveTextContent(
-        "⭐"
-      );
+    for (const name of ["DEX router quotes", "Coinbase Advanced estimate"]) {
+      const venue = view.getByRole("region", { name });
+      expect(within(venue).getByRole("img", { name: "Tied quoted price" })).toHaveTextContent("⭐");
     }
   });
   it("does not claim mobile trading support from a ready public book", async () => {
