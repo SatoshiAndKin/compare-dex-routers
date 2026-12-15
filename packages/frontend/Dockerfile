@@ -1,7 +1,7 @@
 FROM oven/bun:1.4.5 AS bun
 
 # Stage 1: Build
-FROM node:26.14.0-slim AS builder
+FROM node:26.15.0-slim AS builder
 
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 
@@ -33,7 +33,7 @@ ARG VITE_SENTRY_RELEASE
 RUN pnpm --filter @compare-dex/frontend run build
 
 # Stage 2: Serve
-FROM nginx:1.30.9-trixie@sha256:b179244a74b5b647730df8d34d15de47fc5bcdc670b698b7a4f5599b0fcff5dc
+FROM nginx:1.31.0-trixie@sha256:800e7c98538c6bf725f5177e841aa720ae0ed1c378bbea368b6330bfe18a36b3
 
 # Copy built files
 COPY --from=builder /app/packages/frontend/dist/ /usr/share/nginx/html/
