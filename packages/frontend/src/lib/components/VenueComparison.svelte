@@ -18,6 +18,7 @@
     quotes,
     gasAdjustedRate,
     stale,
+    dexRefreshing = false,
     dexExpiresAt,
     dexRefresh,
     dexStatus,
@@ -28,6 +29,7 @@
     quotes: Quote[];
     gasAdjustedRate?: QuoteResponse["gas_adjusted_rate"];
     stale: boolean;
+    dexRefreshing?: boolean;
     dexExpiresAt: number;
     dexRefresh?: Snippet<[number]>;
     dexStatus?: Snippet;
@@ -35,7 +37,8 @@
     onReviewDex?: (potentialElectric: boolean) => boolean;
   } = $props();
   type ReadyEstimate = Extract<components["schemas"]["CoinbaseEstimate"], { status: "ready" }>;
-  let result = $state<ReadyEstimate | null>(null);
+  let estimate = $state<{ key: string; data: ReadyEstimate } | null>(null);
+  const result = $derived(estimate?.data ?? null);
   let lastTrade = "";
   let error = $state("");
   let loading = $state(false);
@@ -48,7 +51,7 @@
   let selectedRoute = $state<HTMLElement | null>(null);
   const dexExpired = $derived(now >= dexExpiresAt);
   const expired = $derived(result !== null && now >= Date.parse(result.expires_at));
-  const overviewPending = $derived(stale || loading || expired || dexExpired);
+  const overviewPending = $derived(stale || dexRefreshing || loading || expired || dexExpired);
 
   async function copyMarket(id: string): Promise<void> {
     const request = ++copyRequest;
@@ -104,14 +107,18 @@
     }
   );
   const coinbaseTrade = $derived(JSON.stringify(coinbaseQuery));
+  const coinbaseKey = $derived(
+    JSON.stringify([coinbaseTrade, preferencesStore.coinbaseTakerFeePercent])
+  );
 
   $effect(() => {
     const trade = coinbaseTrade;
     const assumedFee = preferencesStore.coinbaseTakerFeePercent;
+    const key = coinbaseKey;
     void revision;
     const query = untrack(() => coinbaseQuery);
     if (trade !== lastTrade) {
-      result = null;
+      estimate = null;
       error = "";
       copyRequest++;
       copiedMarket = null;
@@ -142,7 +149,7 @@
           error = responseError?.error ?? "Coinbase estimate unavailable.";
         else if (data.status === "unavailable") error = data.reason;
         else {
-          result = data;
+          estimate = { key, data };
           error = "";
         }
       })
@@ -223,12 +230,12 @@
   }
 
   const comparison = $derived.by(() => {
-    const [dex, nextDex] = rankedDex;
-    if (stale || loading || dexExpired || !dex) return null;
+    const [dex, nextDex] = stale || dexExpired ? [] : rankedDex;
 
     const coinbaseDecimals = exactOut ? result?.input_decimals : result?.output_decimals;
     const coinbaseAmount =
       result &&
+      estimate?.key === coinbaseKey &&
       !error &&
       !expired &&
       (!gasAdjustedRate || coinbaseDecimals === gasAdjustedRate.token_decimals)
@@ -236,6 +243,16 @@
         : 0n;
     const coinbase =
       coinbaseAmount > 0n ? { amount: coinbaseAmount, provider: "Coinbase", gasKnown: true } : null;
+    if (!dex)
+      return coinbase
+        ? {
+            winner: "coinbase",
+            provisional: false,
+            label: "Best available quote",
+            differences: { dex: "", coinbase: "" },
+          }
+        : null;
+
     const shortfall = exactOut ? "higher cost" : "less value";
     if (coinbase) {
       const order = comparePrices(coinbase.amount, dex.amount);
@@ -243,12 +260,14 @@
         return {
           winner: "tie",
           provisional: !dex.gasKnown,
+          label: "Tied quoted price",
           differences: { dex: "", coinbase: "" },
         };
       if (order < 0)
         return {
           winner: "coinbase",
           provisional: false,
+          label: "Better quoted price",
           differences: {
             dex: `${formatPriceDifference(dex.amount, coinbase.amount)} ${shortfall}`,
             coinbase: "",
@@ -265,8 +284,9 @@
         ? `${formatPriceDifference(dex.amount, runnerUp.amount)} ${exactOut ? "lower cost" : "more value"} vs ${runnerUp.provider}${dex.gasKnown && !runnerUp.gasKnown ? " (gas unknown)" : ""}`
         : "";
     return {
-      winner: coinbase ? "dex" : null,
+      winner: "dex",
       provisional: !dex.gasKnown,
+      label: coinbase ? "Better quoted price" : "Best available quote",
       differences: {
         dex: lead,
         coinbase: coinbase
@@ -277,14 +297,8 @@
   });
 </script>
 
-{#snippet winnerStar()}
-  {@const label = comparison?.winner === "tie" ? "Tied quoted price" : "Better quoted price"}
-  <span
-    role="img"
-    aria-label={comparison?.provisional ? `Potential ${label.toLowerCase()}` : label}
-  >
-    ⭐
-  </span>
+{#snippet winnerStar(label: string, provisional: boolean)}
+  <span role="img" aria-label={provisional ? `Potential ${label.toLowerCase()}` : label}> ⭐ </span>
 {/snippet}
 
 {#snippet amounts(
@@ -330,7 +344,9 @@
           <h3 class="venue-title">DEX routers</h3>
           {@render dexRefresh?.(now)}
           <span class="winner-slot">
-            {#if comparison?.winner === "dex" || comparison?.winner === "tie"}{@render winnerStar()}{/if}
+            {#if comparison?.winner === "dex" || comparison?.winner === "tie"}
+              {@render winnerStar(comparison.label, comparison.provisional)}
+            {/if}
           </span>
           <InfoPopover label="About DEX prices">
             <strong>DEX comparison includes gas</strong>
@@ -413,7 +429,9 @@
               onRefresh={() => revision++}
             />
             <span class="winner-slot">
-              {#if comparison?.winner === "coinbase" || comparison?.winner === "tie"}{@render winnerStar()}{/if}
+              {#if comparison?.winner === "coinbase" || comparison?.winner === "tie"}
+                {@render winnerStar(comparison.label, comparison.provisional)}
+              {/if}
             </span>
             <InfoPopover label="About the Coinbase estimate">
               <strong>Mobile trading not verified</strong>

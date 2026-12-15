@@ -46,7 +46,8 @@
       params={comparisonStore.params}
       quotes={comparisonStore.quotes}
       gasAdjustedRate={comparisonStore.gasAdjustedRate}
-      stale={comparisonStore.isStale || comparisonStore.isLoading || Boolean(comparisonStore.error)}
+      stale={comparisonStore.venuePricesStale}
+      dexRefreshing={comparisonStore.isLoading}
       dexExpiresAt={comparisonStore.expiresAt}
       onReviewDex={(potentialElectric) => {
         if (potentialElectric && !transactionStore.busy && !comparisonStore.isLoading) {
