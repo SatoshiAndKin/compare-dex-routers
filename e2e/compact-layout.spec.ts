@@ -227,6 +227,57 @@ for (const mode of ["exactIn", "exactOut"] as const) {
   });
 }
 
+test("automatically compares a new CRV selection and shows loading", async ({ page, isMobile }) => {
+  const quoteReady = deferred<boolean>();
+  const tokens = [
+    { chainId: 1, address: FROM, symbol: "USDC", name: "USD Coin", decimals: 6 },
+    { chainId: 1, address: TO, symbol: "USDT", name: "Tether USD", decimals: 6 },
+    { chainId: 1, address: CRV, symbol: "CRV", name: "Curve", decimals: 18 },
+  ];
+  await fixture(page, async ({ quotes }) => {
+    if (quotes[0]?.to.toLowerCase() !== CRV.toLowerCase()) return;
+    await quoteReady.promise;
+    for (const quote of quotes) {
+      quote.to_symbol = "CRV";
+      quote.output_amount = "234.56";
+      quote.output_amount_raw = "234560000000000000000";
+    }
+  });
+  await page.route("**/api/tokenlist", (route) =>
+    route.fulfill({ json: { tokens, tokenlists: [{ name: "Default", tokens }] } })
+  );
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  const sell = page.locator("#sell-amount");
+  const buy = page.locator("#receive-amount");
+  await expect(buy).toHaveValue("99.95");
+  const positions = () =>
+    page.locator("#sell-amount, #receive-amount, .swap-tokens").evaluateAll((elements) =>
+      elements.map((element) => {
+        const { left, top, width, height } = element.getBoundingClientRect();
+        return [left, top + window.scrollY, width, height];
+      })
+    );
+  const before = await positions();
+
+  try {
+    await page.getByRole("combobox", { name: "To token" }).fill("CRV");
+    await expect(buy).toHaveAttribute("placeholder", "—");
+    const option = page.getByRole("option").filter({ hasText: CRV });
+    if (isMobile) await option.tap();
+    else await option.click();
+    await expect(buy).toHaveAccessibleName("YOU RECEIVE CRV");
+    await expect(buy).toHaveValue("");
+    await expect(buy).toHaveAttribute("placeholder", "Loading…");
+    await expect(sell).toHaveValue("100");
+    expect(await positions()).toEqual(before);
+  } finally {
+    quoteReady.resolve(true);
+  }
+
+  await expect(buy).toHaveValue("234.56");
+  expect(await positions()).toEqual(before);
+});
+
 test("keeps precise input and output together through metadata and quote loading", async ({
   page,
   context,
@@ -298,6 +349,7 @@ test("keeps precise input and output together through metadata and quote loading
         })
       );
   const before = await positions();
+  await expect(receive).toHaveAttribute("placeholder", "Loading…", { timeout: 2_000 });
   metadata.resolve(true);
   await expect(receive).toHaveAttribute("placeholder", "Loading…");
   await expect(receive).toHaveValue("");

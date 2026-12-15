@@ -16,6 +16,7 @@
     buyBalance,
     settings,
     conversion = false,
+    metadataFailed = false,
   }: {
     chain?: Snippet;
     sellToken?: Snippet;
@@ -25,6 +26,7 @@
     buyBalance?: Snippet;
     settings?: Snippet;
     conversion?: boolean;
+    metadataFailed?: boolean;
   } = $props();
 
   // ---------------------------------------------------------------------------
@@ -56,15 +58,16 @@
   const inputLabel = $derived(conversion ? "YOU SEND" : "YOU SELL");
   let sellLabel = $derived(fromSymbol ? `${inputLabel} ${fromSymbol}` : inputLabel);
   let receiveLabel = $derived(toSymbol ? `YOU RECEIVE ${toSymbol}` : "YOU RECEIVE");
-  const exactAmount = $derived(isExactIn ? formStore.sellAmount : formStore.receiveAmount);
   const quote = $derived.by(() => {
     const active = comparisonStore.activeQuote;
     return active &&
       active.chainId === formStore.chainId &&
       active.mode === formStore.mode &&
-      active.amount === exactAmount &&
+      active.amount === formStore.exactAmount &&
       active.from.toLowerCase() === formStore.fromToken?.address.toLowerCase() &&
-      active.to.toLowerCase() === formStore.toToken?.address.toLowerCase()
+      active.to.toLowerCase() === formStore.toToken?.address.toLowerCase() &&
+      BigInt(active.input_amount_raw) > 0n &&
+      BigInt(active.output_amount_raw) > 0n
       ? active
       : null;
   });
@@ -74,7 +77,8 @@
       previous.from === formStore.fromToken &&
       previous.to === formStore.toToken &&
       previous.mode === formStore.mode &&
-      previous.exactAmount === exactAmount &&
+      previous.exactAmount === formStore.exactAmount &&
+      /[1-9]/.test(previous.amount) &&
       previous.previousQuotes === comparisonStore.quotes
       ? previous.amount
       : "";
@@ -93,9 +97,11 @@
         : (quote?.output_amount ?? carriedAmount)
       : formStore.receiveAmount
   );
-  const computedPlaceholder = $derived(
-    !conversion && comparisonStore.isLoading ? "Loading…" : "0.0"
-  );
+  const computedPlaceholder = $derived.by(() => {
+    if (conversion || !formStore.hasTradeInputs) return "—";
+    if (!metadataFailed && (!formStore.canSubmit || comparisonStore.isLoading)) return "Loading…";
+    return "No quote";
+  });
   const showPreviousAmount = $derived(!conversion && !quote && Boolean(carriedAmount));
 
   // ---------------------------------------------------------------------------
@@ -270,7 +276,7 @@
           type="number"
           min="0"
           step="any"
-          placeholder={isExactIn ? "0.0" : computedPlaceholder}
+          placeholder={isExactIn ? "Enter amount" : computedPlaceholder}
           value={sellValue}
           readonly={!isExactIn}
           onfocus={handleSellFocus}
@@ -301,7 +307,7 @@
           type="number"
           min="0"
           step="any"
-          placeholder={isExactIn ? computedPlaceholder : "0.0"}
+          placeholder={isExactIn ? computedPlaceholder : "Enter amount"}
           value={receiveValue}
           readonly={isExactIn}
           onfocus={handleReceiveFocus}

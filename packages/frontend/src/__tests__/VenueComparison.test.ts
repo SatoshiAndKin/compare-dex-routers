@@ -115,7 +115,7 @@ describe("Venue price comparison", () => {
     expect(view.getByRole("img", { name: "Better quoted price" })).toHaveTextContent("⭐");
     expect(view.queryByRole("button", { name: /swap|approve/i })).toBeNull();
   });
-  it("applies and saves a fee and clears the star when quotes become stale", async () => {
+  it("applies and saves a fee and excludes stale DEX prices", async () => {
     const view = renderVenue({
       params,
       quotes: [quote()],
@@ -142,6 +142,8 @@ describe("Venue price comparison", () => {
       dexExpiresAt: Date.now() + 30_000,
     });
     expect(view.queryByRole("img", { name: /^(Better|Tied) quoted price$/ })).toBeNull();
+    const coinbase = view.getByRole("region", { name: "Coinbase Advanced estimate" });
+    expect(within(coinbase).getByRole("img", { name: "Best available quote" })).toBeVisible();
     expect(view.queryByText("% less value", { exact: false })).toBeNull();
   });
   it("compares input costs for a target-output buy", async () => {
@@ -212,7 +214,7 @@ describe("Venue price comparison", () => {
       ).toBeVisible();
     }
   );
-  it("does not compare Coinbase with a set containing only failed simulations", async () => {
+  it("stars Coinbase when all DEX simulations failed", async () => {
     get.mockResolvedValueOnce(reply("1"));
     const view = renderVenue({
       params,
@@ -220,7 +222,10 @@ describe("Venue price comparison", () => {
       stale: false,
       dexExpiresAt: Date.now() + 30_000,
     });
-    await view.findByRole("link", { name: "Open Coinbase Advanced ↗" });
+    const coinbase = view.getByRole("region", { name: "Coinbase Advanced estimate" });
+    expect(
+      await within(coinbase).findByRole("img", { name: "Best available quote" })
+    ).toBeVisible();
     expect(view.queryByRole("img", { name: /^(Better|Tied) quoted price$/ })).toBeNull();
   });
   it("shows unsupported pairs and upstream outages without hiding DEX data", async () => {
@@ -256,6 +261,8 @@ describe("Venue price comparison", () => {
     expect(link).toBeVisible();
     expect(view.getByText("1 ETH = 1932.45 USDC")).toBeVisible();
     expect(view.queryByRole("img", { name: /^(Better|Tied) quoted price$/ })).toBeNull();
+    const dex = view.getByRole("region", { name: "DEX router quotes" });
+    expect(within(dex).getByRole("img", { name: "Best available quote" })).toBeVisible();
   });
   it("discards old requests after a trade change and cancels on invalidation", async () => {
     const old = deferred<ReturnType<typeof reply>>();
@@ -310,7 +317,8 @@ describe("Venue price comparison", () => {
     await fireEvent.click(view.getByRole("button", { name: "About the Coinbase estimate" }));
     expect(view.getByText("Includes an assumed 1% fee (39 USDC).")).toBeVisible();
     expect(view.queryByText("Estimate expired.")).toBeNull();
-    expect(view.queryByRole("img", { name: /^(Better|Tied) quoted price$/ })).toBeNull();
+    const coinbase = view.getByRole("region", { name: "Coinbase Advanced estimate" });
+    expect(within(coinbase).getByRole("img", { name: "Best available quote" })).toBeVisible();
     expect(view.getByText("DEX quotes expired.")).toBeVisible();
     await view.rerender({ params, quotes, stale: false, dexExpiresAt: Date.now() + 30_000 });
     await vi.advanceTimersByTimeAsync(0);
@@ -543,7 +551,7 @@ describe("Venue price winners and mobile availability", () => {
     expect(view.queryByRole("img", { name: /^(Better|Tied) quoted price$/ })).toBeNull();
   });
 
-  it("marks expired estimates and removes their price comparison", async () => {
+  it("stars the fresh DEX price when the Coinbase estimate expires", async () => {
     const expired = reply("1");
     expired.data.expires_at = new Date(Date.now() - 1000).toISOString();
     get.mockResolvedValueOnce(expired);
@@ -555,5 +563,7 @@ describe("Venue price winners and mobile availability", () => {
     });
     expect(await view.findByText("Estimate expired.")).toBeVisible();
     expect(view.queryByRole("img", { name: /^(Better|Tied) quoted price$/ })).toBeNull();
+    const dex = view.getByRole("region", { name: "DEX router quotes" });
+    expect(within(dex).getByRole("img", { name: "Best available quote" })).toBeVisible();
   });
 });
