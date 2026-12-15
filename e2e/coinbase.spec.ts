@@ -262,6 +262,47 @@ test("highlights Coinbase when its fee-adjusted quote beats every DEX price", as
   });
 });
 
+test("keeps the best trade starred during refresh and moves the star to the new winner", async ({
+  page,
+}) => {
+  const dexPending = deferred<undefined>();
+  const coinbasePending = deferred<undefined>();
+  let refreshingDex = false;
+  await fixture(page, async () => {
+    if (refreshingDex) await dexPending.promise;
+  });
+  await mockCoinbase(page, "101");
+  try {
+    await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
+    const coinbase = page.getByRole("region", { name: "Coinbase Advanced estimate" });
+    const dex = page.getByRole("region", { name: "DEX router quotes" });
+    const coinbaseStar = coinbase.getByRole("img", { name: "Better quoted price" });
+    const dexStar = dex.getByRole("img", { name: "Potential better quoted price" });
+    await expect(coinbaseStar).toBeVisible();
+
+    refreshingDex = true;
+    const refreshDex = dex.getByRole("button", { name: "Refresh DEX quotes" });
+    await refreshDex.click();
+    await expect(refreshDex).toBeDisabled();
+    await expect(coinbaseStar).toBeVisible();
+
+    await mockCoinbase(page, "98", () => coinbasePending.promise);
+    const refreshCoinbase = coinbase.getByRole("button", { name: "Refresh estimate" });
+    await refreshCoinbase.click();
+    await expect(refreshCoinbase).toBeDisabled();
+    await expect(coinbaseStar).toBeVisible();
+    coinbasePending.resolve(undefined);
+    await expect(dexStar).toBeVisible();
+    await expect(coinbaseStar).toHaveCount(0);
+    dexPending.resolve(undefined);
+    await expect(refreshDex).toBeEnabled();
+    await expect(dexStar).toBeVisible();
+  } finally {
+    coinbasePending.resolve(undefined);
+    dexPending.resolve(undefined);
+  }
+});
+
 test("uses gas to rank the working DEX routes against Coinbase", async ({ page }) => {
   await fixture(page, (comparison) => {
     const [route, curve] = comparison.quotes;
@@ -388,7 +429,7 @@ test("keeps DEX expiry after refreshing Coinbase during a pending approval", asy
     await expect(refresh).toBeEnabled();
     await expect(panel.getByText("Estimate expired.")).toHaveCount(0);
     await expect(panel).toContainText("DEX quotes expired.");
-    await expect(page.getByRole("img", { name: "Better quoted price" })).toHaveCount(0);
+    await expect(panel.getByRole("img", { name: "Best available quote" })).toHaveText("⭐");
     expect(dexRequests).toBe(before);
     expect(await position()).toEqual(beforeExpiry);
   } finally {
@@ -464,7 +505,7 @@ test("ages both prices and only updates them on request", async ({ page }) => {
     await refresh.click();
     await expect(refresh).toBeDisabled();
     await expect(timer).toHaveText("20s ago");
-    await expect(dexLead).toHaveCount(0);
+    await expect(dexLead).toBeVisible();
     await expect(rates).toContainText("1 USDC = 0.991 USDT");
     expect(await positions()).toEqual(before);
     pending.resolve(undefined);

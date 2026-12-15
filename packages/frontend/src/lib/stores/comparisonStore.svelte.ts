@@ -69,6 +69,8 @@ class ComparisonStore {
   error = $state<string | null>(null);
   isLoading = $state(false);
   isStale = $state(false);
+  private pricesInvalidated = $state(false);
+  venuePricesStale = $derived(this.pricesInvalidated || Boolean(this.error));
   gasPriceGwei = $state<string | null>(null);
   usdConversion = $state<QuoteResponse["usd_conversion"]>(null);
   recommendation = $state<string | null>(null);
@@ -127,6 +129,7 @@ class ComparisonStore {
     this.releaseWorkflow(retainResults);
     // Retained results are display-only until a replacement request succeeds.
     this.isStale = retainResults;
+    this.pricesInvalidated = true;
     if (retainResults) {
       if (preferencesStore.skipPositiveSlippage) {
         this.quotes = this.quotes.filter((quote) => !positiveSlippageLabel(quote.provider));
@@ -326,6 +329,7 @@ class ComparisonStore {
         this.routeChoiceRequired = true;
       this.updatedAt = data.quotes.length ? Date.now() : null;
       this.isStale = false;
+      this.pricesInvalidated = false;
     } catch (error) {
       if (sequence !== this.sequence || controller.signal.aborted) return;
       this.error = error instanceof Error ? error.message : "Quote request failed";

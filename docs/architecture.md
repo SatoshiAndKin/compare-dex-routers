@@ -384,8 +384,9 @@ The Coinbase estimate assumes the funds are on the exchange and excludes
 transfer costs. The browser sends the default Coinbase taker fee unless the user
 saves a different rate. An explicitly empty rate omits the fee. The Coinbase card
 states whether the estimate includes a fee.
-Stale, expired, loading, mismatched, or failed quotes cannot produce a price winner
-or percentage difference.
+The star marks the best available price. A quote can keep its star during a
+refresh while it is fresh and matches the trade. Stale, expired, mismatched,
+or failed quotes cannot earn the star. Price differences use eligible quotes.
 
 The API rejects disabled and view-only Coinbase markets, including public
 `is_disabled` and `view_only` flags. The Coinbase info popover explains that
