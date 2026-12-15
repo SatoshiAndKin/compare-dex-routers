@@ -375,6 +375,7 @@ test("keeps precise input and output together through metadata and quote loading
   expect(sellBox.height).toBe(90);
   expect(buyBox.height).toBe(90);
   expect(swapBox.y - buyBox.y - buyBox.height).toBeLessThanOrEqual(4);
+  expect((await page.locator(".swap-summary").boundingBox())?.height).toBe(44);
   for (const [panel, side, symbol] of [
     [sellPanel, "From", sellSymbol],
     [buyPanel, "To", buySymbol],
@@ -422,17 +423,7 @@ test("keeps precise input and output together through metadata and quote loading
     "aria-pressed",
     "true"
   );
-  const rate = page.getByRole("group", { name: "Exchange rate", exact: true });
-  await expect(rate).toBeVisible();
-  const forward = rate.getByText(`1 ${sellSymbol} ≈ 0.349453 ${buySymbol}`, { exact: true });
-  const reverse = rate.getByText(`1 ${buySymbol} ≈ 2.86161 ${sellSymbol}`, { exact: true });
-  for (const line of [forward, reverse]) {
-    await expect(line).toBeVisible();
-    expect(await line.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(
-      true
-    );
-  }
-  await expect(rate.getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Exchange rate", exact: true })).toHaveCount(0);
   expect(await positions()).toEqual(before);
   const slippage = page.getByRole("button", { name: "Edit slippage" });
   await slippage.focus();
@@ -495,8 +486,8 @@ test("keeps precise input and output together through metadata and quote loading
   await expect(refresh).toBeDisabled();
   await expect(timer).toHaveText(/^\d+s ago$/);
   await expect(receive).toHaveValue(output);
-  await expect(forward).toBeVisible();
-  await expect(reverse).toBeVisible();
+  await expect(rates).toContainText(`1 ${sellSymbol} = 0.349453 ${buySymbol}`);
+  await expect(rates).toContainText(`1 ${buySymbol} = 2.86161 ${sellSymbol}`);
   expect(await positions()).toEqual(before);
   expect(await dexControls()).toEqual(controlsBeforeRefresh);
   next.resolve(true);
