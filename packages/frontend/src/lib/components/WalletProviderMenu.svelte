@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import { isAddress, type Address } from "viem";
+  import DisclosureChevron from "./DisclosureChevron.svelte";
   import { dialogFocus } from "../dialog-focus.js";
   /**
    * WalletProviderMenu — modal for selecting a wallet provider.
@@ -15,14 +18,50 @@
     isOpen: boolean;
     /** Called when the menu should close */
     onClose: () => void;
+    watchAddress: Address | null;
+    onWatchAddressChange: (address: Address | null) => void;
   }
 
-  const { projectId, isOpen, onClose }: Props = $props();
+  const { projectId, isOpen, onClose, watchAddress, onWatchAddressChange }: Props = $props();
+  const watchId = $props.id();
+  let watchExpanded = $state(false);
+  let watchInput = $state<HTMLInputElement>();
+  let draft = $state("");
+  let invalid = $state(false);
+
+  async function toggleWatch(): Promise<void> {
+    watchExpanded = !watchExpanded;
+    if (!watchExpanded) return;
+    draft = watchAddress ?? "";
+    invalid = false;
+    await tick();
+    watchInput?.focus();
+    watchInput?.select();
+  }
+
+  function submitWatch(event: SubmitEvent): void {
+    event.preventDefault();
+    const address = draft.trim();
+    if (!isAddress(address, { strict: false })) {
+      invalid = true;
+      watchInput?.focus();
+      return;
+    }
+    onWatchAddressChange(address);
+    onClose();
+  }
+
+  function stopWatching(): void {
+    onWatchAddressChange(null);
+    onClose();
+  }
 
   // Re-request providers each time menu opens (in case new wallets were installed)
   $effect(() => {
     if (isOpen && typeof window !== "undefined") {
       window.dispatchEvent(new Event("eip6963:requestProvider"));
+    } else {
+      watchExpanded = false;
     }
   });
 
@@ -121,6 +160,53 @@
             No wallets detected. Install a browser wallet extension to get started.
           </p>
         {/if}
+      </div>
+
+      <div class="watch-section">
+        <button
+          type="button"
+          class="provider-option watch-option"
+          aria-expanded={watchExpanded}
+          aria-controls={watchId}
+          onclick={toggleWatch}
+        >
+          <span class="provider-name">
+            {watchAddress ? "Manage watched address" : "Watch an address"}
+          </span>
+          <DisclosureChevron open={watchExpanded} />
+        </button>
+        <div id={watchId} hidden={!watchExpanded}>
+          {#if watchExpanded}
+            <form class="watch-form" onsubmit={submitWatch}>
+              <p>View token balances on the selected network. Connect a wallet to trade.</p>
+              <label for="{watchId}-address">Wallet address</label>
+              <input
+                bind:this={watchInput}
+                bind:value={draft}
+                id="{watchId}-address"
+                type="text"
+                placeholder="0x…"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                aria-invalid={invalid || undefined}
+                aria-describedby={invalid ? watchId + "-error" : undefined}
+                oninput={() => (invalid = false)}
+              />
+              {#if invalid}
+                <p id="{watchId}-error" class="watch-error" role="alert">
+                  Enter a complete 0x wallet address.
+                </p>
+              {/if}
+              <div class="watch-actions">
+                {#if watchAddress}
+                  <button type="button" onclick={stopWatching}>Stop watching</button>
+                {/if}
+                <button type="submit" class="watch-submit">Watch address</button>
+              </div>
+            </form>
+          {/if}
+        </div>
       </div>
     </div>
   </div>
@@ -232,6 +318,60 @@
 
   .provider-name {
     font-weight: 600;
+  }
+
+  .watch-section {
+    margin-top: 0.75rem;
+  }
+
+  .watch-option {
+    justify-content: space-between;
+    min-height: 44px;
+  }
+
+  .watch-form {
+    display: grid;
+    gap: 0.5rem;
+    padding-top: 0.75rem;
+  }
+
+  .watch-form p {
+    margin: 0;
+    color: var(--text-muted);
+  }
+
+  .watch-form input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    padding: 0.5rem;
+    font-size: 1rem;
+  }
+
+  .watch-form .watch-error {
+    color: var(--error);
+  }
+
+  .watch-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.375rem;
+  }
+
+  .watch-actions button {
+    min-height: 44px;
+    padding: 0.375rem 0.5rem;
+    font: inherit;
+    cursor: pointer;
+    text-transform: none;
+    letter-spacing: normal;
+  }
+
+  .watch-submit {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--text-inverse);
   }
 
   .no-wallet-msg {

@@ -41,15 +41,17 @@ test("watches a full address without using it as a quote sender or wallet", asyn
 
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=1`);
   const connect = page.getByRole("button", { name: "Connect wallet", exact: true }).first();
-  const watch = page.getByRole("button", { name: "Watch address", exact: true });
-  const [connectBox, watchBox] = await Promise.all([connect.boundingBox(), watch.boundingBox()]);
-  if (!connectBox || !watchBox) throw new Error("Missing wallet controls");
-  expect(watchBox.y).toBe(connectBox.y);
-  expect(watchBox.x).toBeGreaterThanOrEqual(connectBox.x + connectBox.width);
-  expect(watchBox.width).toBeGreaterThanOrEqual(44);
+  const dialog = page.getByRole("dialog", { name: "Select wallet provider" });
+  const watch = dialog.getByRole("button", { name: "Watch an address", exact: true });
+  const manage = dialog.getByRole("button", { name: "Manage watched address" });
 
+  await expect(page.getByRole("button", { name: "Watch an address" })).toHaveCount(0);
+  await connect.click();
+  await expect(
+    dialog.getByRole("button", { name: "Connect with Local fork wallet" })
+  ).toBeVisible();
   await watch.click();
-  const dialog = page.getByRole("dialog", { name: "Watch an address" });
+  await expect(watch).toHaveAttribute("aria-expanded", "true");
   const address = dialog.getByRole("textbox", { name: "Wallet address" });
   await expect(address).toBeFocused();
   await address.fill("0x123");
@@ -60,7 +62,8 @@ test("watches a full address without using it as a quote sender or wallet", asyn
   await address.press("Enter");
   const sell = page.getByLabel("From token balance");
   const buy = page.getByLabel("To token balance");
-  const manage = page.getByRole("button", { name: "Manage watched address" });
+  await expect(dialog).toHaveCount(0);
+  await expect(connect).toBeFocused();
   await expect(page.getByText(watched, { exact: true })).toBeVisible();
   await expect(sell).toContainText("Balance loading…");
   await expect
@@ -71,17 +74,18 @@ test("watches a full address without using it as a quote sender or wallet", asyn
         { token: TO.toLowerCase(), owner: watched },
       ])
     );
-  const loadingPosition = await manage.boundingBox();
+  const loadingPosition = await connect.boundingBox();
   releaseBalances.resolve(undefined);
   await expect(sell).toContainText("Balance: 12.5 USDC");
   await expect(buy).toContainText("Balance: 0 USDT");
-  expect(await manage.boundingBox()).toEqual(loadingPosition);
+  expect(await connect.boundingBox()).toEqual(loadingPosition);
   await expect(page.getByRole("button", { name: "Use 25% of sell balance" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Approve token spending" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);
   await expect.poll(() => senders.length).toBeGreaterThan(0);
   expect(senders.every((sender) => sender === null)).toBe(true);
 
+  await connect.click();
   await manage.click();
   await address.fill(replacement);
   await address.press("Enter");
@@ -89,9 +93,11 @@ test("watches a full address without using it as a quote sender or wallet", asyn
   await expect(sell).toContainText("Balance: 3 USDC");
   await expect(buy).toContainText("Balance unavailable");
 
+  await connect.click();
   await manage.click();
   await dialog.getByRole("button", { name: "Stop watching" }).click();
   await expect(sell).toHaveCount(0);
+  await connect.click();
   await watch.click();
   await address.fill(watched);
   await address.press("Enter");
@@ -131,8 +137,9 @@ test("reads native and wrapped balances while keeping wrap and unwrap disabled",
     return route.fulfill({ json: { jsonrpc: "2.0", id, result } });
   });
   await page.goto(`/?chainId=1&from=${zeroAddress}&to=${wrapped}&amount=1`);
-  await page.getByRole("button", { name: "Watch address", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Watch an address" });
+  await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Select wallet provider" });
+  await dialog.getByRole("button", { name: "Watch an address", exact: true }).click();
   await dialog.getByRole("textbox", { name: "Wallet address" }).fill(watched);
   await dialog.getByRole("button", { name: "Watch address", exact: true }).click();
   await expect(page.getByLabel("From token balance")).toContainText("Balance: 2 ETH");

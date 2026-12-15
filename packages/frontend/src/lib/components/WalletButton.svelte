@@ -8,11 +8,10 @@
   interface Props {
     /** Called when the connect button is clicked (to open provider menu) */
     onConnectClick?: () => void;
-    onWatchClick?: () => void;
     watchAddress?: Address | null;
   }
 
-  const { onConnectClick, onWatchClick, watchAddress }: Props = $props();
+  const { onConnectClick, watchAddress }: Props = $props();
 
   const explorer = $derived.by(() => {
     const { address, chainId } = walletStore;
@@ -74,48 +73,18 @@
     </button>
   </div>
 {:else}
-  <div class="wallet-controls">
-    <button
-      type="button"
-      class="connect-btn"
-      onclick={(event) => {
-        event.currentTarget.focus();
-        onConnectClick?.();
-      }}
-      disabled={walletStore.isConnecting}
-      aria-label={walletStore.isConnecting ? "Connecting wallet..." : "Connect wallet"}
-    >
-      {walletStore.isConnecting ? "Connecting..." : "Connect Wallet"}
-    </button>
-    {#if onWatchClick}
-      <button
-        type="button"
-        class="watch-btn"
-        class:watching={watchAddress}
-        aria-label={watchAddress ? "Manage watched address" : "Watch address"}
-        aria-haspopup="dialog"
-        title={watchAddress ? "Manage watched address" : "Watch address"}
-        onclick={(event) => {
-          event.currentTarget.focus();
-          onWatchClick();
-        }}
-      >
-        <svg
-          viewBox="0 0 24 24"
-          width="18"
-          height="18"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <path d="M2 12s3-6 10-6 10 6 10 6-3 6-10 6-10-6-10-6Z" />
-          <circle cx="12" cy="12" r="2.5" />
-        </svg>
-        <span>Watch</span>
-      </button>
-    {/if}
-  </div>
+  <button
+    type="button"
+    class="connect-btn"
+    onclick={(event) => {
+      event.currentTarget.focus();
+      onConnectClick?.();
+    }}
+    disabled={walletStore.isConnecting}
+    aria-label={walletStore.isConnecting ? "Connecting wallet..." : "Connect wallet"}
+  >
+    {walletStore.isConnecting ? "Connecting..." : "Connect Wallet"}
+  </button>
   {#if watchAddress}
     <div class="watched-address" role="status">
       <span>Watching</span> <code>{watchAddress}</code>
@@ -177,41 +146,6 @@
     color: var(--text-muted, #666);
   }
 
-  .wallet-controls {
-    display: flex;
-    gap: 0.25rem;
-    align-items: stretch;
-    container-type: inline-size;
-  }
-
-  .watch-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.25rem;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0 0.375rem;
-    border: 1px solid var(--border-light);
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-size: 0.8rem;
-    font-weight: 600;
-    text-transform: none;
-    letter-spacing: normal;
-    cursor: pointer;
-  }
-
-  .watch-btn:hover {
-    background: var(--bg-hover);
-  }
-
-  .watch-btn.watching {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-
   .watched-address {
     margin-top: 0.25rem;
     color: var(--text-muted);
@@ -219,15 +153,8 @@
     overflow-wrap: anywhere;
   }
 
-  @container (max-width: 214px) {
-    .watch-btn svg {
-      display: none;
-    }
-  }
-
   .connect-btn {
-    flex: 1;
-    min-width: 0;
+    width: 100%;
     height: 44px;
     padding: 0 0.25rem;
     font-size: 0.9rem;
@@ -238,6 +165,7 @@
     background: var(--accent, #0055ff);
     color: var(--text-inverse, #fff);
     transition: background 0.1s;
+    white-space: nowrap;
     text-transform: none;
     letter-spacing: normal;
   }

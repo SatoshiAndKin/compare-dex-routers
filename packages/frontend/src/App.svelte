@@ -4,7 +4,6 @@
   import CompareForm from "./lib/components/CompareForm.svelte";
   import QuoteResults from "./lib/components/QuoteResults.svelte";
   import ThemeToggle from "./lib/components/ThemeToggle.svelte";
-  import WatchAddressDialog from "./lib/components/WatchAddressDialog.svelte";
   import WalletButton from "./lib/components/WalletButton.svelte";
   import WalletProviderMenu from "./lib/components/WalletProviderMenu.svelte";
   import SwapConfirmationModal from "./lib/components/SwapConfirmationModal.svelte";
@@ -28,12 +27,11 @@
   let walletMenuOpen = $state(false);
   let watch = $state<{ address: Address } | null>(null);
   const watchAddress = $derived(watch?.address ?? null);
-  let watchDialog: WatchAddressDialog;
 
   $effect(() => {
     if (walletStore.address) {
       watch = null;
-      watchDialog?.close();
+      walletMenuOpen = false;
     }
   });
 
@@ -195,11 +193,7 @@
     {#if metadataError}<p role="alert">{metadataError}. Select the token again to retry.</p>{/if}
     <CompareForm metadataFailed={metadataError !== null} watching={Boolean(watchAddress)}>
       {#snippet wallet()}
-        <WalletButton
-          onConnectClick={openWalletMenu}
-          onWatchClick={() => watchDialog.open()}
-          {watchAddress}
-        />
+        <WalletButton onConnectClick={openWalletMenu} {watchAddress} />
       {/snippet}
     </CompareForm>
     {#if !formStore.nativeConversion}<QuoteResults />{/if}
@@ -210,12 +204,8 @@
   projectId={configStore.walletConnectProjectId}
   isOpen={walletMenuOpen}
   onClose={closeWalletMenu}
-/>
-
-<WatchAddressDialog
-  bind:this={watchDialog}
-  address={watchAddress}
-  onAddressChange={(address) => (watch = address ? { address } : null)}
+  {watchAddress}
+  onWatchAddressChange={(address) => (watch = address ? { address } : null)}
 />
 
 <SwapConfirmationModal />
