@@ -39,6 +39,8 @@
   let lastTrade = "";
   let error = $state("");
   let loading = $state(false);
+  let copyRequest = 0;
+  let copiedMarket = $state<{ id: string; message: string } | null>(null);
   let revision = $state(0);
   let now = $state(Date.now());
   let overview = $state<HTMLDivElement | null>(null);
@@ -47,6 +49,17 @@
   const dexExpired = $derived(now >= dexExpiresAt);
   const expired = $derived(result !== null && now >= Date.parse(result.expires_at));
   const overviewPending = $derived(stale || loading || expired || dexExpired);
+
+  async function copyMarket(id: string): Promise<void> {
+    const request = ++copyRequest;
+    let message = "Copied. Paste in Advanced search.";
+    try {
+      await navigator.clipboard.writeText(id);
+    } catch {
+      message = "Copy failed. Type the pair in Advanced search.";
+    }
+    if (request === copyRequest) copiedMarket = { id, message };
+  }
 
   async function reviewDex(event: MouseEvent): Promise<void> {
     event.preventDefault();
@@ -100,6 +113,8 @@
     if (trade !== lastTrade) {
       result = null;
       error = "";
+      copyRequest++;
+      copiedMarket = null;
     }
     lastTrade = trade;
     loading = Boolean(query);
@@ -472,7 +487,7 @@
               {/if}
             {/if}
           </div>
-          <div class="coinbase-status" role="status">
+          <div class="coinbase-status" role="status" aria-label="Coinbase quote status">
             {#if loading}
               {result ? "Refreshing…" : error || "Loading order book…"}
             {:else if error}
@@ -486,6 +501,7 @@
             {/if}
           </div>
           {#if result}
+            {@const market = result.product_id}
             <div class="coinbase-actions">
               <a
                 class="trade-link"
@@ -509,6 +525,12 @@
                   ? "Before trading fees"
                   : `Assumed fee ${result.fee_percent}%`}
               </button>
+              <button class="coinbase-copy-market" type="button" onclick={() => copyMarket(market)}>
+                Copy {market}
+              </button>
+              <span class="coinbase-copy-status" role="status" aria-label="Market copy status">
+                {copiedMarket?.id === market ? copiedMarket.message : "Paste in Advanced search."}
+              </span>
             </div>
           {/if}
         </section>
@@ -559,7 +581,8 @@
   .coinbase-actions {
     grid-template-columns: minmax(0, 1fr) minmax(0, 7.5rem);
   }
-  .coinbase-fee {
+  .coinbase-fee,
+  .coinbase-copy-market {
     width: 100%;
     min-height: 44px;
     padding: 0;
@@ -572,7 +595,18 @@
     text-decoration: underline;
     text-align: end;
   }
-  .coinbase-fee:hover {
+  .coinbase-copy-market {
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+  .coinbase-copy-status {
+    min-block-size: 3lh;
+    font-size: 0.75rem;
+    line-height: 1.25;
+    color: var(--text-muted);
+  }
+  .coinbase-fee:hover,
+  .coinbase-copy-market:hover {
     background: var(--bg-hover);
   }
   .venue-grid {

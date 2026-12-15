@@ -390,3 +390,5 @@ or percentage difference.
 The API rejects disabled and view-only Coinbase markets, including public
 `is_disabled` and `view_only` flags. The Coinbase info popover explains that
 mobile trading is unverified and links to Coinbase's app guidance.
+The quote links to its Coinbase Advanced market and lets users copy the exact
+market pair for search if Coinbase opens without selecting it.
