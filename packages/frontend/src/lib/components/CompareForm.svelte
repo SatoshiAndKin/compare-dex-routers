@@ -30,7 +30,7 @@
   import AmountFields from "./AmountFields.svelte";
   import SlippagePresets from "./SlippagePresets.svelte";
 
-  let { wallet }: { wallet?: Snippet } = $props();
+  let { wallet, metadataFailed = false }: { wallet?: Snippet; metadataFailed?: boolean } = $props();
 
   const AUTO_COMPARE_DELAY_MS = 600;
   const SELL_BALANCE_PERCENTAGES = [25, 50, 75] as const;
@@ -54,11 +54,11 @@
     const chainId = formStore.chainId;
     const from = formStore.fromToken?.address;
     const to = formStore.toToken?.address;
-    const amount = formStore.mode === "exactIn" ? formStore.sellAmount : formStore.receiveAmount;
+    const amount = formStore.exactAmount;
     const sender = walletStore.address ?? undefined;
     const slippageBps = formStore.slippageBps;
     const mode = formStore.mode;
-    if (formStore.nativeConversion || !formStore.canSubmit || !from || !to || !amount) return null;
+    if (formStore.nativeConversion || !formStore.canSubmit || !from || !to) return null;
     const maxHops = chainId === 1 ? preferencesStore.maxHops : undefined;
     return { chainId, from, to, amount, sender, slippageBps, mode, maxHops };
   }
@@ -319,7 +319,11 @@
   novalidate
 >
   {#snippet slippage()}<SlippagePresets />{/snippet}
-  <AmountFields conversion={Boolean(conversion)} settings={conversion ? undefined : slippage}>
+  <AmountFields
+    conversion={Boolean(conversion)}
+    {metadataFailed}
+    settings={conversion ? undefined : slippage}
+  >
     {#snippet chain()}<ChainSelector />{/snippet}
     {#snippet sellToken()}<TokenInput type="from" />{/snippet}
     {#snippet buyToken()}<TokenInput type="to" />{/snippet}

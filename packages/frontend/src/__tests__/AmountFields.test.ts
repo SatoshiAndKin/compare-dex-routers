@@ -75,6 +75,32 @@ describe("AmountFields", () => {
     expect((view.getByLabelText("YOU RECEIVE USDC") as HTMLInputElement).value).toBe("");
   });
 
+  it.each(["exactIn", "exactOut"] as const)("shows no quote for a zero %s price", async (mode) => {
+    formStore.mode = mode;
+    formStore.fromToken = { address: FROM, symbol: "USDC", decimals: 6 };
+    formStore.toToken = { address: TO, symbol: "USDT", decimals: 6 };
+    if (mode === "exactIn") formStore.sellAmount = "100";
+    else formStore.receiveAmount = "100";
+    comparisonStore.isLoading = true;
+    const view = render(AmountFields);
+    const computed = view.getByLabelText(mode === "exactIn" ? "YOU RECEIVE USDT" : "YOU SELL USDC");
+    expect(computed).toHaveAttribute("placeholder", "Loading…");
+
+    comparisonStore.quotes = [
+      makeQuote({
+        mode,
+        ...(mode === "exactIn"
+          ? { output_amount: "0", output_amount_raw: "0" }
+          : { input_amount: "0", input_amount_raw: "0" }),
+      }),
+    ];
+    comparisonStore.recommendation = "0x";
+    comparisonStore.isLoading = false;
+    await tick();
+    expect(computed).toHaveValue(null);
+    expect(computed).toHaveAttribute("placeholder", "No quote");
+  });
+
   it("renders sell and receive inputs", () => {
     const { getByLabelText } = render(AmountFields);
 
