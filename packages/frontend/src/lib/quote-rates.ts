@@ -29,15 +29,14 @@ export function formatQuoteRates(
   input: string,
   inputSymbol: string,
   output: string,
-  outputSymbol: string,
-  relation: "=" | "≈" = "="
+  outputSymbol: string
 ): [string, string] | null {
   const forward = formatQuoteRate(output, input);
   const reverse = formatQuoteRate(input, output);
   return forward && reverse
     ? [
-        `1 ${inputSymbol} ${relation} ${forward} ${outputSymbol}`,
-        `1 ${outputSymbol} ${relation} ${reverse} ${inputSymbol}`,
+        `1 ${inputSymbol} = ${forward} ${outputSymbol}`,
+        `1 ${outputSymbol} = ${reverse} ${inputSymbol}`,
       ]
     : null;
 }
