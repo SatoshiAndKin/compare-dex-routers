@@ -289,10 +289,10 @@ test("uses the DEX block timestamp and falls back to the request time", async ({
     for (const quote of quotes) {
       // The higher-priced Curve route has an older pricing block than 0x.
       if (!blockAvailable) quote.quote_block = undefined;
-      else if (quote.provider === "curve")
+      else
         quote.quote_block = {
-          number: "123",
-          timestamp: Math.floor(start.getTime() / 1000) + 45,
+          number: quote.provider === "curve" ? "123" : "124",
+          timestamp: Math.floor(start.getTime() / 1000) + (quote.provider === "curve" ? 45 : 60),
           source: "provider",
         };
     }
