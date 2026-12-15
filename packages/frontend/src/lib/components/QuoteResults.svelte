@@ -71,12 +71,14 @@
           form="compare-form"
         />
       {/snippet}
-      {#snippet dexStatus()}
+      {#snippet dexStatus(aged)}
         <div class="quote-status" role="status" aria-label="Quote loading status">
           {#if comparisonStore.isLoading}
             {comparisonStore.quotes.length ? "Refreshing…" : "Loading provider prices…"}
           {:else if comparisonStore.isStale && !comparisonStore.error}
             Previous quote. Enter a valid trade to refresh.
+          {:else if aged}
+            Older quote
           {:else if comparisonStore.quotes.length && !comparisonStore.recommendation}
             {comparisonStore.recommendationReason ?? "No verified route"}
           {/if}
