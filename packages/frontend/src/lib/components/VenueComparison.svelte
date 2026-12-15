@@ -49,6 +49,7 @@
   let overview = $state<HTMLDivElement | null>(null);
   let overviewHeight = $state(0);
   let selectedRoute = $state<HTMLElement | null>(null);
+  let lastDexQuote = $state.raw<Quote | null>(null);
   const dexExpired = $derived(now >= dexExpiresAt);
   const expired = $derived(result !== null && now >= Date.parse(result.expires_at));
   const overviewPending = $derived(stale || dexRefreshing || loading || expired || dexExpired);
@@ -209,7 +210,13 @@
       .sort((left, right) => comparePrices(left.amount, right.amount));
   });
   const bestDex = $derived(rankedDex[0]?.quote ?? null);
-  const dexBlock = $derived(bestDex?.quote_block);
+  $effect(() => {
+    if (bestDex) lastDexQuote = bestDex;
+  });
+  const quoteForDexAge = $derived(
+    bestDex ?? (lastDexQuote && quotes.includes(lastDexQuote) ? lastDexQuote : null)
+  );
+  const dexBlock = $derived(quoteForDexAge?.quote_block);
   const adjustedDexAmount = $derived(
     gasAdjustedRate && rankedDex[0]?.gasKnown
       ? formatUnits(
