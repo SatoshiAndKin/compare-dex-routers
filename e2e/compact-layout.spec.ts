@@ -278,12 +278,14 @@ test("automatically compares a new CRV selection and shows loading", async ({ pa
   expect(await positions()).toEqual(before);
 });
 
-test("shows DEX age from the displayed route's block across refreshes", async ({ page }) => {
+test("uses the DEX block timestamp and falls back to the request time", async ({ page }) => {
   const start = new Date("2026-01-01T00:00:00Z");
   await page.clock.install({ time: start });
   await page.clock.pauseAt(start.getTime() + 60_000);
+  const release = deferred<boolean>();
   let blockAvailable = true;
-  await fixture(page, ({ quotes }) => {
+  await fixture(page, async ({ quotes }) => {
+    if (!blockAvailable) await release.promise;
     for (const quote of quotes) {
       // The higher-priced Curve route has an older pricing block than 0x.
       if (!blockAvailable) quote.quote_block = undefined;
@@ -308,9 +310,18 @@ test("shows DEX age from the displayed route's block across refreshes", async ({
   await expect(timer).toHaveText(/^1[56]s ago$/);
 
   blockAvailable = false;
-  await refresh.click();
+  try {
+    const requested = page.waitForRequest((request) => request.url().includes("/api/quote?"));
+    await refresh.click();
+    await requested;
+    await page.clock.runFor(7_000);
+  } finally {
+    release.resolve(true);
+  }
   await expect(refresh).toBeEnabled();
-  await expect(timer).toHaveText("—");
+  await expect(timer).toHaveText("7s ago");
+  await dex.getByRole("button", { name: "About DEX prices" }).press("Enter");
+  await expect(dex.getByText(/Quote age uses the request time/)).toBeVisible();
 });
 
 test("keeps precise input and output together through metadata and quote loading", async ({

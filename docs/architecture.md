@@ -379,8 +379,8 @@ versus a runner-up with missing gas is provisional. Both venues get a star
 when their prices tie.
 The DEX age uses the displayed quote's pricing block timestamp. When the provider
 omits its pricing block, the API uses the chain head observed when the comparison
-started. If a block lookup fails, the age is unavailable. The wallet freshness check
-uses a separate timer.
+started. If a block lookup fails, the age uses the time the browser requested
+that quote. The wallet freshness check uses a separate timer.
 The selected DEX route and its wallet controls follow below the comparison.
 Its quoted amounts remain visible in the swap form. Each venue card uses one
 quote to calculate both rate directions.

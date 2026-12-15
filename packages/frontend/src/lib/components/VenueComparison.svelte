@@ -21,6 +21,7 @@
     stale,
     dexRefreshing = false,
     dexExpiresAt,
+    quoteRequestedAt,
     dexRefresh,
     dexStatus,
     dex,
@@ -33,6 +34,7 @@
     stale: boolean;
     dexRefreshing?: boolean;
     dexExpiresAt: number;
+    quoteRequestedAt?: (quote: Quote) => number | null;
     dexRefresh?: Snippet<[number, number | null]>;
     dexStatus?: Snippet;
     dex?: Snippet<[string | null]>;
@@ -220,6 +222,10 @@
     bestDex ?? (lastDexQuote && quotes.includes(lastDexQuote) ? lastDexQuote : null)
   );
   const dexBlock = $derived(quoteForDexAge?.quote_block);
+  const dexRequestTime = $derived(
+    quoteForDexAge ? (quoteRequestedAt?.(quoteForDexAge) ?? null) : null
+  );
+  const dexAgeTime = $derived(dexBlock ? dexBlock.timestamp * 1000 : dexRequestTime);
   const adjustedDexAmount = $derived(
     gasAdjustedRate && rankedDex[0]?.gasKnown
       ? formatUnits(
@@ -366,7 +372,7 @@
       <section aria-label="DEX router quotes" class="venue-card">
         <header class="venue-heading">
           <h3 class="venue-title">DEX routers</h3>
-          {@render dexRefresh?.(now, dexBlock ? dexBlock.timestamp * 1000 : null)}
+          {@render dexRefresh?.(now, dexAgeTime)}
           <span class="winner-slot">
             {#if comparison?.winner === "dex" || comparison?.winner === "tie"}
               {@render winnerStar(comparison.label, comparison.provisional)}
@@ -393,6 +399,10 @@
                 {dexBlock.source === "provider"
                   ? `Quote age uses pricing block ${dexBlock.number}.`
                   : `Quote age uses reference block ${dexBlock.number}, observed when the comparison started.`}
+              </span>
+            {:else if dexRequestTime !== null}
+              <span>
+                Quote age uses the request time because the block timestamp is unavailable.
               </span>
             {/if}
           </InfoPopover>
