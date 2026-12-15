@@ -209,6 +209,7 @@
       .sort((left, right) => comparePrices(left.amount, right.amount));
   });
   const bestDex = $derived(rankedDex[0]?.quote ?? null);
+  const dexIncludesGas = $derived(rankedDex.some((route) => route.gasKnown));
   const adjustedDexAmount = $derived(
     gasAdjustedRate && rankedDex[0]?.gasKnown
       ? formatUnits(
@@ -362,11 +363,19 @@
             {/if}
           </span>
           <InfoPopover label="About DEX prices">
-            <strong>DEX comparison includes gas</strong>
-            <span>
-              The ranking includes estimated swap gas and required approvals when available. Quotes
-              without gas can still lead at their quoted price.
-            </span>
+            {#if dexIncludesGas}
+              <strong>DEX comparison includes gas where available</strong>
+              <span>
+                Gas estimates cover the swap and required approvals. Other routes use their quoted
+                price.
+              </span>
+            {:else}
+              <strong>DEX comparison excludes gas</strong>
+              <span>
+                This comparison uses quoted amounts. With a connected wallet, simulations can
+                estimate swap gas and approval costs.
+              </span>
+            {/if}
             <span>The swap recommendation gives priority to simulated routes.</span>
           </InfoPopover>
         </header>
