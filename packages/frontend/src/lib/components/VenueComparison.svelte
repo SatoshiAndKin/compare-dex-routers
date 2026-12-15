@@ -17,6 +17,7 @@
     params,
     quotes,
     gasAdjustedRate,
+    walletConnected = false,
     stale,
     dexRefreshing = false,
     dexExpiresAt,
@@ -28,6 +29,7 @@
     params: CompareParams | null;
     quotes: Quote[];
     gasAdjustedRate?: QuoteResponse["gas_adjusted_rate"];
+    walletConnected?: boolean;
     stale: boolean;
     dexRefreshing?: boolean;
     dexExpiresAt: number;
@@ -372,8 +374,9 @@
             {:else}
               <strong>DEX comparison excludes gas</strong>
               <span>
-                This comparison uses quoted amounts. With a connected wallet, simulations can
-                estimate swap gas and approval costs.
+                {walletConnected
+                  ? "Gas estimates are unavailable for these quotes."
+                  : "Connect your wallet to get gas estimates when available."}
               </span>
             {/if}
             <span>The swap recommendation gives priority to simulated routes.</span>

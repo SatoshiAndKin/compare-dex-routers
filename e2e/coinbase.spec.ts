@@ -404,8 +404,10 @@ test("uses gas to rank the working DEX routes against Coinbase", async ({ page }
   const dex = page.getByRole("region", { name: "DEX router quotes" });
   await expect(dex.getByRole("img", { name: "Potential better quoted price" })).toBeVisible();
   const gasInfo = dex.getByRole("button", { name: "About DEX prices" });
+  const connectForGas = dex.getByText("Connect your wallet to get gas estimates when available.");
   await gasInfo.press("Enter");
   await expect(dex.getByText("DEX comparison excludes gas", { exact: true })).toBeVisible();
+  await expect(connectForGas).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
   await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
@@ -418,6 +420,7 @@ test("uses gas to rank the working DEX routes against Coinbase", async ({ page }
   await expect(
     dex.getByText("DEX comparison includes gas where available", { exact: true })
   ).toBeVisible();
+  await expect(connectForGas).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
 });
 

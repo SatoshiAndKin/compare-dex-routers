@@ -2,6 +2,7 @@
   import { comparisonStore } from "../stores/comparisonStore.svelte.js";
   import { transactionStore } from "../stores/transactionStore.svelte.js";
   import { formStore } from "../stores/formStore.svelte.js";
+  import { walletStore } from "../stores/walletStore.svelte.js";
   import VenueComparison from "./VenueComparison.svelte";
   import QuoteCard from "./QuoteCard.svelte";
   import QuoteSimulation from "./QuoteSimulation.svelte";
@@ -46,6 +47,7 @@
       params={comparisonStore.params}
       quotes={comparisonStore.quotes}
       gasAdjustedRate={comparisonStore.gasAdjustedRate}
+      walletConnected={walletStore.isConnected}
       stale={comparisonStore.venuePricesStale}
       dexRefreshing={comparisonStore.isLoading}
       dexExpiresAt={comparisonStore.expiresAt}
