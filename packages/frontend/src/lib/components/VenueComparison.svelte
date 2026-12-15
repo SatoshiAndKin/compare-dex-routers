@@ -17,6 +17,7 @@
     params,
     quotes,
     gasAdjustedRate,
+    walletConnected = false,
     stale,
     dexRefreshing = false,
     dexExpiresAt,
@@ -28,6 +29,7 @@
     params: CompareParams | null;
     quotes: Quote[];
     gasAdjustedRate?: QuoteResponse["gas_adjusted_rate"];
+    walletConnected?: boolean;
     stale: boolean;
     dexRefreshing?: boolean;
     dexExpiresAt: number;
@@ -210,6 +212,7 @@
       .sort((left, right) => comparePrices(left.amount, right.amount));
   });
   const bestDex = $derived(rankedDex[0]?.quote ?? null);
+  const dexIncludesGas = $derived(rankedDex.some((route) => route.gasKnown));
   $effect(() => {
     if (bestDex) lastDexQuote = bestDex;
   });
@@ -370,11 +373,20 @@
             {/if}
           </span>
           <InfoPopover label="About DEX prices">
-            <strong>DEX comparison includes gas</strong>
-            <span>
-              The ranking includes estimated swap gas and required approvals when available. Quotes
-              without gas can still lead at their quoted price.
-            </span>
+            {#if dexIncludesGas}
+              <strong>DEX comparison includes gas where available</strong>
+              <span>
+                Gas estimates cover the swap and required approvals. Other routes use their quoted
+                price.
+              </span>
+            {:else}
+              <strong>DEX comparison excludes gas</strong>
+              <span>
+                {walletConnected
+                  ? "Gas estimates are unavailable for these quotes."
+                  : "Connect your wallet to get gas estimates when available."}
+              </span>
+            {/if}
             <span>The swap recommendation gives priority to simulated routes.</span>
             {#if dexBlock}
               <span>
