@@ -328,6 +328,13 @@ export interface components {
       /** @enum {string} */
       mode: "exactIn" | "exactOut";
       provider: string;
+      /** @description Provider pricing block, or the chain head observed when requesting quotes. Timestamp in Unix seconds. */
+      quote_block?: {
+        number: string;
+        timestamp: number;
+        /** @enum {string} */
+        source: "provider" | "reference";
+      };
       slippage_bps: number;
       sender: string | null;
       /** @enum {string} */

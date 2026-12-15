@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   simulate: vi.fn(),
   balance: vi.fn(),
   gas: vi.fn(),
+  block: vi.fn(),
   usd: vi.fn(),
   allowance: vi.fn(),
   approvalGas: vi.fn(),
@@ -56,7 +57,7 @@ vi.mock("../config.js", async (original) => {
     getClient: () => ({
       getGasPrice: mocks.gas,
       getBlockNumber: async () => 100n,
-      getBlock: async () => ({ timestamp: 1000n }),
+      getBlock: mocks.block,
       getCode: async () => "0x01",
       getBalance: mocks.balance,
       readContract: (args: { functionName: string }) =>
@@ -110,6 +111,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   mocks.filterProviders.mockReturnValue(false);
   mocks.gas.mockResolvedValue(1000000000n);
+  mocks.block.mockResolvedValue({ number: 100n, timestamp: 1000n });
   mocks.usd.mockResolvedValue({
     native: { price: 2000, timestamp: Math.floor(Date.now() / 1000) },
     input: null,
@@ -138,6 +140,36 @@ afterEach(async () => {
 });
 
 describe("unified quote contract", () => {
+  it("returns pricing and reference block timestamps for the same comparison", async () => {
+    mocks.block.mockImplementation(async ({ blockNumber }: { blockNumber?: bigint }) =>
+      blockNumber === 98n ? { number: 98n, timestamp: 976n } : { number: 100n, timestamp: 1000n }
+    );
+    mocks.quotes.mockResolvedValue([
+      { ...quote("0x"), details: { blockNumber: "98" } },
+      { ...quote("velora"), details: { priceRoute: { blockNumber: 98 } } },
+      quote("relay"),
+    ]);
+    const { body } = await call({ sender: "", to: TO });
+    const { quotes } = QuoteResponseSchema.parse(body);
+    expect(quotes).toHaveLength(3);
+    for (const result of quotes) {
+      expect(result.quote_block).toEqual(
+        result.provider === "relay"
+          ? { number: "100", timestamp: 1000, source: "reference" }
+          : { number: "98", timestamp: 976, source: "provider" }
+      );
+    }
+    expect(mocks.block).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps prices available when the reference block lookup fails", async () => {
+    mocks.block.mockRejectedValueOnce(new Error("RPC unavailable"));
+    const { body } = await call({ sender: "", to: TO });
+    const { quotes } = QuoteResponseSchema.parse(body);
+    expect(quotes).toHaveLength(2);
+    expect(quotes.every((quote) => quote.quote_block === undefined)).toBe(true);
+  });
+
   it("starts the available route while a second provider is still quoting", async () => {
     const slow = Promise.withResolvers<ReturnType<typeof quote>>();
     mocks.quotes.mockResolvedValue([slow.promise, quote("nordstern")]);

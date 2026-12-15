@@ -278,6 +278,41 @@ test("automatically compares a new CRV selection and shows loading", async ({ pa
   expect(await positions()).toEqual(before);
 });
 
+test("shows DEX age from the displayed route's block across refreshes", async ({ page }) => {
+  const start = new Date("2026-01-01T00:00:00Z");
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(start.getTime() + 60_000);
+  let blockAvailable = true;
+  await fixture(page, ({ quotes }) => {
+    for (const quote of quotes) {
+      // The higher-priced Curve route has an older pricing block than 0x.
+      if (!blockAvailable) quote.quote_block = undefined;
+      else if (quote.provider === "curve")
+        quote.quote_block = {
+          number: "123",
+          timestamp: Math.floor(start.getTime() / 1000) + 45,
+          source: "provider",
+        };
+    }
+  });
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  await expect(page.getByRole("button", { name: "Comparing…" })).toBeVisible();
+  await page.clock.runFor(1_000);
+
+  const dex = page.getByRole("region", { name: "DEX router quotes" });
+  const timer = dex.getByRole("timer", { name: "DEX quote age" });
+  const refresh = dex.getByRole("button", { name: "Refresh DEX quotes" });
+  await expect(timer).toHaveText(/^1[56]s ago$/);
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await expect(timer).toHaveText(/^1[56]s ago$/);
+
+  blockAvailable = false;
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await expect(timer).toHaveText("—");
+});
+
 test("keeps precise input and output together through metadata and quote loading", async ({
   page,
   context,

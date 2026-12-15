@@ -64,11 +64,12 @@ export interface GasPriceResult {
 /** Fetch gas price with per-block caching. Returns null fields on failure. */
 export async function getGasPriceWithCache(
   chainId: number,
-  client: PublicClient
+  client: PublicClient,
+  referenceBlockNumber?: bigint
 ): Promise<GasPriceResult> {
   let blockNumber: bigint;
   try {
-    blockNumber = await client.getBlockNumber();
+    blockNumber = referenceBlockNumber ?? (await client.getBlockNumber());
   } catch (error) {
     logger.debug(
       { chainId, error: String(error) },

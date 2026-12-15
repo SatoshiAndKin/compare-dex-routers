@@ -31,7 +31,7 @@
     stale: boolean;
     dexRefreshing?: boolean;
     dexExpiresAt: number;
-    dexRefresh?: Snippet<[number]>;
+    dexRefresh?: Snippet<[number, number | null]>;
     dexStatus?: Snippet;
     dex?: Snippet<[string | null]>;
     onReviewDex?: (potentialElectric: boolean) => boolean;
@@ -209,6 +209,7 @@
       .sort((left, right) => comparePrices(left.amount, right.amount));
   });
   const bestDex = $derived(rankedDex[0]?.quote ?? null);
+  const dexBlock = $derived(bestDex?.quote_block);
   const adjustedDexAmount = $derived(
     gasAdjustedRate && rankedDex[0]?.gasKnown
       ? formatUnits(
@@ -355,7 +356,7 @@
       <section aria-label="DEX router quotes" class="venue-card">
         <header class="venue-heading">
           <h3 class="venue-title">DEX routers</h3>
-          {@render dexRefresh?.(now)}
+          {@render dexRefresh?.(now, dexBlock ? dexBlock.timestamp * 1000 : null)}
           <span class="winner-slot">
             {#if comparison?.winner === "dex" || comparison?.winner === "tie"}
               {@render winnerStar(comparison.label, comparison.provisional)}
@@ -368,6 +369,13 @@
               without gas can still lead at their quoted price.
             </span>
             <span>The swap recommendation gives priority to simulated routes.</span>
+            {#if dexBlock}
+              <span>
+                {dexBlock.source === "provider"
+                  ? `Quote age uses pricing block ${dexBlock.number}.`
+                  : `Quote age uses reference block ${dexBlock.number}, observed when the comparison started.`}
+              </span>
+            {/if}
           </InfoPopover>
         </header>
         {#if bestDex}

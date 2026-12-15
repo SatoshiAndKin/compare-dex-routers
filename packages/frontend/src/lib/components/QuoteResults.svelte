@@ -60,11 +60,11 @@
         return false;
       }}
     >
-      {#snippet dexRefresh(now)}
+      {#snippet dexRefresh(now, blockTime)}
         <QuoteRefresh
           label="Refresh DEX quotes"
           timerLabel="DEX quote age"
-          updatedAt={comparisonStore.updatedAt}
+          updatedAt={blockTime}
           {now}
           loading={comparisonStore.isLoading}
           disabled={!formStore.canSubmit || transactionStore.busy}

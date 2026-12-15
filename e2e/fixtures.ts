@@ -58,6 +58,7 @@ export async function fixture(
   await page.route("**/api/quote?**", async (route) => {
     const comparison = makeComparison();
     const params = new URL(route.request().url()).searchParams;
+    const blockTime = await page.evaluate(() => Math.floor(Date.now() / 1000));
     for (const quote of comparison.quotes) {
       quote.from = params.get("from") ?? FROM;
       quote.to = params.get("to") ?? TO;
@@ -65,6 +66,7 @@ export async function fixture(
       quote.mode = params.get("mode") === "exactOut" ? "exactOut" : "exactIn";
       comparison.mode = quote.mode;
       quote.sender = params.get("sender");
+      quote.quote_block = { number: "123", timestamp: blockTime, source: "reference" };
       const native = quote.from.toLowerCase() === "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
       quote.from_symbol = native ? "ETH" : "USDC";
       quote.input_amount = quote.amount;

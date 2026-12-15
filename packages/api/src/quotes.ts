@@ -16,6 +16,7 @@ import {
   getNativeAsset,
 } from "./config.js";
 import { getGasPriceWithCache } from "./gas-price.js";
+import { lookupQuoteBlocks } from "./quote-block.js";
 import { logger } from "./logger.js";
 import { InvalidQuoteAmount, type QuoteParams } from "./quote.js";
 import type { QuoteResponse, QuoteResult, ProviderFailure } from "./quote-response.js";
@@ -60,6 +61,21 @@ function usable(quote: ProviderQuote, minimumOutput: bigint): boolean {
   return quote.success && quote.inputAmount > 0n && quote.outputAmount >= minimumOutput;
 }
 
+function pricingBlockNumber(quote: SuccessfulQuote | ZeroXPrice | FlashprofitsPrice) {
+  if ("pricingBlockNumber" in quote) return quote.pricingBlockNumber;
+  if (!("details" in quote)) return undefined;
+  if (quote.provider === "0x") {
+    const number = quote.details?.blockNumber;
+    return typeof number === "string" && /^\d+$/.test(number) ? BigInt(number) : undefined;
+  }
+  if (quote.provider === "velora") {
+    const number = quote.details?.priceRoute?.blockNumber;
+    return typeof number === "number" && Number.isSafeInteger(number) && number >= 0
+      ? BigInt(number)
+      : undefined;
+  }
+}
+
 type TokenMetadata = {
   inputDecimals: number;
   outputDecimals: number;
@@ -69,7 +85,7 @@ type TokenMetadata = {
 
 async function requestQuotes(
   params: QuoteParams,
-  metadata: TokenMetadata,
+  metadata: TokenMetadata & { quoteBlock: ReturnType<typeof lookupQuoteBlocks>["quoteBlock"] },
   blocklist: BlockedTokenlistSnapshot | undefined,
   tokenSafetyFilter: boolean,
   signal?: AbortSignal
@@ -260,6 +276,14 @@ async function requestQuotes(
           exactOutput !== null && quote.simulation?.success && "walletSimulation" in quote
             ? (quote.walletSimulation?.inputAmount ?? quote.inputAmount)
             : quote.inputAmount;
+        const [quoteBlock, approvalGasUsed] = await Promise.all([
+          metadata.quoteBlock(pricingBlockNumber(quote)),
+          "walletSimulation" in quote && quote.simulation?.success
+            ? quote.simulation.approvalGasUsed
+            : quote.preview || !("txData" in quote)
+              ? null
+              : approvalGas(quote),
+        ]);
         return {
           chainId: params.chainId,
           from: params.from,
@@ -287,6 +311,7 @@ async function requestQuotes(
             }),
           slippage_bps: params.slippageBps,
           provider: quote.provider,
+          ...(quoteBlock && { quote_block: quoteBlock }),
           sender: quote.preview ? null : (params.sender ?? null),
           simulation_status: quote.simulation
             ? quote.simulation.success
@@ -317,12 +342,7 @@ async function requestQuotes(
               ? quote.simulation.gasUsed.toString()
               : null,
           gas_price_gwei: null,
-          approval_gas_used:
-            "walletSimulation" in quote && quote.simulation?.success
-              ? (quote.simulation.approvalGasUsed?.toString() ?? null)
-              : quote.preview || !("txData" in quote)
-                ? null
-                : ((await approvalGas(quote))?.toString() ?? null),
+          approval_gas_used: approvalGasUsed?.toString() ?? null,
           ...("setupGasUsed" in quote && {
             setup_gas_used: quote.setupGasUsed?.toString() ?? null,
             setup_gas_cost_native: null,
@@ -434,6 +454,8 @@ export async function quoteRoutes(
     throw new InvalidQuoteAmount(`${side} amount has more than ${amountDecimals} decimal places.`);
   }
   // Trade quotes and their reference price do not depend on each other's results.
+  const client = getClient(params.chainId);
+  const blocks = lookupQuoteBlocks(client);
   const valuation = config.aggregators.length
     ? nativeRate(
         params.chainId,
@@ -444,13 +466,13 @@ export async function quoteRoutes(
   const [{ results, failures, account }, usdPrices, gas] = await Promise.all([
     requestQuotes(
       params,
-      { inputDecimals, outputDecimals, fromSymbol, toSymbol },
+      { inputDecimals, outputDecimals, fromSymbol, toSymbol, quoteBlock: blocks.quoteBlock },
       blocklist,
       tokenSafetyFilter,
       signal
     ),
     getQuoteUsdPrices(params.chainId, params.from, params.to),
-    getGasPriceWithCache(params.chainId, getClient(params.chainId)),
+    blocks.reference.then((head) => getGasPriceWithCache(params.chainId, client, head?.number)),
   ]);
   // Failed trades have no amounts to value. Do not delay their response for a reference quote.
   const rate = results.length ? await valuation : null;

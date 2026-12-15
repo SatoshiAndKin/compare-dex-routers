@@ -11,6 +11,7 @@ const price = z.object({
   liquidityAvailable: z.literal(true),
   sellAmount: quantity,
   buyAmount: quantity,
+  blockNumber: z.unknown().optional(),
   route: z.object({
     tokens: z.array(z.object({ address, symbol: z.string() })),
     fills: z.array(
@@ -29,6 +30,7 @@ export type ZeroXPrice = {
   provider: "0x";
   inputAmount: bigint;
   outputAmount: bigint;
+  pricingBlockNumber?: bigint;
   route: QuoteResult["route"];
 };
 
@@ -67,12 +69,14 @@ export async function fetchZeroXPrice(
     }
     const result = price.safeParse(await response.json());
     if (!result.success) throw new Error("0x returned no usable indicative price");
-    const { sellAmount, buyAmount, route } = result.data;
+    const { sellAmount, buyAmount, route, blockNumber } = result.data;
+    const pricingBlockNumber = quantity.safeParse(blockNumber);
     return {
       success: true,
       provider: "0x",
       inputAmount: BigInt(sellAmount),
       outputAmount: BigInt(buyAmount),
+      ...(pricingBlockNumber.success && { pricingBlockNumber: BigInt(pricingBlockNumber.data) }),
       route: {
         nodes: route.tokens,
         edges: route.fills.map(({ from, to, source, proportionBps }) => ({
