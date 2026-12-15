@@ -5,7 +5,7 @@
    */
   import { formStore, type TokenInfo } from "../stores/formStore.svelte.js";
   import { comparisonStore, type Quote } from "../stores/comparisonStore.svelte.js";
-  import { formatQuoteRate } from "../quote-rates.js";
+  import { formatQuoteRates } from "../quote-rates.js";
   import type { Snippet } from "svelte";
 
   let {
@@ -98,9 +98,15 @@
         : (quote?.output_amount ?? carriedAmount)
       : formStore.receiveAmount
   );
-  const exchangeRate = $derived(quote && formatQuoteRate(quote.output_amount, quote.input_amount));
-  const rateLabel = $derived(
-    quote && exchangeRate ? `1 ${quote.from_symbol} ≈ ${exchangeRate} ${quote.to_symbol}` : null
+  const rates = $derived(
+    quote &&
+      formatQuoteRates(
+        quote.input_amount,
+        quote.from_symbol,
+        quote.output_amount,
+        quote.to_symbol,
+        "≈"
+      )
   );
   const computedPlaceholder = $derived.by(() => {
     if (conversion || !formStore.hasTradeInputs) return "—";
@@ -333,7 +339,13 @@
       {#if settings}
         {@render settings()}
         <div class="exchange-rate" role="group" aria-label="Exchange rate">
-          <strong title={rateLabel ?? undefined}>{rateLabel ?? "Rate —"}</strong>
+          {#if rates}
+            {#each rates as rate}
+              <strong title={rate}>{rate}</strong>
+            {/each}
+          {:else}
+            <strong>Rate —</strong>
+          {/if}
         </div>
       {/if}
     </div>
@@ -361,9 +373,10 @@
   }
   .exchange-rate {
     display: grid;
-    align-items: center;
-    min-height: 44px;
+    align-content: center;
+    min-block-size: 4lh;
     line-height: 1.3;
+    font-variant-numeric: tabular-nums;
   }
   .exchange-rate strong {
     display: -webkit-box;
@@ -372,6 +385,11 @@
     line-clamp: 2;
     overflow: hidden;
     overflow-wrap: anywhere;
+  }
+  @media (max-width: 600px) {
+    .exchange-rate {
+      grid-column: 1 / -1;
+    }
   }
   .token-pair {
     display: grid;

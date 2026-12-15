@@ -107,10 +107,9 @@ describe("Venue price comparison", () => {
     expect(view.getByRole("region", { name: "Coinbase Advanced estimate" })).toHaveTextContent(
       /Sell\s*2 ETH Buy\s*3900 USDC/
     );
-    expect(view.getByRole("group", { name: "Coinbase average trade price" })).toHaveTextContent(
-      "1 ETH = 1950 USDC"
-    );
-    expect(view.getByText("1 USDC = 0.000512821 ETH")).toBeVisible();
+    const rates = view.getByRole("group", { name: "Coinbase average trade price" });
+    expect(within(rates).getByText("1 ETH = 1950 USDC")).toBeVisible();
+    expect(within(rates).getByText("1 USDC = 0.000512821 ETH")).toBeVisible();
     expect(view.queryByRole("textbox")).toBeNull();
     expect(view.getByText(/Excludes deposits, withdrawals/)).toBeVisible();
     expect(view.getByRole("img", { name: "Better quoted price" })).toHaveTextContent("⭐");
@@ -176,9 +175,9 @@ describe("Venue price comparison", () => {
     });
     const dex = view.getByRole("region", { name: "DEX router quotes" });
     expect(await within(dex).findByRole("img", { name: "Better quoted price" })).toBeVisible();
-    expect(view.getByRole("group", { name: "Coinbase average trade price" })).toHaveTextContent(
-      "1 ETH = 4343 USDC"
-    );
+    const rates = view.getByRole("group", { name: "Coinbase average trade price" });
+    expect(within(rates).getByText("1 ETH = 4343 USDC")).toBeVisible();
+    expect(within(rates).getByText("1 USDC = 0.000230256 ETH")).toBeVisible();
   });
   it.each(["exactIn", "exactOut"] as const)(
     "excludes failed simulations from the %s DEX comparison",

@@ -377,7 +377,8 @@ names the next-best route, which can be another DEX or Coinbase. A margin
 versus a runner-up with missing gas is provisional. Both venues get a star
 when their prices tie.
 The selected DEX route and its wallet controls follow below the comparison.
-Its quoted amounts and rate remain visible in the swap form.
+Its quoted amounts and both rate directions remain visible in the swap form.
+The swap form and venue cards use one quote to calculate both rates.
 The server recommendation continues to select only DEX routes.
 
 The Coinbase estimate assumes the funds are on the exchange and excludes

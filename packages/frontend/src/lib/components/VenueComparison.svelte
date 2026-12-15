@@ -7,7 +7,7 @@
   import type { CompareParams, Quote, QuoteResponse } from "../stores/comparisonStore.svelte.js";
   import { preferencesStore } from "../stores/preferencesStore.svelte.js";
   import { settingsStore } from "../stores/settingsStore.svelte.js";
-  import { formatQuoteRate } from "../quote-rates.js";
+  import { formatQuoteRates } from "../quote-rates.js";
   import QuoteRefresh from "./QuoteRefresh.svelte";
   import InfoPopover from "./InfoPopover.svelte";
   import TokenSymbol from "./TokenSymbol.svelte";
@@ -84,11 +84,6 @@
         overviewHeight = overview?.getBoundingClientRect().height ?? 0;
       });
   });
-
-  const rate = $derived(result && formatQuoteRate(result.output_amount, result.input_amount));
-  const inverseRate = $derived(
-    result && formatQuoteRate(result.input_amount, result.output_amount)
-  );
 
   $effect(() => {
     const timer = setInterval(() => {
@@ -301,6 +296,24 @@
   <span role="img" aria-label={provisional ? `Potential ${label.toLowerCase()}` : label}> ⭐ </span>
 {/snippet}
 
+{#snippet quoteRates(
+  label: string,
+  input: string,
+  inputSymbol: string,
+  output: string,
+  outputSymbol: string
+)}
+  {@const rates = formatQuoteRates(input, inputSymbol, output, outputSymbol)}
+  {#if rates}
+    <div role="group" aria-label={label} class="quote-rates">
+      <span class="row-label">Rate</span>
+      <div class="rate-values">
+        {#each rates as rate}<span>{rate}</span>{/each}
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet amounts(
   input: string,
   inputSymbol: string,
@@ -355,15 +368,6 @@
               without gas can still lead at their quoted price.
             </span>
             <span>The swap recommendation gives priority to simulated routes.</span>
-            {#if bestDex}
-              <span>
-                1 {bestDex.to_symbol} = {formatQuoteRate(
-                  bestDex.input_amount,
-                  bestDex.output_amount
-                )}
-                {bestDex.from_symbol}
-              </span>
-            {/if}
           </InfoPopover>
         </header>
         {#if bestDex}
@@ -377,16 +381,13 @@
             bestDex.to,
             "dex"
           )}
-          <div role="group" aria-label="DEX average trade price" class="quote-rates">
-            <span class="row-label">Rate</span>
-            <span>
-              1 {bestDex.from_symbol} = {formatQuoteRate(
-                bestDex.output_amount,
-                bestDex.input_amount
-              )}
-              {bestDex.to_symbol}
-            </span>
-          </div>
+          {@render quoteRates(
+            "DEX average trade price",
+            bestDex.input_amount,
+            bestDex.from_symbol,
+            bestDex.output_amount,
+            bestDex.to_symbol
+          )}
           <div class="venue-row best-price">
             <span class="row-label">
               {adjustedDexAmount === null ? "Potential best" : "Best price"}
@@ -469,11 +470,6 @@
                   {result.product_id} · Order book
                   <time datetime={result.as_of}>{new Date(result.as_of).toLocaleTimeString()}</time>
                 </span>
-                {#if rate && inverseRate}<span>
-                    {params.mode === "exactOut"
-                      ? `1 ${result.input_symbol} = ${rate} ${result.output_symbol}`
-                      : `1 ${result.output_symbol} = ${inverseRate} ${result.input_symbol}`}
-                  </span>{/if}
               {/if}
               <span>
                 Assumes funds are already on Coinbase. Excludes deposits, withdrawals, network
@@ -493,16 +489,13 @@
                 params.to,
                 "coinbase"
               )}
-              {#if rate}
-                <div role="group" aria-label="Coinbase average trade price" class="quote-rates">
-                  <span class="row-label">Rate</span>
-                  <span>
-                    {params.mode === "exactOut" && inverseRate
-                      ? `1 ${result.output_symbol} = ${inverseRate} ${result.input_symbol}`
-                      : `1 ${result.input_symbol} = ${rate} ${result.output_symbol}`}
-                  </span>
-                </div>
-              {/if}
+              {@render quoteRates(
+                "Coinbase average trade price",
+                result.input_amount,
+                result.input_symbol,
+                result.output_amount,
+                result.output_symbol
+              )}
             {/if}
           </div>
           <div class="coinbase-status" role="status" aria-label="Coinbase quote status">
@@ -717,6 +710,11 @@
   .quote-rates > :last-child,
   .venue-row > :last-child {
     text-align: right;
+  }
+  .rate-values {
+    display: grid;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
   }
   .trade-link {
     display: inline-flex;

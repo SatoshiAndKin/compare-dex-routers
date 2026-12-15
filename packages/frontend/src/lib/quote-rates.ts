@@ -24,3 +24,20 @@ export function formatQuoteRate(received: string, paid: string): string | null {
   const rounded = (scaledNumerator * 2n + scaledDenominator) / (scaledDenominator * 2n);
   return places >= 0 ? formatUnits(rounded, places) : (rounded * 10n ** BigInt(-places)).toString();
 }
+
+export function formatQuoteRates(
+  input: string,
+  inputSymbol: string,
+  output: string,
+  outputSymbol: string,
+  relation: "=" | "≈" = "="
+): [string, string] | null {
+  const forward = formatQuoteRate(output, input);
+  const reverse = formatQuoteRate(input, output);
+  return forward && reverse
+    ? [
+        `1 ${inputSymbol} ${relation} ${forward} ${outputSymbol}`,
+        `1 ${outputSymbol} ${relation} ${reverse} ${inputSymbol}`,
+      ]
+    : null;
+}
