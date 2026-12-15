@@ -178,7 +178,7 @@
 
   <main class="app-main">
     {#if metadataError}<p role="alert">{metadataError}. Select the token again to retry.</p>{/if}
-    <CompareForm>
+    <CompareForm metadataFailed={metadataError !== null}>
       {#snippet wallet()}<WalletButton onConnectClick={openWalletMenu} />{/snippet}
     </CompareForm>
     {#if !formStore.nativeConversion}<QuoteResults />{/if}

@@ -25,6 +25,20 @@ class FormStore {
   slippageBps = $state(50); // default 50 bps (0.5%)
   isLoading = $state(false);
 
+  get exactAmount(): string {
+    return this.mode === "exactIn" ? this.sellAmount : this.receiveAmount;
+  }
+
+  get hasTradeInputs(): boolean {
+    const amount = this.exactAmount;
+    return (
+      this.fromToken !== null &&
+      this.toToken !== null &&
+      /^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(amount) &&
+      /[1-9]/.test(amount)
+    );
+  }
+
   get nativeConversion() {
     return nativeConversion(
       configStore.nativeAssets[String(this.chainId)],
@@ -35,23 +49,16 @@ class FormStore {
 
   get conversionAmount() {
     const conversion = this.nativeConversion;
-    return conversion
-      ? conversionAmount(
-          this.mode === "exactIn" ? this.sellAmount : this.receiveAmount,
-          conversion.asset.decimals
-        )
-      : null;
+    return conversion ? conversionAmount(this.exactAmount, conversion.asset.decimals) : null;
   }
 
   // Derived: is form ready to submit?
   get canSubmit(): boolean {
     return (
-      this.fromToken !== null &&
-      this.toToken !== null &&
-      this.fromToken.decimals !== null &&
-      this.toToken.decimals !== null &&
+      typeof this.fromToken?.decimals === "number" &&
+      typeof this.toToken?.decimals === "number" &&
       !this.isLoading &&
-      (this.sellAmount !== "" || this.receiveAmount !== "")
+      this.hasTradeInputs
     );
   }
 }
