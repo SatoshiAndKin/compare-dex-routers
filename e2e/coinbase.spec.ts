@@ -49,7 +49,7 @@ test("keeps venue headings and adjacent icon targets compact with a long warning
 
   const dex = page.getByRole("region", { name: "DEX router quotes" });
   const coinbase = page.getByRole("region", { name: "Coinbase Advanced estimate" });
-  const warning = coinbase.getByRole("status");
+  const warning = coinbase.getByRole("status", { name: "Coinbase quote status" });
   await expect(warning).toHaveText(reason);
   for (const [panel, label] of [
     [dex, "DEX routers"],
@@ -125,6 +125,70 @@ async function saveOpenFee(page: Page, fee: string) {
   await settings.getByRole("button", { name: "Close settings" }).click();
 }
 
+test("copies the exact Coinbase market next to its direct link", async ({
+  page,
+  browserName,
+  context,
+  isMobile,
+}) => {
+  const useNativeClipboard = browserName === "chromium";
+  if (useNativeClipboard) {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  } else {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => sessionStorage.setItem("coinbase-market", text),
+        },
+      });
+    });
+  }
+  await fixture(page);
+  await mockCoinbase(page);
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
+
+  const panel = page.getByRole("region", { name: "Coinbase Advanced estimate" });
+  const copy = panel.getByRole("button", { name: "Copy USDT-USDC" });
+  const status = panel.getByRole("status", { name: "Market copy status" });
+  const link = panel.getByRole("link", { name: "Open Coinbase Advanced ↗" });
+  await expect(status).toHaveText("Paste in Advanced search.");
+  await expect(link).toHaveAttribute(
+    "href",
+    "https://www.coinbase.com/advanced-trade/spot/USDT-USDC"
+  );
+  await copy.scrollIntoViewIfNeeded();
+  const before = await copy.boundingBox();
+  expect(before?.height).toBeGreaterThanOrEqual(44);
+  if (isMobile) await copy.tap();
+  else await copy.press("Enter");
+  await expect(status).toHaveText("Copied. Paste in Advanced search.");
+  expect(await copy.boundingBox()).toEqual(before);
+  expect(
+    await page.evaluate(
+      (native) =>
+        native ? navigator.clipboard.readText() : sessionStorage.getItem("coinbase-market"),
+      useNativeClipboard
+    )
+  ).toBe("USDT-USDC");
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          throw new DOMException("Clipboard denied", "NotAllowedError");
+        },
+      },
+    });
+  });
+  if (isMobile) await copy.tap();
+  else await copy.press("Enter");
+  await expect(status).toHaveText("Copy failed. Type the pair in Advanced search.");
+  await expect(copy).toBeVisible();
+});
+
 async function saveFee(page: Page, fee: string) {
   await page.getByRole("button", { name: "Open settings" }).click();
   await saveOpenFee(page, fee);
@@ -186,7 +250,9 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
       expect(sameLine).toBe(true);
     }
   }
-  await expect(panel.getByRole("status")).toContainText("Limit only");
+  await expect(panel.getByRole("status", { name: "Coinbase quote status" })).toContainText(
+    "Limit only"
+  );
   const info = panel.getByRole("button", { name: "About the Coinbase estimate" });
   if (viewport.width >= 600) await info.hover();
   else await info.tap();
@@ -382,7 +448,9 @@ test("keeps DEX expiry after refreshing Coinbase during a pending approval", asy
     await refresh.click();
     await expect(refresh).toBeDisabled();
     expect(await position()).toEqual(beforeExpiry);
-    await expect(panel.getByRole("status")).toHaveText("Refreshing…");
+    await expect(panel.getByRole("status", { name: "Coinbase quote status" })).toHaveText(
+      "Refreshing…"
+    );
     await expect(tradeLink).toBeVisible();
     estimateRefresh.resolve(undefined);
     await expect(refresh).toBeEnabled();
@@ -441,6 +509,7 @@ test("ages both prices and only updates them on request", async ({ page }) => {
         dexRefresh,
         dexTimer,
         timer,
+        panel.getByRole("button", { name: "Copy USDT-USDC" }),
         panel.getByRole("link", { name: "Open Coinbase Advanced ↗" }),
         page.locator(".quote-card"),
       ].map((locator) =>
