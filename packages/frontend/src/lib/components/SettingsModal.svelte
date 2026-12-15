@@ -720,29 +720,40 @@
   }
 
   .tokenlist-switch-track {
-    box-sizing: border-box;
     display: flex;
-    align-items: stretch;
+    align-items: center;
     inline-size: 100%;
     block-size: 24px;
     padding: 2px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--text-muted);
+    border-radius: 999px;
     background: var(--bg-input);
   }
 
   .tokenlist-switch-track::after {
     content: "";
-    inline-size: 50%;
+    inline-size: 18px;
+    block-size: 18px;
+    border-radius: 50%;
     background: var(--text-muted);
+    translate: 0;
+    transition: translate 160ms ease-out;
   }
 
   .tokenlist-switch input:checked + .tokenlist-switch-track {
-    justify-content: end;
+    border-color: var(--accent);
     background: var(--accent);
   }
 
   .tokenlist-switch input:checked + .tokenlist-switch-track::after {
     background: var(--bg-card);
+    translate: calc(var(--switch-width) - 24px);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tokenlist-switch-track::after {
+      transition: none;
+    }
   }
 
   .tokenlist-switch input:focus-visible + .tokenlist-switch-track {

@@ -88,6 +88,44 @@ test("contains focused inputs in the trade form, dropdown, and settings", async 
   );
 });
 
+test("slides the router preference switch without moving its label", async ({ page, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ colorScheme: isMobile ? "dark" : "light" });
+  await fixture(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open settings" }).click();
+
+  const name = "Skip routers that keep positive slippage";
+  const toggle = page.getByRole("checkbox", { name });
+  const label = page.getByText(name, { exact: true });
+  const track = page.locator(".tokenlist-switch-track").and(toggle.locator("+ span"));
+  const thumbStyle = (property: string) =>
+    track.evaluate(
+      (element, key) => getComputedStyle(element, "::after").getPropertyValue(key),
+      property
+    );
+
+  await expect(toggle).not.toBeChecked();
+  await expect(track).toHaveCSS("border-radius", "999px");
+  expect(await thumbStyle("border-radius")).toBe("50%");
+  const offPosition = await thumbStyle("translate");
+  const offColor = await track.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const labelBounds = await label.boundingBox();
+  const labelWeight = await label.evaluate((element) => getComputedStyle(element).fontWeight);
+
+  const activate = () => (isMobile ? toggle.tap() : toggle.press("Space"));
+  await activate();
+  await expect(toggle).toBeChecked();
+  await expect.poll(() => thumbStyle("translate")).toBe("20px");
+  await expect(track).not.toHaveCSS("background-color", offColor);
+  await expect(label).toHaveCSS("font-weight", labelWeight);
+  expect(await label.boundingBox()).toEqual(labelBounds);
+
+  await activate();
+  await expect(toggle).not.toBeChecked();
+  await expect.poll(() => thumbStyle("translate")).toBe(offPosition);
+});
+
 test("keeps the Flashprofits list status below its toggle during a failed refresh", async ({
   page,
   isMobile,
