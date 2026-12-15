@@ -110,6 +110,7 @@ export type FlashprofitsPrice<QuoteProvider extends string = Provider> = {
   inputAmount: bigint;
   outputAmount: bigint;
   maxInputAmount?: bigint;
+  pricingBlockNumber?: bigint;
   route: QuoteResult["route"];
   wallet_setup?: WalletSetup;
   setupGasUsed?: bigint | null;
@@ -543,6 +544,7 @@ export async function fetchFlashprofitsPrices(
           candidateSignal?: AbortSignal
         ): Promise<FlashprofitsPrice | FlashprofitsFailure> => {
           let route = candidate;
+          let pricingBlockNumber = result.blockNumber;
           let binding: WalletBinding | undefined;
           if (
             client &&
@@ -593,6 +595,7 @@ export async function fetchFlashprofitsPrices(
                         candidate.route.walletExecution.routeId
                       );
                     }
+                    if (selected) pricingBlockNumber = fresh.blockNumber;
                   }
                 }
                 if (selected) route = selected;
@@ -626,7 +629,9 @@ export async function fetchFlashprofitsPrices(
               error: new Error("The approved spender has no executable quote."),
             };
           }
-          return priced;
+          return priced.success
+            ? { ...priced, pricingBlockNumber: BigInt(pricingBlockNumber) }
+            : priced;
         };
         const alternatives =
           client && initial.status === "quoted" ? (initial.route.alternatives ?? []) : [];

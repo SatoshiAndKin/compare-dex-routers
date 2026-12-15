@@ -21,6 +21,7 @@
     stale,
     dexRefreshing = false,
     dexExpiresAt,
+    quoteRequestedAt,
     dexRefresh,
     dexStatus,
     dex,
@@ -33,7 +34,8 @@
     stale: boolean;
     dexRefreshing?: boolean;
     dexExpiresAt: number;
-    dexRefresh?: Snippet<[number]>;
+    quoteRequestedAt?: (quote: Quote) => number | null;
+    dexRefresh?: Snippet<[number, number | null]>;
     dexStatus?: Snippet;
     dex?: Snippet<[string | null]>;
     onReviewDex?: (potentialElectric: boolean) => boolean;
@@ -51,6 +53,7 @@
   let overview = $state<HTMLDivElement | null>(null);
   let overviewHeight = $state(0);
   let selectedRoute = $state<HTMLElement | null>(null);
+  let lastDexQuote = $state.raw<Quote | null>(null);
   const dexExpired = $derived(now >= dexExpiresAt);
   const expired = $derived(result !== null && now >= Date.parse(result.expires_at));
   const overviewPending = $derived(stale || dexRefreshing || loading || expired || dexExpired);
@@ -212,6 +215,17 @@
   });
   const bestDex = $derived(rankedDex[0]?.quote ?? null);
   const dexIncludesGas = $derived(rankedDex.some((route) => route.gasKnown));
+  $effect(() => {
+    if (bestDex) lastDexQuote = bestDex;
+  });
+  const quoteForDexAge = $derived(
+    bestDex ?? (lastDexQuote && quotes.includes(lastDexQuote) ? lastDexQuote : null)
+  );
+  const dexBlock = $derived(quoteForDexAge?.quote_block);
+  const dexRequestTime = $derived(
+    quoteForDexAge ? (quoteRequestedAt?.(quoteForDexAge) ?? null) : null
+  );
+  const dexAgeTime = $derived(dexBlock ? dexBlock.timestamp * 1000 : dexRequestTime);
   const adjustedDexAmount = $derived(
     gasAdjustedRate && rankedDex[0]?.gasKnown
       ? formatUnits(
@@ -358,7 +372,7 @@
       <section aria-label="DEX router quotes" class="venue-card">
         <header class="venue-heading">
           <h3 class="venue-title">DEX routers</h3>
-          {@render dexRefresh?.(now)}
+          {@render dexRefresh?.(now, dexAgeTime)}
           <span class="winner-slot">
             {#if comparison?.winner === "dex" || comparison?.winner === "tie"}
               {@render winnerStar(comparison.label, comparison.provisional)}
@@ -380,6 +394,17 @@
               </span>
             {/if}
             <span>The swap recommendation gives priority to simulated routes.</span>
+            {#if dexBlock}
+              <span>
+                {dexBlock.source === "provider"
+                  ? `Quote age uses pricing block ${dexBlock.number}.`
+                  : `Quote age uses reference block ${dexBlock.number}, observed when the comparison started.`}
+              </span>
+            {:else if dexRequestTime !== null}
+              <span>
+                Quote age uses the request time because the block timestamp is unavailable.
+              </span>
+            {/if}
           </InfoPopover>
         </header>
         {#if bestDex}

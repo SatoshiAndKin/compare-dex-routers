@@ -51,6 +51,21 @@ describe("one comparison response", () => {
     expect(store.activeQuote?.provider).toBe("0x");
     expect(store.selectedProvider).toBeNull();
   });
+  it("records the start of a single-provider refresh for only that quote", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(1_000);
+    get.mockResolvedValueOnce({ data: makeComparison(), response: new Response() });
+    await store.compare({ ...params, sender: SENDER });
+
+    const reply = deferred<TestResponse>();
+    get.mockReturnValueOnce(reply.promise);
+    vi.setSystemTime(5_000);
+    const refreshing = store.refreshProvider(store.quotes[0]!);
+    vi.setSystemTime(12_000);
+    reply.resolve({ data: makeComparison(), response: new Response() });
+    expect(store.quoteRequestedAt(await refreshing)).toBe(5_000);
+    expect(store.quoteRequestedAt(store.quotes[1]!)).toBe(1_000);
+  });
   it("uses the server recommendation even when Curve has higher raw output", async () => {
     const data = makeComparison();
     get.mockResolvedValue({ data, response: new Response() });
@@ -281,6 +296,8 @@ describe("balance-aware comparisons", () => {
     expect(store.quotes.every((quote) => quote.execution === null)).toBe(true);
   });
   it("publishes exact-output results together and preserves a preview when the wallet provider fails", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(1_000);
     const first = preview();
     first.mode = "exactOut";
     first.quotes = first.quotes.map((quote) => ({ ...quote, mode: "exactOut" }));
@@ -298,23 +315,30 @@ describe("balance-aware comparisons", () => {
         },
       },
     ];
+    const previewResponse = deferred<TestResponse>();
+    const walletStarted = deferred<boolean>();
     const pending = deferred<TestResponse>();
-    get
-      .mockResolvedValueOnce({ data: first, response: new Response() })
-      .mockReturnValueOnce(pending.promise);
+    get.mockReturnValueOnce(previewResponse.promise).mockImplementationOnce(() => {
+      walletStarted.resolve(true);
+      return pending.promise;
+    });
     const work = store.compare(
       { ...walletParams, mode: "exactOut" },
       { read: () => 100000000n, decimals: 6 }
     );
-    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    vi.setSystemTime(2_000);
+    previewResponse.resolve({ data: first, response: new Response() });
+    await walletStarted.promise;
     expect(store.quotes).toEqual([]);
     expect(store.isLoading).toBe(true);
     expect(get.mock.calls[0]?.[1]).toMatchObject({ params: { query: { sender: undefined } } });
     expect(get.mock.calls[1]?.[1]).toMatchObject({
       params: { query: { sender: walletParams.sender } },
     });
+    vi.setSystemTime(3_000);
     pending.resolve({ data: next, response: new Response() });
     await work;
+    expect(store.quotes.map((quote) => store.quoteRequestedAt(quote))).toEqual([2_000, 1_000]);
     expect(store.quotes[1]).toMatchObject({
       provider: "curve",
       sender: null,

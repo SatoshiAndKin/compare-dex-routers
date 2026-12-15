@@ -95,7 +95,7 @@ class ComparisonStore {
       this.isLoading ||
       this.recommendationReason !== null
   );
-  private providerExpiry = new WeakMap<Quote, number>();
+  private quoteTiming = new WeakMap<Quote, { requestedAt: number; expiresAt?: number }>();
   updatedAt = $state<number | null>(null);
   expiresAt = $derived(this.updatedAt === null ? 0 : this.updatedAt + 30_000);
   private abortController: AbortController | null = null;
@@ -168,7 +168,14 @@ class ComparisonStore {
   }
 
   isFresh(quote: Quote): boolean {
-    return this.isCurrent(quote) && Date.now() < (this.providerExpiry.get(quote) ?? this.expiresAt);
+    return (
+      this.isCurrent(quote) &&
+      Date.now() < (this.quoteTiming.get(quote)?.expiresAt ?? this.expiresAt)
+    );
+  }
+
+  quoteRequestedAt(quote: Quote): number | null {
+    return this.quoteTiming.get(quote)?.requestedAt ?? null;
   }
 
   hasMatchingRefresh(quote: Quote): boolean {
@@ -228,6 +235,7 @@ class ComparisonStore {
     const tokenSafetyFilter = preferencesStore.tokenSafetyFilter;
     try {
       const approvalSpender = this.approvalSpender(params, quote.provider);
+      const requestedAt = Date.now();
       const data = await requestQuotes(
         { ...params, provider: quote.provider, approvalSpender },
         controller.signal
@@ -250,7 +258,7 @@ class ComparisonStore {
       const index = this.quotes.indexOf(quote);
       this.quotes[index] = fresh;
       const stored = this.quotes[index] ?? fresh;
-      this.providerExpiry.set(stored, Date.now() + 30_000);
+      this.quoteTiming.set(stored, { requestedAt, expiresAt: Date.now() + 30_000 });
       return stored;
     } finally {
       if (this.abortController === controller) this.abortController = null;
@@ -289,6 +297,8 @@ class ComparisonStore {
       const keepSpender = approvalSpender
         ? { approvalSpender, provider: this.workflowProvider ?? undefined }
         : {};
+      const requestedAt = Date.now();
+      const walletRequestTimes = new Map<string, number>();
       let data = await requestQuotes({ ...initial, ...keepSpender }, controller.signal);
       if (sequence !== this.sequence || controller.signal.aborted) return;
       const raw = balance?.read() ?? null;
@@ -302,10 +312,14 @@ class ComparisonStore {
           : data.quotes.some((quote) => BigInt(quote.input_amount_raw) <= raw))
       ) {
         try {
-          data = mergePreview(
-            data,
-            await requestQuotes({ ...params, ...keepSpender }, controller.signal)
+          const walletRequestedAt = Date.now();
+          const walletQuotes = await requestQuotes(
+            { ...params, ...keepSpender },
+            controller.signal
           );
+          for (const quote of walletQuotes.quotes)
+            walletRequestTimes.set(quote.provider, walletRequestedAt);
+          data = mergePreview(data, walletQuotes);
         } catch (error) {
           if (sequence !== this.sequence || controller.signal.aborted) return;
           this.error = `Wallet verification failed: ${error instanceof Error ? error.message : "Quote request failed"}`;
@@ -313,6 +327,10 @@ class ComparisonStore {
       }
       if (sequence !== this.sequence || controller.signal.aborted) return;
       this.quotes = data.quotes;
+      for (const quote of this.quotes)
+        this.quoteTiming.set(quote, {
+          requestedAt: walletRequestTimes.get(quote.provider) ?? requestedAt,
+        });
       this.failures = data.failures;
       this.gasPriceGwei = data.gas_price_gwei;
       this.usdConversion = data.usd_conversion ?? null;

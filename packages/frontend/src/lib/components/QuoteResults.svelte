@@ -51,6 +51,7 @@
       stale={comparisonStore.venuePricesStale}
       dexRefreshing={comparisonStore.isLoading}
       dexExpiresAt={comparisonStore.expiresAt}
+      quoteRequestedAt={(quote) => comparisonStore.quoteRequestedAt(quote)}
       onReviewDex={(potentialElectric) => {
         if (potentialElectric && !transactionStore.busy && !comparisonStore.isLoading) {
           selectProvider("Flashprofits Electric");
@@ -62,11 +63,11 @@
         return false;
       }}
     >
-      {#snippet dexRefresh(now)}
+      {#snippet dexRefresh(now, ageTime)}
         <QuoteRefresh
           label="Refresh DEX quotes"
           timerLabel="DEX quote age"
-          updatedAt={comparisonStore.updatedAt}
+          updatedAt={ageTime}
           {now}
           loading={comparisonStore.isLoading}
           disabled={!formStore.canSubmit || transactionStore.busy}
