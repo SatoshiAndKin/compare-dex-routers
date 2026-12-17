@@ -418,3 +418,57 @@ it("sends the execution account on the initial request when the wallet binding i
   );
   expect(result).toMatchObject({ walletExecution: { to: proxy } });
 });
+
+it.each(["0x04", "0x03"])(
+  "binds staged Aero to the guarded executor and rejects a downgraded plan (%s)",
+  async (plan) => {
+    const legacyProxy = "0x6666666666666666666666666666666666666666";
+    const exactInput = { ...request, mode: "exactIn", inputAmount: 200n } as const;
+    const initial = mockQuote({
+      maxInputAmount: undefined,
+      walletExecution: { kind: "amountFlow", routeId, guarded: true },
+    });
+    const fetch = vi.fn(async (url: URL) => {
+      expect(url.searchParams.get("guardedAero")).toBe("true");
+      const response = await initial(url);
+      if (!url.searchParams.has("executeRoute")) return response;
+      expect(url.searchParams.get("executeRoute")).toBe(routeId);
+      expect(url.searchParams.get("quoteBlockHash")).toBe(oldHead);
+      expect(url.searchParams.get("executionAccount")).toBe(proxy);
+      const bound = await response.json();
+      delete bound.electric.route.walletExecution;
+      bound.electric.route.execution = {
+        account: proxy,
+        plan,
+        nativeExecutionCost: "0",
+        approvals: [],
+      };
+      return Response.json(bound);
+    });
+    vi.stubGlobal("fetch", fetch);
+    vi.mocked(flashprofitsWallet).mockImplementation(async (_client, _owner, guarded) =>
+      guarded
+        ? { kind: "executor", account: proxy, interpreter: venue }
+        : { kind: "executor", account: legacyProxy }
+    );
+    vi.mocked(simulateFlashprofitsTrade).mockResolvedValue(simulation);
+    const [result] = await fetchFlashprofitsPrices(
+      "https://flashprofits.example",
+      exactInput,
+      undefined,
+      directClient() as unknown as PublicClient
+    );
+    expect(flashprofitsWallet).toHaveBeenCalledWith(
+      expect.anything(),
+      request.swapperAccount,
+      true
+    );
+    if (plan === "0x04") {
+      expect(result).toMatchObject({ walletExecution: { to: proxy, deadline_block: 103 } });
+      expect(simulateFlashprofitsTrade).toHaveBeenCalledOnce();
+    } else {
+      expect(result).not.toHaveProperty("walletExecution");
+      expect(simulateFlashprofitsTrade).not.toHaveBeenCalled();
+    }
+  }
+);
