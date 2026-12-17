@@ -19,6 +19,7 @@ import {
 
 const [project, mode] = process.argv.slice(2);
 const guarded = mode === "--guarded";
+const sized = mode === "--sized";
 if (!project) throw new Error("Pass the path to a built Flashprofits flashprofits-7702 project");
 
 const revision = execFileSync("git", ["rev-parse", "HEAD"], {
@@ -52,9 +53,11 @@ function deployment(
   constructorArgs: Address[] = [],
   immutables: Record<string, Address | ((address: Address) => Address)> = {}
 ) {
-  const artifact = JSON.parse(
-    readFileSync(join(project, "out", source, `${name}.json`), "utf8")
-  ) as Artifact;
+  const artifactPath =
+    name === "SizedWalletAmountFlowExecutor"
+      ? join(project, "..", "..", "flashprofits-rs", "abi", `${name}.json`)
+      : join(project, "out", source, `${name}.json`);
+  const artifact = JSON.parse(readFileSync(artifactPath, "utf8")) as Artifact;
   const inputs = artifact.abi.find((entry) => entry.type === "constructor")?.inputs ?? [];
   if (inputs.length !== constructorArgs.length || inputs.some((input) => input.type !== "address"))
     throw new Error(`Unexpected ${name} constructor signature`);
@@ -70,7 +73,10 @@ function deployment(
       ?.nodes?.filter((node) => node.mutability === "immutable") ?? [];
   for (const [id, refs] of Object.entries(artifact.deployedBytecode.immutableReferences ?? {})) {
     const declaration = declarations.find((node) => String(node.id) === id)?.name;
-    const binding = declaration === "ORIGINAL" ? address : declaration && immutables[declaration];
+    const binding =
+      declaration === "ORIGINAL" || declaration === "SIZED_ORIGINAL"
+        ? address
+        : declaration && immutables[declaration];
     const value = typeof binding === "function" ? binding(address) : binding;
     if (!value) throw new Error(`Unknown ${name} immutable declaration ${id}`);
     for (const { start, length } of refs) {
@@ -92,18 +98,31 @@ function deployment(
 }
 
 // Guarded wallet quotes may request the new V4 helper on demand.
-const specs = guarded
+const specs = sized
   ? ([
-      ["guarded_amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
-      ["guarded_uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
+      [
+        "sized_wallet_amount_flow_executor",
+        "SizedWalletAmountFlowExecutor",
+        "sized AmountFlow interpreter",
+      ],
     ] as const)
-  : ([
-      ["amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
-      ["callback_swap_borrower", "CallbackSwapBorrower", "swap callback contract"],
-      ["uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
-    ] as const);
+  : guarded
+    ? ([
+        ["guarded_amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
+        [
+          "guarded_uniswap_v4_unlock_borrower",
+          "UniswapV4UnlockBorrower",
+          "Uniswap v4 unlock helper",
+        ],
+      ] as const)
+    : ([
+        ["amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
+        ["callback_swap_borrower", "CallbackSwapBorrower", "swap callback contract"],
+        ["uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
+      ] as const);
 const sharedContracts = specs.map(([key, name, label]) => {
-  const spec = deployment(`${name}.sol`, name, manifestHex(deployments, `${key}_salt`));
+  const source = sized ? "AmountFlowExecutor.sol" : `${name}.sol`;
+  const spec = deployment(source, name, manifestHex(deployments, `${key}_salt`));
   if (
     spec.address.toLowerCase() !== manifestHex(deployments, key) ||
     spec.codeHash !== manifestHex(deployments, `${key}_runtime_code_hash`)
@@ -127,9 +146,11 @@ const factory = {
 
 const filepath = fileURLToPath(
   new URL(
-    guarded
-      ? "../packages/api/src/flashprofits-guarded-factory.generated.ts"
-      : "../packages/api/src/flashprofits-wallet-factory.generated.ts",
+    sized
+      ? "../packages/api/src/flashprofits-sized-factory.generated.ts"
+      : guarded
+        ? "../packages/api/src/flashprofits-guarded-factory.generated.ts"
+        : "../packages/api/src/flashprofits-wallet-factory.generated.ts",
     import.meta.url
   )
 );

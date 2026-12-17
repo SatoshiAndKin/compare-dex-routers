@@ -10,6 +10,10 @@ import {
 } from "viem";
 import { flashprofitsRouteSetups, flashprofitsWallet } from "../flashprofits-wallet.js";
 import { sharedContracts as guardedContracts } from "../flashprofits-guarded-factory.generated.js";
+import {
+  sharedContracts as sizedContracts,
+  walletFactory as sizedFactory,
+} from "../flashprofits-sized-factory.generated.js";
 import { sharedContracts, walletFactory } from "../flashprofits-wallet-factory.generated.js";
 
 const wallet = "0x1111111111111111111111111111111111111111";
@@ -23,6 +27,9 @@ const interpreter = sharedContracts.find(
 const callback = sharedContracts.find((contract) => contract.label === "swap callback contract");
 if (!interpreter || !callback) throw new Error("Missing generated Flashprofits contracts");
 const callbackCode = "0x04";
+const sizedInterpreterCode = "0x05";
+const sizedFactoryCode = "0x06";
+const [sizedInterpreter] = sizedContracts;
 
 vi.mock("viem", async (original) => {
   const viem = await original<typeof import("viem")>();
@@ -32,6 +39,8 @@ vi.mock("viem", async (original) => {
       if (bytes === interpreterCode) return interpreter.codeHash;
       if (bytes === callbackCode) return callback.codeHash;
       if (bytes === factoryCodeFixture) return walletFactory.codeHash;
+      if (bytes === sizedInterpreterCode) return sizedInterpreter.codeHash;
+      if (bytes === sizedFactoryCode) return sizedFactory.codeHash;
       return viem.keccak256(bytes);
     },
   };
@@ -162,6 +171,39 @@ describe("Flashprofits contract setup", () => {
         ],
       },
     });
+  });
+
+  it("binds a sized wallet only after its registered interpreter, factory, and proxy are ready", async () => {
+    vi.stubEnv("FLASHPROFITS_SIZED_WALLET", "true");
+    const proxy = "0x9999999999999999999999999999999999999999";
+    const codes = new Map<string, Hex>([[sizedFactory.deployer, deployerCode]]);
+    const client = {
+      getCode: vi.fn(async ({ address }: { address: string }) => codes.get(address)),
+      readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+        if (functionName === "interpreter") return sizedFactory.interpreter;
+        return functionName === "owner" ? wallet : proxy;
+      }),
+    } as unknown as PublicClient;
+
+    for (const [address, code, kind] of [
+      [sizedInterpreter.address, sizedInterpreterCode, "shared"],
+      [sizedFactory.address, sizedFactoryCode, "shared"],
+      [proxy, "0x07", "executor"],
+    ] as const) {
+      const binding = await flashprofitsWallet(client, wallet);
+      expect(binding).toMatchObject({ kind: "setup", action: { contract: { address, kind } } });
+      expect(binding).not.toHaveProperty("planned");
+      codes.set(address, code);
+    }
+
+    await expect(flashprofitsWallet(client, wallet)).resolves.toEqual({
+      kind: "executor",
+      account: proxy,
+      interpreter: sizedFactory.interpreter,
+    });
+    await expect(flashprofitsRouteSetups(client, [sizedInterpreter.address])).resolves.toEqual([]);
+    codes.set(sizedInterpreter.address, "0xff");
+    await expect(flashprofitsWallet(client, wallet)).rejects.toThrow("Unexpected code");
   });
 
   it("offers the guarded V4 helper only when the route requests it", async () => {
