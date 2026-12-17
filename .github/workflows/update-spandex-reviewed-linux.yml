@@ -39,9 +39,9 @@ jobs:
         id: pin
         run: |
           set -euo pipefail
-          upstream=$(git ls-remote https://github.com/SatoshiAndKin/spandex.git refs/heads/main | cut -f1)
-          [[ "$upstream" =~ ^[a-f0-9]{40}$ ]]
+          upstream=$(node scripts/read-spandex-head.mjs)
           previous=$(node scripts/update-spandex-pin.mjs "$upstream")
+          printf 'Pinned Spandex: %s\nFork main: %s\n' "$previous" "$upstream"
           if [[ "$upstream" != "$previous" ]]; then
             printf 'upstream=%s\n' "$upstream" >> "$GITHUB_OUTPUT"
           fi
@@ -121,7 +121,8 @@ jobs:
           [[ "$REPOSITORY" == SatoshiAndKin/compare-dex-routers ]]
           [[ $(git ls-remote origin refs/heads/main | cut -f1) == "$BASE_SHA" ]] ||
             { echo "CDR main changed; the next scheduled run will retry."; exit 0; }
-          [[ $(git ls-remote https://github.com/SatoshiAndKin/spandex.git refs/heads/main | cut -f1) == "$UPSTREAM" ]] ||
+          fork_head=$(node scripts/read-spandex-head.mjs)
+          [[ "$fork_head" == "$UPSTREAM" ]] ||
             { echo "Spandex main changed; the next scheduled run will use the new SHA."; exit 0; }
           branch="deps/spandex-$UPSTREAM"
           state=$(gh pr list --repo "$REPOSITORY" --base main --head "$branch" --state all --json state,isDraft --jq 'if length == 0 then "NONE" elif .[0].state == "OPEN" and .[0].isDraft then "DRAFT" else "SKIP" end')

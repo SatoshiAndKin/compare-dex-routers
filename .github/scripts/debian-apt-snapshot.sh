@@ -17,30 +17,39 @@ indexed_snapshot() {
     shift
     local hours requested url last_url
     last_url=''
-    # Snapshot metadata can show up before all package indices are available.
+    # Snapshot metadata, signatures, and package indices can arrive separately.
     for hours in 0 12 24 48; do
         requested=$(date -u -d "$hours hours ago" +%Y%m%dT%H%M%SZ)
         url=$(canonical_url "$archive" "$requested") || continue
         [[ "$url" != "$last_url" ]] || continue
         last_url=$url
-        if snapshot_has_indices "$url" "$@"; then
+        if snapshot_has_signed_indices "$url" "$@"; then
             printf '%s\n' "$url"
             return
         fi
-        printf 'Waiting for package indices at %s, trying an earlier snapshot.\n' "$url" >&2
+        printf 'Waiting for signed package indices at %s, trying an earlier snapshot.\n' "$url" >&2
     done
     printf 'No complete Debian snapshot found for %s.\n' "$archive" >&2
     return 1
 }
 
-snapshot_has_indices() {
-    local base=$1 suite
+snapshot_has_signed_indices() {
+    local base=$1 suite suite_url
     shift
     for suite in "$@"; do
-        curl --fail --silent --show-error --head --location --max-redirs 5 \
-            --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 12 \
-            --output /dev/null "${base}dists/$suite/main/binary-amd64/Packages.xz" || return 1
+        suite_url="${base}dists/$suite"
+        if ! snapshot_has_file "$suite_url/InRelease"; then
+            snapshot_has_file "$suite_url/Release" &&
+                snapshot_has_file "$suite_url/Release.gpg" || return 1
+        fi
+        snapshot_has_file "$suite_url/main/binary-amd64/Packages.xz" || return 1
     done
+}
+
+snapshot_has_file() {
+    curl --fail --silent --show-error --head --location --max-redirs 5 \
+        --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 12 \
+        --output /dev/null "$1"
 }
 
 canonical_url() {
