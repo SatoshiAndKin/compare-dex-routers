@@ -1,6 +1,6 @@
 import process from "node:process";
 
-const response = await fetch(
+const response = await globalThis.fetch(
   "https://api.github.com/repos/SatoshiAndKin/spandex/git/ref/heads/main",
   {
     cache: "no-store",
@@ -9,7 +9,7 @@ const response = await fetch(
       "User-Agent": "compare-dex-routers-spandex-updater",
       "X-GitHub-Api-Version": "2022-11-28",
     },
-    signal: AbortSignal.timeout(15_000),
+    signal: globalThis.AbortSignal.timeout(15_000),
   }
 );
 if (!response.ok) {
