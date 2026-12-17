@@ -59,7 +59,7 @@ const walletExecution = z.discriminatedUnion("kind", [
       permit2: address.optional(),
     }),
   }),
-  z.object({ kind: z.literal("amountFlow"), routeId: routeHash }),
+  z.object({ kind: z.literal("amountFlow"), routeId: routeHash, guarded: z.boolean().optional() }),
   z.object({ kind: z.literal("indicative") }),
 ]);
 const candidateRoute = z.object({
@@ -187,7 +187,8 @@ async function price(
     (!direct && (!account || !plan || plan.account.toLowerCase() !== account.account.toLowerCase()))
   )
     return setupOnly(quote, setup[0], estimateSetup);
-  if (!direct && targetOutput && (!plan?.plan.startsWith("0x04") || !account?.interpreter))
+  const guardedPlan = plan?.plan.startsWith("0x04") ?? false;
+  if (!direct && ((targetOutput && !guardedPlan) || (guardedPlan && !account?.interpreter)))
     return {
       ...quote,
       wallet_setup_error: "Flashprofits did not return a guarded execution plan.",
@@ -459,14 +460,26 @@ export async function fetchFlashprofitsPrices(
   approvalSpender?: string
 ): Promise<Array<FlashprofitsPrice | FlashprofitsFailure>> {
   try {
-    const resolveWallet = () =>
+    const resolveWallet = (guarded = swap.mode === "targetOut") =>
       client &&
       Promise.resolve()
-        .then(() => flashprofitsWallet(client, swap.swapperAccount, swap.mode === "targetOut"))
+        .then(() => flashprofitsWallet(client, swap.swapperAccount, guarded))
         .catch((error: unknown): WalletBinding => ({ kind: "blocked", reason: setupError(error) }));
+    let guardedLookup: ReturnType<typeof resolveWallet>;
+    const guardedWallet = () => (guardedLookup ??= resolveWallet(true));
+    const matchesSpender = (wallet: WalletBinding | undefined) =>
+      executionWallet(wallet)?.account.toLowerCase() === approvalSpender?.toLowerCase();
+    const resolveInitialWallet = async () => {
+      const binding = await resolveWallet();
+      if (approvalSpender && swap.mode === "exactIn" && !matchesSpender(binding)) {
+        const fallback = await guardedWallet();
+        if (matchesSpender(fallback)) return fallback;
+      }
+      return binding;
+    };
     const walletLookup =
       client && (approvalSpender || !onlyProvider || onlyProvider === providers.electric)
-        ? resolveWallet()
+        ? resolveInitialWallet()
         : undefined;
     let accountWait: ReturnType<typeof setTimeout> | undefined;
     const wallet =
@@ -503,6 +516,7 @@ export async function fetchFlashprofitsPrices(
     if (client) {
       if (approvalSpender) url.searchParams.set("walletSpender", approvalSpender);
       url.searchParams.set("walletExecution", "true");
+      if (swap.mode === "exactIn") url.searchParams.set("guardedAero", "true");
       url.searchParams.set("walletOwner", swap.swapperAccount);
       url.searchParams.set("slippageBps", String(swap.slippageBps));
     }
@@ -551,35 +565,55 @@ export async function fetchFlashprofitsPrices(
             route.status === "quoted" &&
             (route.route.walletExecution?.kind === "amountFlow" || route.route.execution != null)
           ) {
-            binding = await (flowWallet ?? resolveWallet());
+            const bindingFor = async (candidate: z.infer<typeof candidateRoute>) => {
+              const guarded =
+                (candidate.walletExecution?.kind === "amountFlow" &&
+                  candidate.walletExecution.guarded) ||
+                candidate.execution?.plan.startsWith("0x04");
+              if (swap.mode === "exactIn" && guarded) return guardedWallet();
+              return flowWallet ?? resolveWallet();
+            };
+            binding = await bindingFor(route.route);
             const execution = executionWallet(binding);
             if (execution && route.route.walletExecution?.kind === "amountFlow") {
               const request = new URL(url);
-              request.searchParams.set("executionAccount", execution.account);
+              if (approvalSpender) {
+                request.searchParams.set("executionAccount", execution.account);
+              } else if (swap.mode === "exactIn") {
+                // The refreshed route can use a different interpreter.
+                request.searchParams.delete("executionAccount");
+              } else {
+                request.searchParams.set("executionAccount", execution.account);
+              }
               const bind = async (
                 blockHash: string,
-                routeId: string
+                candidate: z.infer<typeof candidateRoute>
               ): Promise<z.infer<typeof routeResult> | undefined> => {
+                if (candidate.walletExecution?.kind !== "amountFlow") return undefined;
+                binding = await bindingFor(candidate);
+                const account = executionWallet(binding);
+                if (!account || (approvalSpender && !matchesSpender(binding))) return undefined;
                 const staged = new URL(request);
+                staged.searchParams.set("executionAccount", account.account);
                 staged.searchParams.set("quoteBlockHash", blockHash);
-                staged.searchParams.set("executeRoute", routeId);
+                staged.searchParams.set("executeRoute", candidate.walletExecution.routeId);
                 const next = await requestFlashprofitsQuote(staged, candidateSignal);
                 const selected = next[strategy];
-                return next.blockHash === blockHash &&
-                  selected?.status === "quoted" &&
-                  selected.route.execution
+                const plan = selected?.status === "quoted" ? selected.route.execution : undefined;
+                if (!plan || next.blockHash !== blockHash) return undefined;
+                const expectsGuarded =
+                  swap.mode === "targetOut" || candidate.walletExecution.guarded;
+                return plan.plan.startsWith("0x04") === Boolean(expectsGuarded)
                   ? selected
                   : undefined;
               };
               try {
                 let selected = route.route.execution
                   ? route
-                  : await bind(result.blockHash, route.route.walletExecution.routeId).catch(
-                      (error: unknown) => {
-                        if (error instanceof StagedRouteUnavailable) return undefined;
-                        throw error;
-                      }
-                    );
+                  : await bind(result.blockHash, route.route).catch((error: unknown) => {
+                      if (error instanceof StagedRouteUnavailable) return undefined;
+                      throw error;
+                    });
                 if (!selected && allowRefresh) {
                   candidateSignal?.throwIfAborted();
                   const fresh = await requestFlashprofitsQuote(request, candidateSignal);
@@ -590,10 +624,9 @@ export async function fetchFlashprofitsPrices(
                       !candidate.route.execution &&
                       candidate.route.walletExecution?.kind === "amountFlow"
                     ) {
-                      selected = await bind(
-                        fresh.blockHash,
-                        candidate.route.walletExecution.routeId
-                      );
+                      selected = await bind(fresh.blockHash, candidate.route);
+                    } else if (candidate.route.execution) {
+                      binding = await bindingFor(candidate.route);
                     }
                     if (selected) pricingBlockNumber = fresh.blockNumber;
                   }
