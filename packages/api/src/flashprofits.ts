@@ -603,9 +603,14 @@ export async function fetchFlashprofitsPrices(
                 if (!plan || next.blockHash !== blockHash) return undefined;
                 const expectsGuarded =
                   swap.mode === "targetOut" || candidate.walletExecution.guarded;
-                return plan.plan.startsWith("0x04") === Boolean(expectsGuarded)
-                  ? selected
-                  : undefined;
+                if (!plan.plan.startsWith("0x04")) return expectsGuarded ? undefined : selected;
+                // A verified proxy can select a guarded interpreter when the plan is bound.
+                // The route setup check verifies that required interpreter before simulation.
+                const boundInterpreter = account.interpreter?.toLowerCase();
+                const requiresBoundInterpreter = plan.requiredContracts?.some(
+                  (contract) => contract.toLowerCase() === boundInterpreter
+                );
+                return expectsGuarded || requiresBoundInterpreter ? selected : undefined;
               };
               try {
                 let selected = route.route.execution
