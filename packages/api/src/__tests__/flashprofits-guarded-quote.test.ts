@@ -160,6 +160,7 @@ it("simulates the official venue transaction without waiting for a proxy", async
     expect.objectContaining({
       inputAmount: 201n,
       venueDirect: true,
+      allowIntermediateRefunds: false,
       setup: [],
     })
   );
@@ -190,41 +191,50 @@ it("does not simulate a venue transaction that belongs to another wallet", async
   expect(flashprofitsWallet).toHaveBeenCalledTimes(1);
 });
 
-it("resolves a proxy only for AmountFlow and requests the identified route and head", async () => {
-  mockQuote({ walletExecution: { kind: "amountFlow", routeId } });
-  const initialFetch = globalThis.fetch;
-  const fetch = vi.fn(async (value: URL) => {
-    const url = new URL(value);
-    if (!url.searchParams.has("executeRoute")) return initialFetch(value);
-    expect(url.searchParams.get("quoteBlockHash")).toBe(oldHead);
-    expect(url.searchParams.get("executeRoute")).toBe(routeId);
-    const first = await initialFetch(value);
-    const response = await first.json();
-    response.electric.route.execution = {
+it.each(["exactIn", "targetOut"] as const)(
+  "requests the identified AmountFlow route and permits positive intermediate refunds (%s)",
+  async (mode) => {
+    mockQuote({
+      walletExecution: { kind: "amountFlow", routeId },
+      ...(mode === "exactIn" && { maxInputAmount: undefined, deadlineBlock: undefined }),
+    });
+    const initialFetch = globalThis.fetch;
+    const fetch = vi.fn(async (value: URL) => {
+      const url = new URL(value);
+      if (!url.searchParams.has("executeRoute")) return initialFetch(value);
+      expect(url.searchParams.get("quoteBlockHash")).toBe(oldHead);
+      expect(url.searchParams.get("executeRoute")).toBe(routeId);
+      const first = await initialFetch(value);
+      const response = await first.json();
+      response.electric.route.execution = {
+        account: proxy,
+        plan: mode === "exactIn" ? "0x03" : "0x04",
+        nativeExecutionCost: "0",
+        approvals: [],
+      };
+      return Response.json(response);
+    });
+    vi.stubGlobal("fetch", fetch);
+    vi.mocked(flashprofitsWallet).mockResolvedValue({
+      kind: "executor",
       account: proxy,
-      plan: "0x04",
-      nativeExecutionCost: "0",
-      approvals: [],
-    };
-    return Response.json(response);
-  });
-  vi.stubGlobal("fetch", fetch);
-  vi.mocked(flashprofitsWallet).mockResolvedValue({
-    kind: "executor",
-    account: proxy,
-    interpreter: venue,
-  });
-  vi.mocked(simulateFlashprofitsTrade).mockResolvedValue(simulation);
-  const [result] = await fetchFlashprofitsPrices(
-    "https://flashprofits.example",
-    request,
-    undefined,
-    directClient() as unknown as PublicClient
-  );
-  expect(result).toMatchObject({ walletExecution: { to: proxy } });
-  expect(fetch).toHaveBeenCalledTimes(2);
-  expect(flashprofitsWallet).toHaveBeenCalledTimes(1);
-});
+      interpreter: venue,
+    });
+    vi.mocked(simulateFlashprofitsTrade).mockResolvedValue(simulation);
+    const [result] = await fetchFlashprofitsPrices(
+      "https://flashprofits.example",
+      mode === "exactIn" ? { ...request, mode, inputAmount: 200n } : request,
+      undefined,
+      directClient() as unknown as PublicClient
+    );
+    expect(result).toMatchObject({ walletExecution: { to: proxy } });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(flashprofitsWallet).toHaveBeenCalledTimes(1);
+    expect(simulateFlashprofitsTrade).toHaveBeenCalledWith(
+      expect.objectContaining({ venueDirect: false, allowIntermediateRefunds: true })
+    );
+  }
+);
 
 it.each(["retiredHead", "stagedRouteUnavailable"])(
   "refreshes an unavailable staged route once and uses only the fresh plan (%s)",

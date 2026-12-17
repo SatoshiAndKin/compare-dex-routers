@@ -226,7 +226,7 @@ async function price(
       outputAmount,
       nativeExecutionCost,
       venueDirect: Boolean(direct),
-      allowIntermediateRefunds: !direct && targetOutput,
+      allowIntermediateRefunds: !direct,
       assets: nodes.map(({ token }) => token),
       approvals: direct ? [] : (plan?.approvals ?? []),
       setup: setup.map(({ to, data }) => ({ to: to as Address, data: data as Hex })),
