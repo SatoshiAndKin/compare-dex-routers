@@ -64,6 +64,19 @@ describe("provider results", () => {
   it("renders no results before a request", () => {
     expect(render(QuoteResults).container.querySelector(".quote-results")).toBeNull();
   });
+  it("shows the no-route warning alongside the age notice for an older DEX price", () => {
+    const quote = makeQuote({ simulation_status: "not_run", execution: null });
+    vi.spyOn(store, "venuePricesStale", "get").mockReturnValue(false);
+    const { chainId, from, to, amount, slippage_bps: slippageBps, mode } = quote;
+    store.params = { chainId, from, to, amount, slippageBps, mode };
+    store.quotes = [quote];
+    store.updatedAt = Date.now() - 31_000;
+
+    const view = render(QuoteResults);
+    const status = view.getByRole("status", { name: "Quote loading status" });
+    expect(status).toHaveTextContent("Older quote");
+    expect(status).toHaveTextContent("No verified route");
+  });
   it("shows one recommended route and an expandable provider list without tabs", () => {
     store.quotes = [makeQuote(), makeQuote({ provider: "curve" })];
     store.recommendation = "0x";

@@ -297,7 +297,7 @@ describe("Venue price comparison", () => {
     expect(view.queryByRole("region")).toBeNull();
     expect(get.mock.lastCall?.[1].signal.aborted).toBe(true);
   });
-  it("keeps expired DEX quotes out of the comparison when only Coinbase refreshes", async () => {
+  it("keeps comparing an older DEX quote when only Coinbase refreshes", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
     localStorage.setItem(
       "compare-dex-preferences",
@@ -310,21 +310,18 @@ describe("Venue price comparison", () => {
     await tick();
     expect(view.getByRole("img", { name: "Better quoted price" })).toBeVisible();
     await vi.advanceTimersByTimeAsync(61_000);
+    expect(view.getByText("Older estimate")).toBeVisible();
+    expect(view.getByRole("img", { name: "Better quoted price" })).toBeVisible();
     await fireEvent.click(view.getByRole("button", { name: "Refresh estimate" }));
     await vi.advanceTimersByTimeAsync(0);
     await tick();
     expect(get).toHaveBeenCalledTimes(2);
     await fireEvent.click(view.getByRole("button", { name: "About the Coinbase estimate" }));
     expect(view.getByText("Includes an assumed 1% fee (39 USDC).")).toBeVisible();
-    expect(view.queryByText("Estimate expired.")).toBeNull();
+    expect(view.queryByText("Older estimate")).toBeNull();
     const coinbase = view.getByRole("region", { name: "Coinbase Advanced estimate" });
-    expect(within(coinbase).getByRole("img", { name: "Best available quote" })).toBeVisible();
-    expect(view.getByText("DEX quotes expired.")).toBeVisible();
-    await view.rerender({ params, quotes, stale: false, dexExpiresAt: Date.now() + 30_000 });
-    await vi.advanceTimersByTimeAsync(0);
-    await tick();
-    expect(view.getByRole("img", { name: "Better quoted price" })).toBeVisible();
-    expect(view.queryByText("DEX quotes expired.")).toBeNull();
+    expect(within(coinbase).getByRole("img", { name: "Better quoted price" })).toBeVisible();
+    expect(view.getByText("1.58% less value")).toBeVisible();
   });
 });
 
@@ -551,7 +548,7 @@ describe("Venue price winners and mobile availability", () => {
     expect(view.queryByRole("img", { name: /^(Better|Tied) quoted price$/ })).toBeNull();
   });
 
-  it("stars the fresh DEX price when the Coinbase estimate expires", async () => {
+  it("keeps the star on the older Coinbase estimate when it still leads", async () => {
     const expired = reply("1");
     expired.data.expires_at = new Date(Date.now() - 1000).toISOString();
     get.mockResolvedValueOnce(expired);
@@ -561,9 +558,8 @@ describe("Venue price winners and mobile availability", () => {
       stale: false,
       dexExpiresAt: Date.now() + 30_000,
     });
-    expect(await view.findByText("Estimate expired.")).toBeVisible();
-    expect(view.queryByRole("img", { name: /^(Better|Tied) quoted price$/ })).toBeNull();
-    const dex = view.getByRole("region", { name: "DEX router quotes" });
-    expect(within(dex).getByRole("img", { name: "Best available quote" })).toBeVisible();
+    expect(await view.findByText("Older estimate")).toBeVisible();
+    const coinbase = view.getByRole("region", { name: "Coinbase Advanced estimate" });
+    expect(within(coinbase).getByRole("img", { name: "Better quoted price" })).toBeVisible();
   });
 });

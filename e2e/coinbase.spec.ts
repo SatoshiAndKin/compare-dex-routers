@@ -424,7 +424,9 @@ test("uses gas to rank the working DEX routes against Coinbase", async ({ page }
   await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
 });
 
-test("keeps DEX expiry after refreshing Coinbase during a pending approval", async ({ page }) => {
+test("keeps comparing the older DEX quote when Coinbase refreshes during approval", async ({
+  page,
+}) => {
   await page.clock.install();
   await fixture(page);
   const estimateRefresh = deferred<undefined>();
@@ -495,6 +497,8 @@ test("keeps DEX expiry after refreshing Coinbase during a pending approval", asy
         );
     const beforeExpiry = await position();
     await page.clock.runFor(61_000);
+    await expect(dex.getByText("Older quote", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Older estimate · Limit only")).toBeVisible();
     expect(await position()).toEqual(beforeExpiry);
     holdEstimate = true;
     await refresh.click();
@@ -506,9 +510,9 @@ test("keeps DEX expiry after refreshing Coinbase during a pending approval", asy
     await expect(tradeLink).toBeVisible();
     estimateRefresh.resolve(undefined);
     await expect(refresh).toBeEnabled();
-    await expect(panel.getByText("Estimate expired.")).toHaveCount(0);
-    await expect(panel).toContainText("DEX quotes expired.");
-    await expect(panel.getByRole("img", { name: "Best available quote" })).toHaveText("⭐");
+    await expect(panel.getByText("Older estimate · Limit only")).toHaveCount(0);
+    await expect(dex.getByText("Older quote", { exact: true })).toBeVisible();
+    await expect(dex.getByRole("img", { name: "Better quoted price" })).toHaveText("⭐");
     expect(dexRequests).toBe(before);
     expect(await position()).toEqual(beforeExpiry);
   } finally {
@@ -572,9 +576,14 @@ test("ages both prices and only updates them on request", async ({ page }) => {
       )
     );
   const before = await positions();
-  await page.clock.runFor(20_000);
-  await expect(timer).toHaveText("20s ago");
-  await expect(dexTimer).toHaveText("20s ago");
+  await page.clock.runFor(61_000);
+  await expect(timer).toHaveText("1:01 ago");
+  await expect(dexTimer).toHaveText("1:01 ago");
+  const olderDex = dex.getByText("Older quote", { exact: true });
+  const olderCoinbase = panel.getByText("Older estimate · Limit only");
+  await expect(olderDex).toBeVisible();
+  await expect(olderCoinbase).toBeVisible();
+  await expect(dexLead).toBeVisible();
   await expect(rates).toContainText("1 USDC = 0.991 USDT");
   expect(quoteRequests).toBe(1);
   expect(estimateRequests).toBe(1);
@@ -584,19 +593,22 @@ test("ages both prices and only updates them on request", async ({ page }) => {
     await mockCoinbase(page, "99.099999", () => pending.promise);
     await refresh.click();
     await expect(refresh).toBeDisabled();
-    await expect(timer).toHaveText("20s ago");
+    await expect(timer).toHaveText("1:01 ago");
     await expect(dexLead).toBeVisible();
     await expect(rates).toContainText("1 USDC = 0.991 USDT");
     expect(await positions()).toEqual(before);
     pending.resolve(undefined);
     await expect(panel).toContainText("99.099999 USDT");
     await expect(timer).toHaveText("0s ago");
+    await expect(olderCoinbase).toHaveCount(0);
+    await expect(olderDex).toBeVisible();
     await expect(dexLead).toBeVisible();
     expect(quoteRequests).toBe(1);
     expect(estimateRequests).toBe(2);
     expect(await positions()).toEqual(before);
     await dexRefresh.click();
     await expect(dexTimer).toHaveText("0s ago");
+    await expect(olderDex).toHaveCount(0);
     expect(quoteRequests).toBe(2);
     expect(estimateRequests).toBe(2);
   } finally {
