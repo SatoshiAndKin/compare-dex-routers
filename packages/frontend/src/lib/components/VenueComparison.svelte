@@ -36,7 +36,7 @@
     dexExpiresAt: number;
     quoteRequestedAt?: (quote: Quote) => number | null;
     dexRefresh?: Snippet<[number, number | null]>;
-    dexStatus?: Snippet;
+    dexStatus?: Snippet<[boolean]>;
     dex?: Snippet<[string | null]>;
     onReviewDex?: (potentialElectric: boolean) => boolean;
   } = $props();
@@ -54,9 +54,9 @@
   let overviewHeight = $state(0);
   let selectedRoute = $state<HTMLElement | null>(null);
   let lastDexQuote = $state.raw<Quote | null>(null);
-  const dexExpired = $derived(now >= dexExpiresAt);
-  const expired = $derived(result !== null && now >= Date.parse(result.expires_at));
-  const overviewPending = $derived(stale || dexRefreshing || loading || expired || dexExpired);
+  const dexAged = $derived(dexExpiresAt > 0 && now >= dexExpiresAt);
+  const coinbaseAged = $derived(result !== null && now >= Date.parse(result.expires_at));
+  const overviewPending = $derived(stale || dexRefreshing || loading);
 
   async function copyMarket(id: string): Promise<void> {
     const request = ++copyRequest;
@@ -242,14 +242,13 @@
   }
 
   const comparison = $derived.by(() => {
-    const [dex, nextDex] = stale || dexExpired ? [] : rankedDex;
+    const [dex, nextDex] = stale ? [] : rankedDex;
 
     const coinbaseDecimals = exactOut ? result?.input_decimals : result?.output_decimals;
     const coinbaseAmount =
       result &&
       estimate?.key === coinbaseKey &&
       !error &&
-      !expired &&
       (!gasAdjustedRate || coinbaseDecimals === gasAdjustedRate.token_decimals)
         ? BigInt(result[amountField]) * BigInt(gasAdjustedRate?.native_raw_per_token ?? "1")
         : 0n;
@@ -451,7 +450,7 @@
           {#if bestDex && dex}<a class="trade-link" href="#selected-dex-route" onclick={reviewDex}>
               Review DEX route ↓
             </a>{/if}
-          {@render dexStatus?.()}
+          {@render dexStatus?.(dexAged && !stale && bestDex !== null)}
         </div>
       </section>
       {#if params}
@@ -540,10 +539,8 @@
               {result ? "Refreshing…" : error || "Loading order book…"}
             {:else if error}
               {result ? "Refresh failed" : error}
-            {:else if expired}
-              Estimate expired.
-            {:else if result && dexExpired && !stale}
-              DEX quotes expired.
+            {:else if coinbaseAged}
+              {result?.limit_only ? "Older estimate · Limit only" : "Older estimate"}
             {:else if result?.limit_only}
               Limit only
             {/if}
