@@ -2,6 +2,7 @@
   import { comparisonStore } from "../stores/comparisonStore.svelte.js";
   import { transactionStore } from "../stores/transactionStore.svelte.js";
   import { formStore } from "../stores/formStore.svelte.js";
+  import { walletStore } from "../stores/walletStore.svelte.js";
   import VenueComparison from "./VenueComparison.svelte";
   import QuoteCard from "./QuoteCard.svelte";
   import QuoteSimulation from "./QuoteSimulation.svelte";
@@ -46,9 +47,11 @@
       params={comparisonStore.params}
       quotes={comparisonStore.quotes}
       gasAdjustedRate={comparisonStore.gasAdjustedRate}
+      walletConnected={walletStore.isConnected}
       stale={comparisonStore.venuePricesStale}
       dexRefreshing={comparisonStore.isLoading}
       dexExpiresAt={comparisonStore.expiresAt}
+      quoteRequestedAt={(quote) => comparisonStore.quoteRequestedAt(quote)}
       onReviewDex={(potentialElectric) => {
         if (potentialElectric && !transactionStore.busy && !comparisonStore.isLoading) {
           selectProvider("Flashprofits Electric");
@@ -60,11 +63,11 @@
         return false;
       }}
     >
-      {#snippet dexRefresh(now)}
+      {#snippet dexRefresh(now, ageTime)}
         <QuoteRefresh
           label="Refresh DEX quotes"
           timerLabel="DEX quote age"
-          updatedAt={comparisonStore.updatedAt}
+          updatedAt={ageTime}
           {now}
           loading={comparisonStore.isLoading}
           disabled={!formStore.canSubmit || transactionStore.busy}
@@ -77,10 +80,12 @@
             {comparisonStore.quotes.length ? "Refreshing…" : "Loading provider prices…"}
           {:else if comparisonStore.isStale && !comparisonStore.error}
             Previous quote. Enter a valid trade to refresh.
-          {:else if aged}
-            Older quote
-          {:else if comparisonStore.quotes.length && !comparisonStore.recommendation}
-            {comparisonStore.recommendationReason ?? "No verified route"}
+          {:else}
+            {#if aged}<span>Older quote</span>{/if}
+            {#if comparisonStore.quotes.length && !comparisonStore.recommendation}
+              {#if aged}<span aria-hidden="true"> · </span>{/if}
+              <span>{comparisonStore.recommendationReason ?? "No verified route"}</span>
+            {/if}
           {/if}
         </div>
       {/snippet}

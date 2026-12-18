@@ -32,6 +32,16 @@ const QuoteSchema = z.object({
   max_input_amount_raw: quantity.optional(),
   mode: z.enum(["exactIn", "exactOut"]),
   provider: z.string(),
+  quote_block: z
+    .object({
+      number: quantity,
+      timestamp: z.number().int().nonnegative(),
+      source: z.enum(["provider", "reference"]),
+    })
+    .optional()
+    .describe(
+      "Provider pricing block, or the chain head observed when requesting quotes. Timestamp in Unix seconds."
+    ),
   slippage_bps: z.number().int().min(0).max(10000),
   sender: address.nullable(),
   simulation_status: z.enum(["succeeded", "failed", "not_run"]),

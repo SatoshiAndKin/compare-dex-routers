@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import type { Address } from "viem";
   import CompareForm from "./lib/components/CompareForm.svelte";
   import QuoteResults from "./lib/components/QuoteResults.svelte";
   import ThemeToggle from "./lib/components/ThemeToggle.svelte";
@@ -24,6 +25,15 @@
   let metadataError = $state<string | null>(null);
 
   let walletMenuOpen = $state(false);
+  let watch = $state<{ address: Address } | null>(null);
+  const watchAddress = $derived(watch?.address ?? null);
+
+  $effect(() => {
+    if (walletStore.address) {
+      watch = null;
+      walletMenuOpen = false;
+    }
+  });
 
   function openWalletMenu(): void {
     walletMenuOpen = true;
@@ -56,17 +66,6 @@
     const fromToken = formStore.fromToken;
     const toToken = formStore.toToken;
 
-    if (
-      transactionStore.busy ||
-      !address ||
-      chainId === null ||
-      chainId !== selectedChain ||
-      !provider
-    ) {
-      balanceStore.clear();
-      return;
-    }
-
     const from =
       fromToken && fromToken.decimals !== null
         ? { address: fromToken.address, decimals: fromToken.decimals }
@@ -75,6 +74,20 @@
       toToken && toToken.decimals !== null
         ? { address: toToken.address, decimals: toToken.decimals }
         : null;
+    if (!address && watch) {
+      const watched = watch.address;
+      const controller = new AbortController();
+      untrack(() => {
+        void balanceStore.fetchWatchedBalances(watched, selectedChain, from, to, controller.signal);
+      });
+      return () => controller.abort();
+    }
+
+    if (transactionStore.busy || !address || chainId !== selectedChain || !provider) {
+      balanceStore.clear();
+      return;
+    }
+
     untrack(() => {
       balanceStore.clearCache();
       void balanceStore.fetchBalances(provider, address, chainId, from, to);
@@ -178,8 +191,10 @@
 
   <main class="app-main">
     {#if metadataError}<p role="alert">{metadataError}. Select the token again to retry.</p>{/if}
-    <CompareForm metadataFailed={metadataError !== null}>
-      {#snippet wallet()}<WalletButton onConnectClick={openWalletMenu} />{/snippet}
+    <CompareForm metadataFailed={metadataError !== null} watching={Boolean(watchAddress)}>
+      {#snippet wallet()}
+        <WalletButton onConnectClick={openWalletMenu} {watchAddress} />
+      {/snippet}
     </CompareForm>
     {#if !formStore.nativeConversion}<QuoteResults />{/if}
   </main>
@@ -189,6 +204,8 @@
   projectId={configStore.walletConnectProjectId}
   isOpen={walletMenuOpen}
   onClose={closeWalletMenu}
+  {watchAddress}
+  onWatchAddressChange={(address) => (watch = address ? { address } : null)}
 />
 
 <SwapConfirmationModal />

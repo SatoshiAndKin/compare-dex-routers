@@ -1,4 +1,6 @@
 import type { EIP1193Provider } from "./walletStore.svelte.js";
+import type { Address } from "viem";
+import { watchBalanceReader } from "../watch-balances.js";
 import { exactAmount, canonicalToken } from "../native.js";
 import { parseWalletChainId, readBalance } from "../wallet-rpc.js";
 
@@ -12,6 +14,18 @@ export interface BalanceState {
   raw: bigint | null;
   decimals: number | null;
 }
+function balanceState(
+  token: TokenRef | null,
+  status: BalanceState["status"],
+  raw: bigint | null = null
+): BalanceState {
+  return { status: token ? status : "idle", raw, decimals: token?.decimals ?? null };
+}
+
+function resolvedBalance(token: TokenRef | null, raw: bigint | null): BalanceState {
+  return balanceState(token, raw === null ? "unavailable" : "ready", raw);
+}
+
 let cacheEpoch = 0;
 const cache = new Map<string, { raw: bigint; timestamp: number }>();
 export function formatBalance(balance: bigint, decimals: number): string {
@@ -144,14 +158,9 @@ class BalanceStore {
         }
       : null;
     if (!retain) this.updatedAt = 0;
-    const initial = (token: TokenRef | null): BalanceState => ({
-      status: token ? "loading" : "idle",
-      raw: null,
-      decimals: token?.decimals ?? null,
-    });
     if (!retain) {
-      this.from = initial(fromToken);
-      this.to = initial(toToken);
+      this.from = balanceState(fromToken, "loading");
+      this.to = balanceState(toToken, "loading");
     }
     try {
       const actualChain = parseWalletChainId(await provider.request({ method: "eth_chainId" }));
@@ -179,19 +188,34 @@ class BalanceStore {
         this.to = { ...this.to, status: "wrong_network", raw: null };
         return;
       }
-      const finish = (token: TokenRef | null, raw: bigint | null): BalanceState => ({
-        status: !token ? "idle" : raw === null ? "unavailable" : "ready",
-        raw,
-        decimals: token?.decimals ?? null,
-      });
       this.updatedAt = Date.now();
-      this.from = finish(fromToken, from);
-      this.to = finish(toToken, to);
+      this.from = resolvedBalance(fromToken, from);
+      this.to = resolvedBalance(toToken, to);
     } catch {
       if (sequence !== this.sequence) return;
       this.from = { ...this.from, status: "unavailable", raw: null };
       this.to = { ...this.to, status: "unavailable", raw: null };
     }
+  }
+  async fetchWatchedBalances(
+    account: Address,
+    chainId: number,
+    fromToken: TokenRef | null,
+    toToken: TokenRef | null,
+    signal: AbortSignal
+  ): Promise<void> {
+    this.clear();
+    this.from = balanceState(fromToken, "loading");
+    this.to = balanceState(toToken, "loading");
+    const sequence = this.sequence;
+    const read = watchBalanceReader(chainId, account, signal);
+    const [from, to] = await Promise.all([
+      read && fromToken ? read(fromToken.address).catch(() => null) : null,
+      read && toToken ? read(toToken.address).catch(() => null) : null,
+    ]);
+    if (signal.aborted || sequence !== this.sequence) return;
+    this.from = resolvedBalance(fromToken, from);
+    this.to = resolvedBalance(toToken, to);
   }
   clear(): void {
     this.sequence++;

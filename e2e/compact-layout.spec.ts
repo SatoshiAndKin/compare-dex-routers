@@ -278,6 +278,52 @@ test("automatically compares a new CRV selection and shows loading", async ({ pa
   expect(await positions()).toEqual(before);
 });
 
+test("uses the DEX block timestamp and falls back to the request time", async ({ page }) => {
+  const start = new Date("2026-01-01T00:00:00Z");
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(start.getTime() + 60_000);
+  const release = deferred<boolean>();
+  let blockAvailable = true;
+  await fixture(page, async ({ quotes }) => {
+    if (!blockAvailable) await release.promise;
+    for (const quote of quotes) {
+      // The higher-priced Curve route has an older pricing block than 0x.
+      if (!blockAvailable) quote.quote_block = undefined;
+      else
+        quote.quote_block = {
+          number: quote.provider === "curve" ? "123" : "124",
+          timestamp: Math.floor(start.getTime() / 1000) + (quote.provider === "curve" ? 45 : 60),
+          source: "provider",
+        };
+    }
+  });
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  await expect(page.getByRole("button", { name: "Comparing…" })).toBeVisible();
+  await page.clock.runFor(1_000);
+
+  const dex = page.getByRole("region", { name: "DEX router quotes" });
+  const timer = dex.getByRole("timer", { name: "DEX quote age" });
+  const refresh = dex.getByRole("button", { name: "Refresh DEX quotes" });
+  await expect(timer).toHaveText(/^1[56]s ago$/);
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await expect(timer).toHaveText(/^1[56]s ago$/);
+
+  blockAvailable = false;
+  try {
+    const requested = page.waitForRequest((request) => request.url().includes("/api/quote?"));
+    await refresh.click();
+    await requested;
+    await page.clock.runFor(7_000);
+  } finally {
+    release.resolve(true);
+  }
+  await expect(refresh).toBeEnabled();
+  await expect(timer).toHaveText("7s ago");
+  await dex.getByRole("button", { name: "About DEX prices" }).press("Enter");
+  await expect(dex.getByText(/Quote age uses the request time/)).toBeVisible();
+});
+
 test("keeps precise input and output together through metadata and quote loading", async ({
   page,
   context,

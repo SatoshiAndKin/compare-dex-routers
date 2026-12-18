@@ -30,7 +30,11 @@
   import AmountFields from "./AmountFields.svelte";
   import SlippagePresets from "./SlippagePresets.svelte";
 
-  let { wallet, metadataFailed = false }: { wallet?: Snippet; metadataFailed?: boolean } = $props();
+  let {
+    wallet,
+    metadataFailed = false,
+    watching = false,
+  }: { wallet?: Snippet; metadataFailed?: boolean; watching?: boolean } = $props();
 
   const AUTO_COMPARE_DELAY_MS = 600;
   const SELL_BALANCE_PERCENTAGES = [25, 50, 75] as const;
@@ -283,17 +287,25 @@
     }
   }
   function balanceLabel(side: "from" | "to"): string {
-    if (walletStore.chainId !== formStore.chainId || balanceStore[side].status === "wrong_network")
+    if (
+      walletStore.isConnected &&
+      (walletStore.chainId !== formStore.chainId || balanceStore[side].status === "wrong_network")
+    )
       return "Switch network";
     const value = side === "from" ? balanceStore.fromBalance : balanceStore.toBalance;
     if (value !== null) return `Balance: ${value}`;
-    return balanceStore[side].status === "loading" ? "Balance loading…" : "Balance unavailable";
+    const token = side === "from" ? formStore.fromToken : formStore.toToken;
+    const loading =
+      balanceStore[side].status === "loading" ||
+      (watching && token?.decimals === null && !metadataFailed);
+    return loading ? "Balance loading…" : "Balance unavailable";
   }
 
   async function handleSubmit(event: Event): Promise<void> {
     event.preventDefault();
     clearTimer();
     if (conversion) {
+      if (watching) return;
       const { chainId, fromToken, toToken, mode, sellAmount, receiveAmount } = formStore;
       updateUrl({
         chainId,
@@ -377,10 +389,15 @@
             {/each}
           </div>
         </div>
+      {:else if watching}
+        <span class="balance-display" aria-label="From token balance">
+          {balanceLabel("from")}
+          {formStore.fromToken?.symbol ?? ""}
+        </span>
       {/if}
     {/snippet}
     {#snippet buyBalance()}
-      {#if walletStore.isConnected}
+      {#if walletStore.isConnected || watching}
         <span class="balance-display" aria-label="To token balance">
           {`${balanceLabel("to")} ${formStore.toToken?.symbol ?? ""}`}
         </span>
@@ -398,7 +415,10 @@
       type="submit"
       disabled={transactionStore.busy ||
         (conversion
-          ? fillingBalance || !formStore.canSubmit || formStore.conversionAmount === null
+          ? watching ||
+            fillingBalance ||
+            !formStore.canSubmit ||
+            formStore.conversionAmount === null
           : !formStore.canSubmit || comparisonStore.isLoading)}
       aria-busy={conversion ? transactionStore.busy : comparisonStore.isLoading}
     >

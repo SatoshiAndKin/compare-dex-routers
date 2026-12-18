@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Address } from "viem";
   import { addressExplorer } from "../explorers.js";
   import { preferencesStore } from "../stores/preferencesStore.svelte.js";
   import { walletStore } from "../stores/walletStore.svelte.js";
@@ -7,9 +8,10 @@
   interface Props {
     /** Called when the connect button is clicked (to open provider menu) */
     onConnectClick?: () => void;
+    watchAddress?: Address | null;
   }
 
-  const { onConnectClick }: Props = $props();
+  const { onConnectClick, watchAddress }: Props = $props();
 
   const explorer = $derived.by(() => {
     const { address, chainId } = walletStore;
@@ -83,6 +85,11 @@
   >
     {walletStore.isConnecting ? "Connecting..." : "Connect Wallet"}
   </button>
+  {#if watchAddress}
+    <div class="watched-address" role="status">
+      <span>Watching</span> <code>{watchAddress}</code>
+    </div>
+  {/if}
 {/if}
 {#if walletStore.message}
   <div class="wallet-message" class:error={walletStore.messageIsError} role="status">
@@ -137,6 +144,13 @@
     font-size: 0.75rem;
     line-height: 1.2;
     color: var(--text-muted, #666);
+  }
+
+  .watched-address {
+    margin-top: 0.25rem;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
   }
 
   .connect-btn {

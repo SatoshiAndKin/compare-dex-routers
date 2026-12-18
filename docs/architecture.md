@@ -362,20 +362,25 @@ and permit a retry. The switch moves each displayed amount with its token and
 keeps the selected quote mode. The amount that moves to the exact side drives the
 next quote. The form labels the other amount as previous until the quote replaces it.
 The form keeps 44-pixel touch targets. The row below the amounts groups the
-direction switch, slippage, and the exchange rate with both token symbols.
+direction switch and slippage controls.
 
 ### DEX and Coinbase price comparison
 
 `VenueComparison.svelte` displays DEX routers and Coinbase Advanced as equal
 boxed sections. It compares matching, non-failed DEX routes with the Coinbase
-depth estimate. Exact-input trades rank by output value less estimated gas.
-Target-output trades rank by input cost plus estimated gas. DEX gas includes
-required approvals. The API supplies the same native conversion rate it uses
-for its recommendation. The cards can compare quotes without complete gas
+depth estimate. DEX previews with no wallet use the quoted amounts. When gas
+estimates are available, exact-input trades rank by output value less gas.
+Target-output trades rank by input cost plus gas. DEX gas estimates cover the
+swap and required approvals. The API supplies the native conversion rate that
+it uses for its recommendation. The cards can compare quotes without complete gas
 estimates at their quoted amounts and identify a potential winner. A DEX lead
 names the next-best route, which can be another DEX or Coinbase. A margin
 versus a runner-up with missing gas is provisional. Both venues get a star
 when their prices tie.
+The DEX age uses the displayed quote's pricing block timestamp. When the provider
+omits its pricing block, the API uses the chain head observed when the comparison
+started. If a block lookup fails, the age uses the time the browser requested
+that quote. The wallet freshness check uses a separate timer.
 The selected DEX route and its wallet controls follow below the comparison.
 Its quoted amounts remain visible in the swap form. Each venue card uses one
 quote to calculate both rate directions.
