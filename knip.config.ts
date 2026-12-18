@@ -2,7 +2,7 @@ import type { KnipConfig } from "knip";
 
 const config: KnipConfig = {
   exclude: ["types"],
-  ignoreBinaries: ["anvil"], // Foundry is an external tool, not an npm package.
+  ignoreBinaries: ["anvil", "forge"], // Foundry is an external tool, not an npm package.
   workspaces: {
     ".": {
       entry: ["e2e/**/*.spec.ts", "playwright*.config.ts"],

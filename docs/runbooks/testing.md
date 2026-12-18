@@ -33,6 +33,17 @@ rejection, account/chain changes, failed receipts, Swagger base paths, and actua
 browser rejection of altered CDN JavaScript. Screenshots and traces go to
 `test-results/`; the HTML report goes to `playwright-report/`.
 
+## AmountFlow wallet checks on Anvil
+
+Run `pnpm run test:wallet-amount-flow` with Foundry 1.10.0 installed. The
+`linux / check` required status runs this command. It starts a disposable chain,
+deploys the registered interpreter and wallet factory, and replays bound
+Flashprofits plans through CDR's quote and simulation entry point. The test
+checks the actual wallet and venue balances after submitting the resulting
+transactions. It covers a full V2 overfill, a larger ERC-4626 deposit, and a
+positive refund from a capped venue. Flashprofits tests its live plan encoder
+in the private backend's required validation suite.
+
 ## Local fork trades
 
 Install Foundry's Anvil, then run `pnpm run test:fork` from the repo root.
