@@ -24,6 +24,8 @@ function fixture({
   permit2,
   intermediateDelta,
   allowIntermediateRefunds = false,
+  failedTradeGas,
+  nativeBalance = 10n ** 18n,
 }: {
   coldCap?: bigint;
   zeroFirst?: boolean;
@@ -39,6 +41,8 @@ function fixture({
   permit2?: "success" | "failure";
   intermediateDelta?: bigint;
   allowIntermediateRefunds?: boolean;
+  failedTradeGas?: bigint;
+  nativeBalance?: bigint;
 } = {}) {
   const log = {
     address: input,
@@ -169,6 +173,13 @@ function fixture({
         : [balance(plannedAllowance)]),
   ];
   const simulateBlocks = vi.fn().mockResolvedValue([{ calls }]);
+  if (failedTradeGas !== undefined) {
+    const tradeIndex = deployments.length + 3;
+    const failed = calls.map((call, index) =>
+      index === tradeIndex ? { status: "failure", gasUsed: failedTradeGas, data: "0x" } : call
+    );
+    simulateBlocks.mockResolvedValueOnce([{ calls: failed }]);
+  }
   if (zeroFirst)
     simulateBlocks.mockResolvedValueOnce([
       {
@@ -178,7 +189,7 @@ function fixture({
   const client = {
     readContract: async () => (zeroFirst ? 1n : 0n),
     getGasPrice: async () => 1n,
-    getBalance: async () => 10n ** 18n,
+    getBalance: async () => nativeBalance,
     getBlockNumber: async () => 100n,
     simulateBlocks,
   } as unknown as PublicClient;
@@ -251,6 +262,39 @@ describe("Flashprofits wallet simulation", () => {
     expect(request.blocks[0].calls.slice(0, 2)).toEqual(
       Array(2).fill({ from: wallet, to: market, data: "0x0123", gasPrice: 1n })
     );
+  });
+
+  it("retries only gas at the same pinned block when AmountFlow nearly exhausts its gas", async () => {
+    const { simulation, simulateBlocks } = fixture({
+      failedTradeGas: 4_708_891n,
+      nativeBalance: 6_000_000n,
+    });
+    await expect(simulation).resolves.toMatchObject({ gas: 6_000_000n, received: 30n });
+    expect(simulateBlocks).toHaveBeenCalledTimes(2);
+    const [first, retry] = simulateBlocks.mock.calls.map(([args]) => args);
+    const calls = first.blocks[0].calls.map((call: { gas?: bigint }) =>
+      call.gas === 5_000_000n ? { ...call, gas: 6_000_000n } : call
+    );
+    expect(retry).toEqual({ ...first, blocks: [{ calls }] });
+  });
+
+  it.each([
+    { failedTradeGas: 4_000_000n },
+    { failedTradeGas: 4_708_891n, nativeBalance: 5_000_000n },
+  ])("does not retry a low-gas failure or exceed the wallet balance", async (options) => {
+    const { simulation, simulateBlocks } = fixture(options);
+    await expect(simulation).rejects.toThrow("Exact wallet transaction did not complete");
+    expect(simulateBlocks).toHaveBeenCalledTimes(1);
+  });
+
+  it("still rejects a below-floor trade after retrying with more gas", async () => {
+    const { simulation, simulateBlocks } = fixture({
+      failedTradeGas: 4_708_891n,
+      received: 28n,
+      loggedReceived: 28n,
+    });
+    await expect(simulation).rejects.toThrow("Simulated trade amounts differ from the request");
+    expect(simulateBlocks).toHaveBeenCalledTimes(2);
   });
 
   it("rejects first-trade gas if a setup transaction fails", async () => {
