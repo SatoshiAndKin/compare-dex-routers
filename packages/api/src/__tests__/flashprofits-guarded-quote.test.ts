@@ -302,6 +302,73 @@ it.each(["retiredHead", "stagedRouteUnavailable"])(
   }
 );
 
+it("binds and simulates alternatives from the refreshed staged quote", async () => {
+  const freshHead = `0x${"cd".repeat(32)}`;
+  const alternativeId = `0x${"02".repeat(32)}`;
+  const execution = { account: proxy, plan: "0x04", nativeExecutionCost: "0", approvals: [] };
+  mockQuote({ walletExecution: { kind: "amountFlow", routeId } });
+  const initial = globalThis.fetch;
+  let refreshed = false;
+  const fetch = vi.fn(async (url: URL) => {
+    const stagedHead = url.searchParams.get("quoteBlockHash");
+    if (stagedHead === oldHead) {
+      refreshed = true;
+      return Response.json({ code: "retiredHead" }, { status: 503 });
+    }
+    const response = await initial(url);
+    if (!refreshed) return response;
+    const fresh = await response.json();
+    fresh.blockNumber = 101;
+    fresh.blockHash = freshHead;
+    const route = fresh.electric.route;
+    const alternative = {
+      ...route,
+      inputAmount: "202",
+      maxInputAmount: "204",
+      walletExecution: { kind: "amountFlow", routeId: alternativeId },
+    };
+    if (stagedHead) {
+      expect(stagedHead).toBe(freshHead);
+      const stagedRoute = url.searchParams.get("executeRoute");
+      expect([routeId, alternativeId]).toContain(stagedRoute);
+      fresh.electric.route = {
+        ...(stagedRoute === alternativeId ? alternative : route),
+        execution,
+      };
+    } else {
+      route.alternatives = [alternative];
+    }
+    return Response.json(fresh);
+  });
+  vi.stubGlobal("fetch", fetch);
+  vi.mocked(flashprofitsWallet).mockResolvedValue({
+    kind: "executor",
+    account: proxy,
+    interpreter: venue,
+  });
+  vi.mocked(simulateFlashprofitsTrade).mockImplementation(async ({ inputAmount }) => {
+    if (inputAmount === 201n) throw new Error("Primary route reverted");
+    return simulation;
+  });
+  const results = await fetchFlashprofitsPrices(
+    "https://flashprofits.example",
+    request,
+    undefined,
+    directClient() as unknown as PublicClient,
+    undefined,
+    "Flashprofits Electric"
+  );
+  expect(results).toEqual([
+    expect.objectContaining({ pricingBlockNumber: 101n, walletSimulationError: expect.any(Error) }),
+    expect.objectContaining({
+      pricingBlockNumber: 101n,
+      maxInputAmount: 204n,
+      walletSimulation: expect.objectContaining({ outputAmount: 102n }),
+    }),
+  ]);
+  expect(fetch).toHaveBeenCalledTimes(5);
+});
+
 it.each([
   [0n, 1100, "router"],
   [201n, 1020, "router"],
