@@ -1,7 +1,7 @@
 FROM oven/bun:1.4.5 AS bun
 
 # Stage 1: Build
-FROM node:26.14.0-slim AS builder
+FROM node:26.15.1-slim AS builder
 
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 
