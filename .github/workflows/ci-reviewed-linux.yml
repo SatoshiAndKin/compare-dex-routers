@@ -66,6 +66,19 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run format:check
       - run: pnpm test
+      - name: Install pinned Foundry for wallet checks
+        run: |
+          set -euo pipefail
+          directory="$RUNNER_TEMP/wallet-foundry"
+          mkdir -p "$directory"
+          archive="$directory/foundry.tar.gz"
+          curl --fail --location --retry 3 --output "$archive" \
+            https://github.com/foundry-rs/foundry/releases/download/v1.10.0/foundry_v1.10.0_linux_amd64.tar.gz
+          printf '%s  %s\n' '90729233bd9a683b872783ae2e3217fb56876fa2a3c37185f13e39dca8525041' "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$directory"
+          echo "$directory" >> "$GITHUB_PATH"
+      - name: Verify full overfills and positive refunds on Anvil
+        run: pnpm run test:wallet-amount-flow
       - run: node --import tsx --test scripts/audit-runtime-dependencies.test.ts
       - name: Dead code check
         run: pnpm run dead-code
