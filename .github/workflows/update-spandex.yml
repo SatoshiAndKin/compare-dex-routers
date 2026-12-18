@@ -18,4 +18,4 @@ jobs:
       contents: write
       pull-requests: write
       actions: write
-    uses: SatoshiAndKin/compare-dex-routers/.github/workflows/update-spandex-reviewed-linux.yml@0eb83e84f8c57107466525de173b86184f42d69c
+    uses: SatoshiAndKin/compare-dex-routers/.github/workflows/update-spandex-reviewed-linux.yml@cf97d601442f0f39a2325230cca628023f937a17
