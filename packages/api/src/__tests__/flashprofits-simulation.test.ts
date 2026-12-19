@@ -5,6 +5,8 @@ import { simulateFlashprofitsTrade } from "../flashprofits-simulation.js";
 const wallet = "0x1111111111111111111111111111111111111111";
 const input = "0x2222222222222222222222222222222222222222";
 const output = "0x3333333333333333333333333333333333333333";
+const proxy = "0x6666666666666666666666666666666666666666";
+const intermediate = "0x5555555555555555555555555555555555555555";
 const market = "0x4444444444444444444444444444444444444444";
 
 function fixture({
@@ -20,6 +22,10 @@ function fixture({
   plannedAllowance,
   deployments = [],
   permit2,
+  intermediateDelta,
+  allowIntermediateRefunds = false,
+  failedTradeGas,
+  nativeBalance = 10n ** 18n,
 }: {
   coldCap?: bigint;
   zeroFirst?: boolean;
@@ -33,6 +39,10 @@ function fixture({
   plannedAllowance?: bigint;
   deployments?: Array<{ status: "success" | "failure"; gasUsed: bigint }>;
   permit2?: "success" | "failure";
+  intermediateDelta?: bigint;
+  allowIntermediateRefunds?: boolean;
+  failedTradeGas?: bigint;
+  nativeBalance?: bigint;
 } = {}) {
   const log = {
     address: input,
@@ -55,6 +65,27 @@ function fixture({
       data: toHex(loggedReceived, { size: 32 }),
     },
   ];
+  const account = intermediateDelta === undefined ? wallet : proxy;
+  if (intermediateDelta !== undefined) {
+    const [from, to, value] =
+      intermediateDelta > 0n
+        ? ([market, wallet, intermediateDelta] as const)
+        : ([wallet, market, -intermediateDelta] as const);
+    for (const [payer, recipient] of [
+      [from, proxy],
+      [proxy, to],
+    ] as const) {
+      logs.push({
+        address: intermediate,
+        topics: encodeEventTopics({
+          abi: erc20Abi,
+          eventName: "Transfer",
+          args: { from: payer, to: recipient },
+        }),
+        data: toHex(value, { size: 32 }),
+      });
+    }
+  }
   if (plannedAllowance !== undefined)
     logs.unshift({
       address: input,
@@ -76,11 +107,15 @@ function fixture({
       data: toHex(10n, { size: 32 }),
     });
   const balance = (value: bigint) => ({ status: "success", data: toHex(value, { size: 32 }) });
+  const proxyBalances =
+    account === proxy ? [balance(40n), balance(1n), balance(2n), balance(3n)] : [];
   const calls = [
     ...deployments,
     balance(100_000n),
     balance(20n),
     balance(0n),
+    ...(intermediateDelta === undefined ? [] : [balance(20n)]),
+    ...proxyBalances,
     ...(plannedAllowance === undefined && coldCap === undefined
       ? []
       : [balance(zeroFirst ? 1n : 0n)]),
@@ -129,6 +164,8 @@ function fixture({
     ),
     balance(20n - spent),
     balance(received),
+    ...(intermediateDelta === undefined ? [] : [balance(20n + intermediateDelta)]),
+    ...proxyBalances,
     ...(coldCap !== undefined
       ? [balance(coldCap - spent)]
       : plannedAllowance === undefined
@@ -136,6 +173,13 @@ function fixture({
         : [balance(plannedAllowance)]),
   ];
   const simulateBlocks = vi.fn().mockResolvedValue([{ calls }]);
+  if (failedTradeGas !== undefined) {
+    const tradeIndex = deployments.length + 3;
+    const failed = calls.map((call, index) =>
+      index === tradeIndex ? { status: "failure", gasUsed: failedTradeGas, data: "0x" } : call
+    );
+    simulateBlocks.mockResolvedValueOnce([{ calls: failed }]);
+  }
   if (zeroFirst)
     simulateBlocks.mockResolvedValueOnce([
       {
@@ -145,7 +189,7 @@ function fixture({
   const client = {
     readContract: async () => (zeroFirst ? 1n : 0n),
     getGasPrice: async () => 1n,
-    getBalance: async () => 10n ** 18n,
+    getBalance: async () => nativeBalance,
     getBlockNumber: async () => 100n,
     simulateBlocks,
   } as unknown as PublicClient;
@@ -162,7 +206,7 @@ function fixture({
       slippageBps: 50,
     },
     tx: {
-      to: wallet,
+      to: account,
       data: "0x1234",
       value: 0n,
       approval: coldCap === undefined ? null : { token: input, spender: wallet },
@@ -172,7 +216,8 @@ function fixture({
     outputAmount: 30n,
     strictOutput,
     nativeExecutionCost: 0n,
-    assets: [input, output],
+    assets: intermediateDelta === undefined ? [input, output] : [input, intermediate, output],
+    allowIntermediateRefunds,
     approvals: plannedAllowance === undefined ? [] : [{ token: input, spender: market }],
     setup: deployments.map(() => ({ to: market, data: "0x0123" })),
     ...(permit2 && { permit2Setup: { to: market, data: "0x77889900" } }),
@@ -219,6 +264,39 @@ describe("Flashprofits wallet simulation", () => {
     );
   });
 
+  it("retries only gas at the same pinned block when AmountFlow nearly exhausts its gas", async () => {
+    const { simulation, simulateBlocks } = fixture({
+      failedTradeGas: 4_708_891n,
+      nativeBalance: 6_000_000n,
+    });
+    await expect(simulation).resolves.toMatchObject({ gas: 6_000_000n, received: 30n });
+    expect(simulateBlocks).toHaveBeenCalledTimes(2);
+    const [first, retry] = simulateBlocks.mock.calls.map(([args]) => args);
+    const calls = first.blocks[0].calls.map((call: { gas?: bigint }) =>
+      call.gas === 5_000_000n ? { ...call, gas: 6_000_000n } : call
+    );
+    expect(retry).toEqual({ ...first, blocks: [{ calls }] });
+  });
+
+  it.each([
+    { failedTradeGas: 4_000_000n },
+    { failedTradeGas: 4_708_891n, nativeBalance: 5_000_000n },
+  ])("does not retry a low-gas failure or exceed the wallet balance", async (options) => {
+    const { simulation, simulateBlocks } = fixture(options);
+    await expect(simulation).rejects.toThrow("Exact wallet transaction did not complete");
+    expect(simulateBlocks).toHaveBeenCalledTimes(1);
+  });
+
+  it("still rejects a below-floor trade after retrying with more gas", async () => {
+    const { simulation, simulateBlocks } = fixture({
+      failedTradeGas: 4_708_891n,
+      received: 28n,
+      loggedReceived: 28n,
+    });
+    await expect(simulation).rejects.toThrow("Simulated trade amounts differ from the request");
+    expect(simulateBlocks).toHaveBeenCalledTimes(2);
+  });
+
   it("rejects first-trade gas if a setup transaction fails", async () => {
     await expect(
       fixture({
@@ -231,6 +309,29 @@ describe("Flashprofits wallet simulation", () => {
     await expect(fixture({ plannedAllowance: 10n }).simulation).resolves.toMatchObject({
       received: 30n,
     });
+  });
+
+  it("accepts a positive Exact Input refund with matching balance and transfer evidence", async () => {
+    await expect(
+      fixture({ intermediateDelta: 7n, allowIntermediateRefunds: true }).simulation
+    ).resolves.toMatchObject({ sent: 10n, received: 30n });
+  });
+
+  it("rejects an intermediate debit even when refunds are permitted", async () => {
+    await expect(
+      fixture({ intermediateDelta: -7n, allowIntermediateRefunds: true }).simulation
+    ).rejects.toThrow("unexpected balances");
+  });
+
+  it("rejects a short final output even when the intermediate refund is valid", async () => {
+    await expect(
+      fixture({
+        intermediateDelta: 7n,
+        allowIntermediateRefunds: true,
+        loggedReceived: 28n,
+        received: 28n,
+      }).simulation
+    ).rejects.toThrow("Simulated trade amounts differ from the request");
   });
 
   it("accepts positive slippage for a guarded target-output trade", async () => {

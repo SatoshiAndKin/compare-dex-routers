@@ -1,6 +1,6 @@
 FROM oven/bun:1.4.5 AS bun
 
-FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+FROM node:26.15.1-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b
 
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 

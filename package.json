@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@12.5.1",
   "engines": {
-    "node": ">=26.13.1"
+    "node": ">=26.15.1"
   },
   "scripts": {
     "dev": "pnpm -r --parallel run dev",
@@ -23,6 +23,7 @@
     "prepare": "if test -d .git; then husky; fi",
     "verify:cdn": "tsx scripts/verify-cdn.ts",
     "test:e2e": "pnpm --filter @compare-dex/frontend build && playwright test",
+    "test:wallet-amount-flow": "node --import tsx scripts/test-wallet-amount-flow.ts",
     "test:fork": "tsx scripts/test-fork.ts",
     "test:rollout": "tsx scripts/test-rollout.ts"
   },

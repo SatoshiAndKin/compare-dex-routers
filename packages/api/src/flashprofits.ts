@@ -226,7 +226,7 @@ async function price(
       outputAmount,
       nativeExecutionCost,
       venueDirect: Boolean(direct),
-      allowIntermediateRefunds: !direct && targetOutput,
+      allowIntermediateRefunds: !direct,
       assets: nodes.map(({ token }) => token),
       approvals: direct ? [] : (plan?.approvals ?? []),
       setup: setup.map(({ to, data }) => ({ to: to as Address, data: data as Hex })),
@@ -554,11 +554,12 @@ export async function fetchFlashprofitsPrices(
         const initial = result[strategy] ?? { status: "unavailable" as const, reason: "No route" };
         const evaluate = async (
           candidate: z.infer<typeof routeResult>,
+          source: z.infer<typeof responseSchema>,
           allowRefresh: boolean,
           candidateSignal?: AbortSignal
         ): Promise<FlashprofitsPrice | FlashprofitsFailure> => {
           let route = candidate;
-          let pricingBlockNumber = result.blockNumber;
+          let pricingBlockNumber = source.blockNumber;
           let binding: WalletBinding | undefined;
           if (
             client &&
@@ -603,14 +604,19 @@ export async function fetchFlashprofitsPrices(
                 if (!plan || next.blockHash !== blockHash) return undefined;
                 const expectsGuarded =
                   swap.mode === "targetOut" || candidate.walletExecution.guarded;
-                return plan.plan.startsWith("0x04") === Boolean(expectsGuarded)
-                  ? selected
-                  : undefined;
+                if (!plan.plan.startsWith("0x04")) return expectsGuarded ? undefined : selected;
+                // A verified proxy can select a guarded interpreter when the plan is bound.
+                // The route setup check verifies that required interpreter before simulation.
+                const boundInterpreter = account.interpreter?.toLowerCase();
+                const requiresBoundInterpreter = plan.requiredContracts?.some(
+                  (contract) => contract.toLowerCase() === boundInterpreter
+                );
+                return expectsGuarded || requiresBoundInterpreter ? selected : undefined;
               };
               try {
                 let selected = route.route.execution
                   ? route
-                  : await bind(result.blockHash, route.route).catch((error: unknown) => {
+                  : await bind(source.blockHash, route.route).catch((error: unknown) => {
                       if (error instanceof StagedRouteUnavailable) return undefined;
                       throw error;
                     });
@@ -619,6 +625,7 @@ export async function fetchFlashprofitsPrices(
                   const fresh = await requestFlashprofitsQuote(request, candidateSignal);
                   const candidate = fresh[strategy];
                   if (candidate?.status === "quoted") {
+                    startAlternatives(fresh, candidate);
                     selected = candidate;
                     if (
                       !candidate.route.execution &&
@@ -666,25 +673,47 @@ export async function fetchFlashprofitsPrices(
             ? { ...priced, pricingBlockNumber: BigInt(pricingBlockNumber) }
             : priced;
         };
-        const alternatives =
-          client && initial.status === "quoted" ? (initial.route.alternatives ?? []) : [];
-        const pending = new AbortController();
-        const candidateSignal = signal ? AbortSignal.any([signal, pending.signal]) : pending.signal;
-        const completed: Array<FlashprofitsPrice | FlashprofitsFailure> = [];
-        const alternativesDone = Promise.all(
-          alternatives.map(async (route) => {
-            const alternative = await evaluate({ status: "quoted", route }, false, candidateSignal);
-            if (!candidateSignal.aborted && alternative.success && alternative.walletSimulation)
-              completed.push(alternative);
-          })
-        );
+        const startAlternatives = (
+          source: z.infer<typeof responseSchema>,
+          primary: z.infer<typeof routeResult>
+        ) => {
+          alternatives?.pending.abort();
+          const candidates =
+            client && primary.status === "quoted" ? (primary.route.alternatives ?? []) : [];
+          if (!candidates.length) {
+            alternatives = undefined;
+            return;
+          }
+          const pending = new AbortController();
+          const candidateSignal = signal
+            ? AbortSignal.any([signal, pending.signal])
+            : pending.signal;
+          const completed: FlashprofitsPrice[] = [];
+          const done = Promise.all(
+            candidates.map(async (route) => {
+              const alternative = await evaluate(
+                { status: "quoted", route },
+                source,
+                false,
+                candidateSignal
+              );
+              if (!candidateSignal.aborted && alternative.success && alternative.walletSimulation)
+                completed.push(alternative);
+            })
+          ).then(() => undefined);
+          alternatives = { pending, completed, done };
+        };
+        let alternatives:
+          | { pending: AbortController; completed: FlashprofitsPrice[]; done: Promise<void> }
+          | undefined;
+        startAlternatives(result, initial);
         try {
-          const primary = await evaluate(initial, true, signal);
-          if (!alternatives.length) return [primary];
+          const primary = await evaluate(initial, result, true, signal);
+          if (!alternatives) return [primary];
           let timer: ReturnType<typeof setTimeout> | undefined;
           try {
             await Promise.race([
-              alternativesDone,
+              alternatives.done,
               new Promise<void>((resolve) => {
                 timer = setTimeout(resolve, 1_000);
               }),
@@ -692,9 +721,9 @@ export async function fetchFlashprofitsPrices(
           } finally {
             clearTimeout(timer);
           }
-          return [primary, ...completed];
+          return [primary, ...alternatives.completed];
         } finally {
-          pending.abort();
+          alternatives?.pending.abort();
         }
       })
     );
