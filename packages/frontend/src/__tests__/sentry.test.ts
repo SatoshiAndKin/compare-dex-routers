@@ -109,13 +109,14 @@ describe("browser error reporting", () => {
     vi.stubEnv("VITE_SENTRY_RELEASE", release);
     await import("../sentry.js");
     const sdk = await import("@sentry/svelte");
-    expect(window.onerror).toBeTypeOf("function");
-    window.onerror?.(
-      "private",
-      "https://swap.test/app.js",
-      12,
-      4,
-      new TypeError("private wallet payload")
+    window.dispatchEvent(
+      new ErrorEvent("error", {
+        message: "private",
+        filename: "https://swap.test/app.js",
+        lineno: 12,
+        colno: 4,
+        error: new TypeError("private wallet payload"),
+      })
     );
     await sdk.flush(1_000);
     expect(fetch).toHaveBeenCalledOnce();
