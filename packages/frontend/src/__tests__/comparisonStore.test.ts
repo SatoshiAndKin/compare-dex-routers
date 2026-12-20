@@ -21,23 +21,18 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("one comparison response", () => {
-  it("publishes the same expiration used by wallet freshness checks", async () => {
+  it("keeps a matching quote current as its displayed age increases", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(1_000);
-    expect(store.expiresAt).toBe(0);
     get.mockResolvedValue({ data: makeComparison(), response: new Response() });
     await store.compare(params);
     const quote = store.quotes[0]!;
-    expect(store.expiresAt).toBe(31_000);
-    expect(store.isFresh(quote)).toBe(true);
-    vi.setSystemTime(31_000);
-    expect(store.isFresh(quote)).toBe(false);
-    expect(store.expiresAt).toBe(31_000);
-    vi.setSystemTime(61_000);
-    await store.compare(params);
-    expect(store.expiresAt).toBe(91_000);
+    vi.setSystemTime(121_000);
+    expect(store.isCurrent(quote)).toBe(true);
+    expect(store.quoteRequestedAt(quote)).toBe(1_000);
+    expect(get).toHaveBeenCalledTimes(1);
     store.invalidate();
-    expect(store.expiresAt).toBe(0);
+    expect(store.isCurrent(quote)).toBe(false);
   });
   it("follows a new recommendation after a temporary Curve selection", async () => {
     get.mockResolvedValue({

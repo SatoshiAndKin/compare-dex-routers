@@ -96,7 +96,6 @@ describe("Venue price comparison", () => {
       params,
       quotes: [quote()],
       stale: false,
-      dexExpiresAt: Date.now() + 30_000,
     });
     const link = await view.findByRole("link", { name: "Open Coinbase Advanced ↗" });
     expect(link).toHaveAttribute("href", "https://www.coinbase.com/advanced-trade/spot/ETH-USDC");
@@ -120,7 +119,6 @@ describe("Venue price comparison", () => {
       params,
       quotes: [quote()],
       stale: false,
-      dexExpiresAt: Date.now() + 30_000,
     });
     await view.findByRole("link", { name: "Open Coinbase Advanced ↗" });
     settingsStore.openSettings();
@@ -139,7 +137,6 @@ describe("Venue price comparison", () => {
       params,
       quotes: [quote()],
       stale: true,
-      dexExpiresAt: Date.now() + 30_000,
     });
     expect(view.queryByRole("img", { name: /^(Better|Tied) quoted price$/ })).toBeNull();
     const coinbase = view.getByRole("region", { name: "Coinbase Advanced estimate" });
@@ -171,7 +168,6 @@ describe("Venue price comparison", () => {
       gasAdjustedRate: outputRate,
       quotes: [makeQuote({ ...target, input_amount_raw: "4300000000" })],
       stale: false,
-      dexExpiresAt: Date.now() + 30_000,
     });
     const dex = view.getByRole("region", { name: "DEX router quotes" });
     expect(await within(dex).findByRole("img", { name: "Better quoted price" })).toBeVisible();
@@ -206,7 +202,6 @@ describe("Venue price comparison", () => {
         params: trade,
         quotes: [working, failed],
         stale: false,
-        dexExpiresAt: Date.now() + 30_000,
       });
       const coinbase = view.getByRole("region", { name: "Coinbase Advanced estimate" });
       expect(
@@ -220,7 +215,6 @@ describe("Venue price comparison", () => {
       params,
       quotes: [makeQuote({ ...quote(), simulation_status: "failed", execution: null })],
       stale: false,
-      dexExpiresAt: Date.now() + 30_000,
     });
     const coinbase = view.getByRole("region", { name: "Coinbase Advanced estimate" });
     expect(
@@ -236,7 +230,6 @@ describe("Venue price comparison", () => {
       params,
       quotes: [quote()],
       stale: false,
-      dexExpiresAt: Date.now() + 30_000,
     });
     expect(await view.findByText("No supported direct market.")).toBeVisible();
     get.mockRejectedValueOnce(new Error("offline"));
@@ -249,7 +242,6 @@ describe("Venue price comparison", () => {
       params,
       quotes: [quote()],
       stale: false,
-      dexExpiresAt: Date.now() + 30_000,
     });
     const link = await view.findByRole("link", { name: "Open Coinbase Advanced ↗" });
     expect(view.getByRole("img", { name: "Better quoted price" })).toBeVisible();
@@ -271,7 +263,6 @@ describe("Venue price comparison", () => {
       params,
       quotes: [],
       stale: false,
-      dexExpiresAt: Date.now() + 30_000,
     });
     await tick();
     const signal = get.mock.calls[0]?.[1].signal as AbortSignal;
@@ -279,7 +270,6 @@ describe("Venue price comparison", () => {
       params: { ...params, amount: "3" },
       quotes: [],
       stale: false,
-      dexExpiresAt: Date.now() + 30_000,
     });
     await view.findByRole("link", { name: "Open Coinbase Advanced ↗" });
     expect(signal.aborted).toBe(true);
@@ -292,7 +282,6 @@ describe("Venue price comparison", () => {
       params: null,
       quotes: [],
       stale: false,
-      dexExpiresAt: Date.now() + 30_000,
     });
     expect(view.queryByRole("region")).toBeNull();
     expect(get.mock.lastCall?.[1].signal.aborted).toBe(true);
@@ -303,9 +292,8 @@ describe("Venue price comparison", () => {
       "compare-dex-preferences",
       JSON.stringify({ chains: {}, coinbaseTakerFeePercent: "1" })
     );
-    const dexExpiresAt = Date.now() + 30_000;
     const quotes = [quote()];
-    const view = renderVenue({ params, quotes, stale: false, dexExpiresAt });
+    const view = renderVenue({ params, quotes, stale: false });
     await vi.advanceTimersByTimeAsync(0);
     await tick();
     expect(view.getByRole("img", { name: "Better quoted price" })).toBeVisible();
@@ -362,7 +350,6 @@ describe("Venue price winners and mobile availability", () => {
           }),
         ],
         stale: false,
-        dexExpiresAt: Date.now() + 30_000,
       });
       const star = await view.findByRole("img", { name: "Better quoted price" });
       expect(star).toHaveTextContent("⭐");
@@ -412,7 +399,6 @@ describe("Venue price winners and mobile availability", () => {
           best,
         ],
         stale: false,
-        dexExpiresAt: Date.now() + 30_000,
       });
       const dex = view.getByRole("region", { name: "DEX router quotes" });
       expect(await within(dex).findByText(lead)).toBeVisible();
@@ -428,7 +414,6 @@ describe("Venue price winners and mobile availability", () => {
       params,
       quotes: [makeQuote({ ...quote(), gas_cost_native: "0.1" })],
       stale: false,
-      dexExpiresAt: Date.now() + 30_000,
     });
     const coinbase = view.getByRole("region", { name: "Coinbase Advanced estimate" });
     expect(await within(coinbase).findByRole("img", { name: "Better quoted price" })).toBeVisible();
@@ -451,7 +436,6 @@ describe("Venue price winners and mobile availability", () => {
       params,
       quotes: [quote(), noGas],
       stale: false,
-      dexExpiresAt: Date.now() + 30_000,
     });
     const dex = view.getByRole("region", { name: "DEX router quotes" });
     expect(
@@ -475,12 +459,10 @@ describe("Venue price winners and mobile availability", () => {
       output_amount: "3700",
       output_amount_raw: "3700000000",
     });
-    const dexExpiresAt = Date.now() + 30_000;
     const view = renderVenue({
       params,
       quotes: [best, next],
       stale: false,
-      dexExpiresAt,
     });
     const lead = "2.7% more value vs Curve";
     expect(await view.findByText(lead)).toBeVisible();
@@ -488,7 +470,6 @@ describe("Venue price winners and mobile availability", () => {
       params,
       quotes: [best, { ...best, provider: "Curve" }],
       stale: false,
-      dexExpiresAt,
     });
     expect(view.queryByText(/% more value/)).toBeNull();
   });
@@ -501,7 +482,6 @@ describe("Venue price winners and mobile availability", () => {
       params,
       quotes: [quote()],
       stale: false,
-      dexExpiresAt: Date.now() + 30_000,
     });
     expect(await view.findAllByRole("img", { name: "Tied quoted price" })).toHaveLength(2);
     expect(view.queryByText(/% (less value|more value)/)).toBeNull();
@@ -518,7 +498,6 @@ describe("Venue price winners and mobile availability", () => {
       params,
       quotes: [quote()],
       stale: false,
-      dexExpiresAt: Date.now() + 30_000,
     });
     await view.findByRole("link", { name: "Open Coinbase Advanced ↗" });
     await fireEvent.click(view.getByRole("button", { name: "About the Coinbase estimate" }));
@@ -542,7 +521,6 @@ describe("Venue price winners and mobile availability", () => {
       params,
       quotes: [makeQuote({ ...quote(), ...mismatch })],
       stale: false,
-      dexExpiresAt: Date.now() + 30_000,
     });
     await view.findByRole("link", { name: "Open Coinbase Advanced ↗" });
     expect(view.queryByRole("img", { name: /^(Better|Tied) quoted price$/ })).toBeNull();
@@ -556,7 +534,6 @@ describe("Venue price winners and mobile availability", () => {
       params,
       quotes: [quote()],
       stale: false,
-      dexExpiresAt: Date.now() + 30_000,
     });
     expect(await view.findByText("Older estimate")).toBeVisible();
     const coinbase = view.getByRole("region", { name: "Coinbase Advanced estimate" });

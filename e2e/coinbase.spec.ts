@@ -497,7 +497,7 @@ test("keeps comparing the older DEX quote when Coinbase refreshes during approva
         );
     const beforeExpiry = await position();
     await page.clock.runFor(61_000);
-    await expect(dex.getByText("Older quote", { exact: true })).toBeVisible();
+    await expect(dex.getByText("Older quote", { exact: true })).toHaveCount(0);
     await expect(panel.getByText("Older estimate · Limit only")).toBeVisible();
     expect(await position()).toEqual(beforeExpiry);
     holdEstimate = true;
@@ -511,7 +511,7 @@ test("keeps comparing the older DEX quote when Coinbase refreshes during approva
     estimateRefresh.resolve(undefined);
     await expect(refresh).toBeEnabled();
     await expect(panel.getByText("Older estimate · Limit only")).toHaveCount(0);
-    await expect(dex.getByText("Older quote", { exact: true })).toBeVisible();
+    await expect(dex.getByText("Older quote", { exact: true })).toHaveCount(0);
     await expect(dex.getByRole("img", { name: "Better quoted price" })).toHaveText("⭐");
     expect(dexRequests).toBe(before);
     expect(await position()).toEqual(beforeExpiry);
@@ -581,7 +581,7 @@ test("ages both prices and only updates them on request", async ({ page }) => {
   await expect(dexTimer).toHaveText("1:01 ago");
   const olderDex = dex.getByText("Older quote", { exact: true });
   const olderCoinbase = panel.getByText("Older estimate · Limit only");
-  await expect(olderDex).toBeVisible();
+  await expect(olderDex).toHaveCount(0);
   await expect(olderCoinbase).toBeVisible();
   await expect(dexLead).toBeVisible();
   await expect(rates).toContainText("1 USDC = 0.991 USDT");
@@ -601,7 +601,7 @@ test("ages both prices and only updates them on request", async ({ page }) => {
     await expect(panel).toContainText("99.099999 USDT");
     await expect(timer).toHaveText("0s ago");
     await expect(olderCoinbase).toHaveCount(0);
-    await expect(olderDex).toBeVisible();
+    await expect(olderDex).toHaveCount(0);
     await expect(dexLead).toBeVisible();
     expect(quoteRequests).toBe(1);
     expect(estimateRequests).toBe(2);

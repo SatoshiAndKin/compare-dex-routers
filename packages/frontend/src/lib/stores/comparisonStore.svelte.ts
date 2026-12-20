@@ -95,9 +95,7 @@ class ComparisonStore {
       this.isLoading ||
       this.recommendationReason !== null
   );
-  private quoteTiming = new WeakMap<Quote, { requestedAt: number; expiresAt?: number }>();
-  updatedAt = $state<number | null>(null);
-  expiresAt = $derived(this.updatedAt === null ? 0 : this.updatedAt + 30_000);
+  private quoteRequestTimes = new WeakMap<Quote, number>();
   private abortController: AbortController | null = null;
   private sequence = 0;
   private refresh: { walletResult: Promise<void> | null; tokenSafetyFilter: boolean } | null = null;
@@ -154,7 +152,6 @@ class ComparisonStore {
     this.recommendationBasis = "none";
     this.gasAdjustedRate = undefined;
     this.selectedProvider = null;
-    this.updatedAt = null;
   }
 
   isCurrent(quote: Quote): boolean {
@@ -167,15 +164,8 @@ class ComparisonStore {
     );
   }
 
-  isFresh(quote: Quote): boolean {
-    return (
-      this.isCurrent(quote) &&
-      Date.now() < (this.quoteTiming.get(quote)?.expiresAt ?? this.expiresAt)
-    );
-  }
-
   quoteRequestedAt(quote: Quote): number | null {
-    return this.quoteTiming.get(quote)?.requestedAt ?? null;
+    return this.quoteRequestTimes.get(quote) ?? null;
   }
 
   hasMatchingRefresh(quote: Quote): boolean {
@@ -258,7 +248,7 @@ class ComparisonStore {
       const index = this.quotes.indexOf(quote);
       this.quotes[index] = fresh;
       const stored = this.quotes[index] ?? fresh;
-      this.quoteTiming.set(stored, { requestedAt, expiresAt: Date.now() + 30_000 });
+      this.quoteRequestTimes.set(stored, requestedAt);
       return stored;
     } finally {
       if (this.abortController === controller) this.abortController = null;
@@ -328,9 +318,7 @@ class ComparisonStore {
       if (sequence !== this.sequence || controller.signal.aborted) return;
       this.quotes = data.quotes;
       for (const quote of this.quotes)
-        this.quoteTiming.set(quote, {
-          requestedAt: walletRequestTimes.get(quote.provider) ?? requestedAt,
-        });
+        this.quoteRequestTimes.set(quote, walletRequestTimes.get(quote.provider) ?? requestedAt);
       this.failures = data.failures;
       this.gasPriceGwei = data.gas_price_gwei;
       this.usdConversion = data.usd_conversion ?? null;
@@ -345,7 +333,6 @@ class ComparisonStore {
         !data.quotes.some((quote) => quote.provider === this.workflowProvider)
       )
         this.routeChoiceRequired = true;
-      this.updatedAt = data.quotes.length ? Date.now() : null;
       this.isStale = false;
       this.pricesInvalidated = false;
     } catch (error) {

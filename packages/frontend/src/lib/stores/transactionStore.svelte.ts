@@ -263,7 +263,7 @@ class TransactionStore {
 
   canSetUp(quote: Quote): boolean {
     return Boolean(
-      quote.wallet_setup && comparisonStore.isFresh(quote) && this.activeWallet(quote)
+      quote.wallet_setup && comparisonStore.isCurrent(quote) && this.activeWallet(quote)
     );
   }
 
@@ -287,12 +287,9 @@ class TransactionStore {
   private async assertContext(
     quote: Quote,
     provider: EIP1193Provider,
-    requireFresh = false,
     setup = false
   ): Promise<void> {
     const matches = () => (setup ? this.canSetUp(quote) : this.matches(quote));
-    if (requireFresh && !comparisonStore.isFresh(quote))
-      throw new Error("Quote expired. Refresh and review it again.");
     if (!matches() || walletStore.provider !== provider)
       throw new Error("Wallet or quote changed. Refresh quotes.");
     const [chain, accounts] = await Promise.all([
@@ -300,7 +297,6 @@ class TransactionStore {
       provider.request({ method: "eth_accounts" }),
     ]);
     if (
-      (requireFresh && !comparisonStore.isFresh(quote)) ||
       !matches() ||
       walletStore.provider !== provider ||
       parseWalletChainId(chain) !== quote.chainId ||
@@ -484,7 +480,7 @@ class TransactionStore {
           `${quote.provider} is unavailable after refreshing. Select and review another route.`
         );
       fresh = updated;
-    } else if (force || !comparisonStore.isFresh(quote)) {
+    } else if (force) {
       fresh = await comparisonStore.refreshProvider(quote);
     }
     const params = comparisonStore.params;
@@ -609,7 +605,7 @@ class TransactionStore {
           readBalance(provider, sender(quote), NATIVE_TOKEN),
         ]);
         if (native < fees.reserve) throw new Error("Insufficient gas balance for approval.");
-        await this.assertContext(quote, provider, true);
+        await this.assertContext(quote, provider);
         trade.progress.message =
           approved === "0".repeat(64)
             ? "Confirm the allowance reset in your wallet."
@@ -669,7 +665,7 @@ class TransactionStore {
       )
     );
     if (await setupIsReady(provider, setup, quote)) return;
-    await this.assertContext(quote, provider, true, true);
+    await this.assertContext(quote, provider, true);
     const hash = await provider.request({
       method: "eth_sendTransaction",
       params: [{ ...tx, gas: hex(gas) }],
@@ -694,7 +690,7 @@ class TransactionStore {
     const epoch = this.epoch;
     let reference: TransactionReference | undefined;
     try {
-      await this.assertContext(quote, provider, true, true);
+      await this.assertContext(quote, provider, true);
       try {
         const hash = await this.sendSetup(quote, setup, provider);
         if (hash) {
@@ -853,7 +849,7 @@ class TransactionStore {
       this.swapConfirmation = { routerName, quote };
       if (!(await confirmation)) return;
       trade.progress.message = "Checking allowance, balance, and gas…";
-      await this.assertContext(quote, provider, true);
+      await this.assertContext(quote, provider);
       const execution = quote.execution;
       if (!execution) throw new Error("Quote has no execution data. Refresh quotes.");
       await Promise.all([
@@ -879,7 +875,7 @@ class TransactionStore {
         this.requireTokenBalance(quote, provider),
         this.requireSwapAllowance(quote, provider, "Approval required. Token allowance changed."),
       ]);
-      await this.assertContext(quote, provider, true);
+      await this.assertContext(quote, provider);
       if (execution.deadline_timestamp !== undefined || execution.deadline_block !== undefined) {
         const head = await provider.request({
           method: "eth_getBlockByNumber",
@@ -894,8 +890,8 @@ class TransactionStore {
           (execution.deadline_block !== undefined &&
             quantity(block.number, "Block number") >= BigInt(execution.deadline_block))
         )
-          throw new Error("Quote expired. Refresh and review it again.");
-        await this.assertContext(quote, provider, true);
+          throw new Error("Swap deadline passed. Refresh quotes and review again.");
+        await this.assertContext(quote, provider);
       }
       trade.progress.message = "Confirm swap in your wallet.";
       this.swapStatus[key] = "pending";

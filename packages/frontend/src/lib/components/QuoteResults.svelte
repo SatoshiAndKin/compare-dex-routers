@@ -50,7 +50,6 @@
       walletConnected={walletStore.isConnected}
       stale={comparisonStore.venuePricesStale}
       dexRefreshing={comparisonStore.isLoading}
-      dexExpiresAt={comparisonStore.expiresAt}
       quoteRequestedAt={(quote) => comparisonStore.quoteRequestedAt(quote)}
       onReviewDex={(potentialElectric) => {
         if (potentialElectric && !transactionStore.busy && !comparisonStore.isLoading) {
@@ -74,18 +73,14 @@
           form="compare-form"
         />
       {/snippet}
-      {#snippet dexStatus(aged)}
+      {#snippet dexStatus()}
         <div class="quote-status" role="status" aria-label="Quote loading status">
           {#if comparisonStore.isLoading}
             {comparisonStore.quotes.length ? "Refreshing…" : "Loading provider prices…"}
           {:else if comparisonStore.isStale && !comparisonStore.error}
             Previous quote. Enter a valid trade to refresh.
-          {:else}
-            {#if aged}<span>Older quote</span>{/if}
-            {#if comparisonStore.quotes.length && !comparisonStore.recommendation}
-              {#if aged}<span aria-hidden="true"> · </span>{/if}
-              <span>{comparisonStore.recommendationReason ?? "No verified route"}</span>
-            {/if}
+          {:else if comparisonStore.quotes.length && !comparisonStore.recommendation}
+            <span>{comparisonStore.recommendationReason ?? "No verified route"}</span>
           {/if}
         </div>
       {/snippet}
