@@ -182,6 +182,23 @@ describe("unified quote contract", () => {
     expect(mocks.simulate).toHaveBeenCalledTimes(2);
   });
 
+  it("preserves wallet quotes when an opt-in access-list comparison is unavailable", async () => {
+    const regular = QuoteResponseSchema.parse((await call()).body);
+    const requested = QuoteResponseSchema.parse((await call({ compareAccessLists: "true" })).body);
+    expect(regular.quotes).toHaveLength(2);
+    expect(requested.quotes).toEqual(
+      regular.quotes.map((quote) => ({
+        ...quote,
+        access_list_comparison: null,
+      }))
+    );
+    expect(requested.recommendation).toBe(regular.recommendation);
+    const preview = QuoteResponseSchema.parse(
+      (await call({ sender: "", compareAccessLists: "true" })).body
+    );
+    expect(preview.quotes.every((quote) => quote.access_list_comparison === undefined)).toBe(true);
+  });
+
   it("ranks simulated output and retains the original quote", async () => {
     mocks.quotes.mockResolvedValue([
       quote("kyberswap", 1000000n, 2n * 10n ** 18n),

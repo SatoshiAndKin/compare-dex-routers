@@ -186,6 +186,14 @@
                   {quote.to_symbol}
                   <QuoteSimulation {quote} />
                   <QuoteCosts {quote} basis={comparisonStore.recommendationBasis} />
+                  {#if quote.access_list_comparison}
+                    <span class="provider-access-list">
+                      Gas without access list {quote.access_list_comparison.without_access_list_gas}
+                      · with access list {quote.access_list_comparison.with_access_list_gas}
+                    </span>
+                  {:else if quote.access_list_comparison === null}
+                    <span class="provider-access-list">Access-list comparison unavailable</span>
+                  {/if}
                 </button>
                 {#if surplusLabel}<span id={descriptionId} hidden>{surplusLabel}</span>{/if}
                 <PositiveSlippageWarning provider={quote.provider} />
@@ -279,6 +287,10 @@
     color: var(--text);
     border: 0;
     border-bottom: 1px solid var(--border-light);
+  }
+  .provider-access-list {
+    display: block;
+    color: var(--text-muted);
   }
   .quote-error {
     padding: 0.5rem 0;

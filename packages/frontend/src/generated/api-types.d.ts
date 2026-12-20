@@ -411,6 +411,15 @@ export interface components {
       }[];
       /** @description Swap execution gas units, excluding approvals */
       gas_used: string | null;
+      /** @description Matched swap gas comparison. Null when requested but no comparison could be verified. */
+      access_list_comparison?: {
+        block_number: string;
+        without_access_list_gas: string;
+        with_access_list_gas: string;
+        generated_access_list_gas: string | null;
+        /** @enum {string} */
+        variant: "generated" | "trimmed" | "addresses_only";
+      } | null;
       /** @description Remaining approval gas units; zero when unnecessary, null when unknown */
       approval_gas_used: string | null;
       /** @description Gas units for required wallet setup when the first trade is simulated, or the next setup step when only that step can be estimated */
@@ -627,6 +636,8 @@ export interface operations {
         amount: string;
         /** @description Keep an existing approval spender for the Flashprofits wallet workflow. */
         approvalSpender?: string;
+        /** @description Compare access-list gas for Ethereum wallet routes. Omit for regular quotes. */
+        compareAccessLists?: boolean;
         /** @description Quote mode. exactIn: specify input amount, get output amount. exactOut: specify desired output amount, get required input amount. */
         mode?: "exactIn" | "exactOut";
         /** @description Return and simulate only the named provider. */
@@ -688,6 +699,8 @@ export interface operations {
         sender?: string;
         /** @description Keep an existing approval spender for the Flashprofits wallet workflow. */
         approvalSpender?: string;
+        /** @description Compare access-list gas for Ethereum wallet routes. Omit for regular quotes. */
+        compareAccessLists?: boolean;
         /** @description Quote mode. exactIn: specify input amount, get output amount. exactOut: specify desired output amount, get required input amount. */
         mode?: "exactIn" | "exactOut";
         /** @description Return and simulate only the named provider. */

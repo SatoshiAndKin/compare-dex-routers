@@ -101,6 +101,19 @@ const QuoteSchema = z.object({
     .nullable(),
   blocked_tokens: z.array(BlockDetailsSchema).optional(),
   gas_used: quantity.nullable().describe("Swap execution gas units, excluding approvals"),
+  access_list_comparison: z
+    .object({
+      block_number: quantity,
+      without_access_list_gas: quantity,
+      with_access_list_gas: quantity,
+      generated_access_list_gas: quantity.nullable(),
+      variant: z.enum(["generated", "trimmed", "addresses_only"]),
+    })
+    .nullable()
+    .optional()
+    .describe(
+      "Matched swap gas comparison. Null when requested but no comparison could be verified."
+    ),
   approval_gas_used: quantity
     .nullable()
     .describe("Remaining approval gas units; zero when unnecessary, null when unknown"),

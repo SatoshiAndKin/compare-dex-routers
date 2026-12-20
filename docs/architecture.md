@@ -400,3 +400,23 @@ The API rejects disabled and view-only Coinbase markets, including public
 mobile trading is unverified and links to Coinbase's app guidance.
 The quote links to its Coinbase Advanced market and lets users copy the exact
 market pair for search if Coinbase opens without selecting it.
+
+### Access-list gas comparison
+
+For an Ethereum wallet quote, select **Compare access-list gas** or send
+`compareAccessLists=true` to `GET /quote`. Open **Provider results and
+failures** to see the gas for each swap with and without an access list.
+Open the selected route's **Details** to see its gas difference. The
+comparison includes the access-list charge. It excludes approval and setup gas.
+
+The API replays the same swap and its approval and setup sequence against the
+same parent block. It checks transaction status, balance probes, and transfer
+logs before it reports a result. It tests the RPC-generated list, a list
+trimmed for already-warm addresses, and an addresses-only list when the other
+lists fail to save gas. The API reports the lowest gas among verified lists.
+Quote ranking and wallet transactions continue to use the original simulation.
+
+The configured Ethereum RPC must support `eth_simulateV1`, Geth-style
+`debug_traceCall` state diffs, and `eth_createAccessList` with state overrides.
+If the comparison cannot complete or cannot verify settlement, the route
+shows **Unavailable** and keeps its original quote.
