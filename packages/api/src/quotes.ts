@@ -10,6 +10,7 @@ import {
 import { formatUnits, parseUnits, type Address } from "viem";
 import {
   getClient,
+  getRpcUrl,
   getSpandexConfig,
   getTokenDecimals,
   getTokenSymbol,
@@ -21,6 +22,7 @@ import { logger } from "./logger.js";
 import { InvalidQuoteAmount, type QuoteParams } from "./quote.js";
 import type { QuoteResponse, QuoteResult, ProviderFailure } from "./quote-response.js";
 import { redact, redactText } from "./redaction.js";
+import { captureSwapSimulation, type AccessListResult } from "./access-list-comparison.js";
 import { createApprovalGasEstimator } from "./approval-gas.js";
 import type { BlockedTokenlistSnapshot, BlockDetails } from "./blocked-tokenlist.js";
 import { fetchZeroXPrice, logZeroXFailure, type ZeroXPrice } from "./zero-x-price.js";
@@ -55,6 +57,7 @@ type PricedQuote = ProviderQuote & {
   simulation: QuoteSimulation | null;
   simulationReason: string | null;
   preview: boolean;
+  compareAccessList?: () => Promise<AccessListResult | null>;
 };
 
 function usable(quote: ProviderQuote, minimumOutput: bigint): boolean {
@@ -106,6 +109,8 @@ async function requestQuotes(
   const exactOutput = swap.mode === "targetOut" ? swap.outputAmount : null;
   const minimumOutput = exactOutput ?? 1n;
   const preview = !params.sender;
+  const compareWalletGas = params.chainId === 1 && !preview;
+  const comparison = compareWalletGas ? { rpcUrl: getRpcUrl(params.chainId), signal } : undefined;
   const simulationReason = preview ? "Preview quote; wallet simulation not run." : null;
   const deadline = config.options.deadlineMs ?? 10_000;
   const flashprofitsUrl = swap.chainId === 1 ? process.env.FLASHPROFITS_BASE_URL : undefined;
@@ -124,7 +129,8 @@ async function requestQuotes(
           preview ? undefined : client,
           params.maxHops,
           flashprofitsProvider,
-          params.approvalSpender
+          params.approvalSpender,
+          comparison
         )
       : null;
   const indicativePrice =
@@ -139,7 +145,9 @@ async function requestQuotes(
           signal,
           preview ? undefined : client,
           params.maxHops,
-          veloraProvider
+          veloraProvider,
+          undefined,
+          comparison
         ).then(([quote]) => quote)
       : null;
   const baseConfig = preview ? previewConfig : config;
@@ -167,7 +175,19 @@ async function requestQuotes(
               if (preview || !usable(quote, minimumOutput))
                 return { ...quote, simulation: null, simulationReason, preview };
               try {
-                const simulated = await simulateQuote({ client, swap, quote });
+                const captured =
+                  comparison && quote.success
+                    ? captureSwapSimulation(
+                        client,
+                        { ...quote.txData, from: swap.swapperAccount },
+                        comparison
+                      )
+                    : undefined;
+                const simulated = await simulateQuote({
+                  client: captured?.client ?? client,
+                  swap,
+                  quote,
+                });
                 const simulation = simulated.simulation;
                 if (simulation.success && simulation.outputAmount < minimumOutput)
                   return {
@@ -179,7 +199,16 @@ async function requestQuotes(
                     simulationReason: null,
                     preview: false,
                   };
-                return { ...quote, simulation, simulationReason: null, preview: false };
+                return {
+                  ...quote,
+                  simulation,
+                  simulationReason: null,
+                  preview,
+                  ...(captured &&
+                    simulation.success && {
+                      compareAccessList: () => captured.compare(simulation.gasUsed),
+                    }),
+                };
               } catch (error) {
                 return {
                   ...quote,
@@ -276,14 +305,27 @@ async function requestQuotes(
           exactOutput !== null && quote.simulation?.success && "walletSimulation" in quote
             ? (quote.walletSimulation?.inputAmount ?? quote.inputAmount)
             : quote.inputAmount;
-        const [quoteBlock, approvalGasUsed] = await Promise.all([
+        const [quoteBlock, approvalGasUsed, accessListComparison] = await Promise.all([
           metadata.quoteBlock(pricingBlockNumber(quote)),
           "walletSimulation" in quote && quote.simulation?.success
             ? quote.simulation.approvalGasUsed
             : quote.preview || !("txData" in quote)
               ? null
               : approvalGas(quote),
+          quote.compareAccessList?.(),
         ]);
+        const execution =
+          "walletExecution" in quote
+            ? (quote.walletExecution ?? null)
+            : params.sender && !quote.preview && "txData" in quote && quote.simulation?.success
+              ? {
+                  to: quote.txData.to,
+                  data: quote.txData.data,
+                  value: (quote.txData.value ?? 0n).toString(),
+                  approval: isNativeToken(swap.inputToken) ? null : (quote.approval ?? null),
+                }
+              : null;
+        const selectedList = accessListComparison?.selected;
         return {
           chainId: params.chainId,
           from: params.from,
@@ -323,24 +365,20 @@ async function requestQuotes(
               ? redactText(quote.simulation.error.message)
               : quote.simulationReason,
           execution:
-            "walletExecution" in quote
-              ? (quote.walletExecution ?? null)
-              : params.sender && !quote.preview && "txData" in quote && quote.simulation?.success
-                ? {
-                    to: quote.txData.to,
-                    data: quote.txData.data,
-                    value: (quote.txData.value ?? 0n).toString(),
-                    approval: isNativeToken(swap.inputToken) ? null : (quote.approval ?? null),
-                  }
-                : null,
+            execution && selectedList ? { ...execution, access_list: selectedList } : execution,
           ...("wallet_setup" in quote && { wallet_setup: quote.wallet_setup }),
           ...("wallet_setup_error" in quote && { wallet_setup_error: quote.wallet_setup_error }),
           route: quote.route ?? null,
           ...(routeBlocks.has(quote) ? { blocked_tokens: routeBlocks.get(quote) } : {}),
           gas_used:
             quote.simulation?.success && quote.simulation.gasUsed && quote.simulation.gasUsed > 0n
-              ? quote.simulation.gasUsed.toString()
+              ? selectedList && accessListComparison
+                ? accessListComparison.comparison.with_access_list_gas
+                : quote.simulation.gasUsed.toString()
               : null,
+          ...(compareWalletGas && {
+            access_list_comparison: accessListComparison?.comparison ?? null,
+          }),
           gas_price_gwei: null,
           approval_gas_used: approvalGasUsed?.toString() ?? null,
           ...("setupGasUsed" in quote && {

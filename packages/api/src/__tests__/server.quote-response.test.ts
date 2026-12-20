@@ -182,6 +182,49 @@ describe("unified quote contract", () => {
     expect(mocks.simulate).toHaveBeenCalledTimes(2);
   });
 
+  it("preserves wallet gas when an automatic access-list comparison is unavailable", async () => {
+    const wallet = QuoteResponseSchema.parse((await call()).body);
+    expect(wallet.quotes).toHaveLength(2);
+    expect(wallet.quotes.every((quote) => quote.access_list_comparison === null)).toBe(true);
+    expect(wallet.quotes.every((quote) => quote.gas_used === "10000")).toBe(true);
+    const preview = QuoteResponseSchema.parse((await call({ sender: "" })).body);
+    expect(preview.quotes.every((quote) => quote.access_list_comparison === undefined)).toBe(true);
+  });
+
+  it("recommends the route with the better verified after-gas fill and includes its access list", async () => {
+    const helper = await import("../access-list-comparison.js");
+    const entries = [{ address: ROUTER, storageKeys: [] }];
+    mocks.quotes.mockResolvedValue([
+      quote("kyberswap", 1000000n, 10n ** 18n + 1n),
+      { ...quote("curve"), txData: { to: ROUTER, data: "0x1234", value: 0n } },
+    ]);
+    const capture = vi.spyOn(helper, "captureSwapSimulation").mockImplementation((client, tx) => ({
+      client,
+      compare: async () =>
+        tx.data === "0x1234"
+          ? {
+              comparison: {
+                block_number: "101",
+                without_access_list_gas: "10000",
+                with_access_list_gas: "9500",
+                generated_access_list_gas: "9500",
+                variant: "generated",
+              },
+              selected: { entries, gas_limit: "11400" },
+            }
+          : null,
+    }));
+    try {
+      const wallet = QuoteResponseSchema.parse((await call()).body);
+      expect(wallet.recommendation).toBe("curve");
+      expect(wallet.quotes[0]?.gas_used).toBe("9500");
+      expect(wallet.quotes[0]?.execution?.access_list).toEqual({ entries, gas_limit: "11400" });
+      expect(wallet.quotes[1]?.execution?.access_list).toBeUndefined();
+    } finally {
+      capture.mockRestore();
+    }
+  });
+
   it("ranks simulated output and retains the original quote", async () => {
     mocks.quotes.mockResolvedValue([
       quote("kyberswap", 1000000n, 2n * 10n ** 18n),

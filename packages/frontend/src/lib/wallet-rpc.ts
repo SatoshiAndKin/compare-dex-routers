@@ -50,6 +50,8 @@ export interface WalletTransaction {
   to: string;
   data: string;
   value: string;
+  type?: "0x1";
+  accessList?: Array<{ address: string; storageKeys: string[] }>;
 }
 const oracle = "0x420000000000000000000000000000000000000F";
 const feeAbi = [

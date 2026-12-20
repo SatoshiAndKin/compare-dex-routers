@@ -20,6 +20,11 @@ import {
   type WalletBinding,
 } from "./flashprofits-wallet.js";
 import { simulateFlashprofitsTrade } from "./flashprofits-simulation.js";
+import {
+  captureSwapSimulation,
+  type AccessListComparisonOptions,
+  type AccessListResult,
+} from "./access-list-comparison.js";
 import { logger } from "./logger.js";
 import { recordFlashprofitsRequest } from "./metrics.js";
 
@@ -117,6 +122,7 @@ export type FlashprofitsPrice<QuoteProvider extends string = Provider> = {
   wallet_setup_error?: string;
   walletExecution?: NonNullable<QuoteResult["execution"]>;
   walletSimulationError?: Error;
+  compareAccessList?: () => Promise<AccessListResult | null>;
   walletSimulation?: {
     gasUsed: bigint;
     approvalGasUsed: bigint;
@@ -132,7 +138,8 @@ async function price(
   swap: SwapParams,
   client: PublicClient | undefined,
   wallet: WalletBinding | null | undefined,
-  estimateSetup: (step: WalletSetup) => Promise<bigint | null>
+  estimateSetup: (step: WalletSetup) => Promise<bigint | null>,
+  comparison?: AccessListComparisonOptions
 ): Promise<FlashprofitsPrice | FlashprofitsFailure> {
   if (result.status === "unavailable") {
     const reason =
@@ -217,9 +224,12 @@ async function price(
           deadlineBlock === undefined ? undefined : BigInt(deadlineBlock)
         );
     if (!tx) return quote;
+    const captured = comparison
+      ? captureSwapSimulation(client, { ...tx, from: swap.swapperAccount }, comparison)
+      : undefined;
     const simulationStarted = performance.now();
     const simulation = await simulateFlashprofitsTrade({
-      client,
+      client: captured?.client ?? client,
       swap,
       tx,
       inputAmount: funding,
@@ -238,6 +248,7 @@ async function price(
     );
     const priced = {
       ...quote,
+      ...(captured && { compareAccessList: () => captured.compare(simulation.gasUsed) }),
       walletSimulation: {
         gasUsed: simulation.gasUsed,
         approvalGasUsed: simulation.approvalGasUsed,
@@ -457,7 +468,8 @@ export async function fetchFlashprofitsPrices(
   client?: PublicClient,
   maxHops?: number,
   onlyProvider?: Provider,
-  approvalSpender?: string
+  approvalSpender?: string,
+  comparison?: AccessListComparisonOptions
 ): Promise<Array<FlashprofitsPrice | FlashprofitsFailure>> {
   try {
     const resolveWallet = (guarded = swap.mode === "targetOut") =>
@@ -655,7 +667,8 @@ export async function fetchFlashprofitsPrices(
             swap,
             client,
             binding,
-            estimateSetup
+            estimateSetup,
+            comparison
           );
           if (
             approvalSpender &&

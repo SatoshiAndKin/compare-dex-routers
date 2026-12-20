@@ -251,7 +251,9 @@
                 data: route.execution.data,
                 value: hex(route.execution.value),
               },
-              gasMargin(BigInt(route.gas_used))
+              route.execution.access_list
+                ? BigInt(route.execution.access_list.gas_limit)
+                : gasMargin(BigInt(route.gas_used))
             )
           ).reserve;
         }

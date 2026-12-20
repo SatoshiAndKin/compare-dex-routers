@@ -7,6 +7,7 @@ extendZodWithOpenApi(z);
 const address = z.string().regex(/^0x[a-fA-F0-9]{40}$/);
 const quantity = z.string().regex(/^\d+$/);
 const nativeValue = z.string().nullable();
+const storageKey = z.string().regex(/^0x[a-fA-F0-9]{64}$/);
 
 const UsdConversionSchema = z.object({
   native_price_usd: z.string(),
@@ -55,6 +56,13 @@ const QuoteSchema = z.object({
       deadline_block: z.number().int().positive().optional(),
       deadline_timestamp: z.number().int().positive().optional(),
       approval_reset: z.literal(true).optional(),
+      access_list: z
+        .object({
+          entries: z.array(z.object({ address, storageKeys: z.array(storageKey) })).min(1),
+          gas_limit: quantity,
+        })
+        .optional()
+        .describe("Access list and gas limit verified for the selected swap transaction."),
       wallet_simulation: z
         .object({ effects: z.string(), gas: quantity, gas_price: quantity })
         .optional(),
@@ -101,6 +109,19 @@ const QuoteSchema = z.object({
     .nullable(),
   blocked_tokens: z.array(BlockDetailsSchema).optional(),
   gas_used: quantity.nullable().describe("Swap execution gas units, excluding approvals"),
+  access_list_comparison: z
+    .object({
+      block_number: quantity,
+      without_access_list_gas: quantity,
+      with_access_list_gas: quantity,
+      generated_access_list_gas: quantity.nullable(),
+      variant: z.enum(["generated", "trimmed", "addresses_only"]),
+    })
+    .nullable()
+    .optional()
+    .describe(
+      "Matched Ethereum wallet swap gas comparison. Null when no comparison could be verified."
+    ),
   approval_gas_used: quantity
     .nullable()
     .describe("Remaining approval gas units; zero when unnecessary, null when unknown"),

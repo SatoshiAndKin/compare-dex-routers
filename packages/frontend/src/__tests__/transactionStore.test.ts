@@ -329,6 +329,25 @@ describe("quote-bound wallet actions", () => {
     ]);
   });
 
+  it("sends the refreshed quote's verified access list and gas limit", async () => {
+    allowance = 100000000n;
+    const entries = [{ address: ROUTER, storageKeys: [`0x${"0".repeat(64)}`] }];
+    const initial = current();
+    const fresh = makeQuote({
+      gas_used: "99000",
+      execution: { ...makeQuote().execution!, access_list: { entries, gas_limit: "118800" } },
+    });
+    get.mockResolvedValueOnce({ data: { ...makeComparison(), quotes: [fresh] } });
+    const pending = transactions.swap("spandex", initial);
+    await confirmation();
+    transactions.confirmSwap();
+    await pending;
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]?.[0].params).toEqual([
+      expect.objectContaining({ accessList: entries, type: "0x1", gas: "0x1d010" }),
+    ]);
+  });
+
   it("adds the normal gas margin to another provider's measured gas", async () => {
     allowance = 100000000n;
     const pending = transactions.swap("spandex", current({ gas_used: "120001" }));

@@ -352,6 +352,14 @@ export interface components {
         deadline_timestamp?: number;
         /** @enum {boolean} */
         approval_reset?: true;
+        /** @description Access list and gas limit verified for the selected swap transaction. */
+        access_list?: {
+          entries: {
+            address: string;
+            storageKeys: string[];
+          }[];
+          gas_limit: string;
+        };
         wallet_simulation?: {
           effects: string;
           gas: string;
@@ -411,6 +419,15 @@ export interface components {
       }[];
       /** @description Swap execution gas units, excluding approvals */
       gas_used: string | null;
+      /** @description Matched Ethereum wallet swap gas comparison. Null when no comparison could be verified. */
+      access_list_comparison?: {
+        block_number: string;
+        without_access_list_gas: string;
+        with_access_list_gas: string;
+        generated_access_list_gas: string | null;
+        /** @enum {string} */
+        variant: "generated" | "trimmed" | "addresses_only";
+      } | null;
       /** @description Remaining approval gas units; zero when unnecessary, null when unknown */
       approval_gas_used: string | null;
       /** @description Gas units for required wallet setup when the first trade is simulated, or the next setup step when only that step can be estimated */

@@ -17,6 +17,24 @@
     usdConversion = null,
     open = $bindable(false),
   }: Props = $props();
+  const accessListFields = $derived.by(() => {
+    const comparison = quote.access_list_comparison;
+    if (comparison === undefined) return [];
+    if (!comparison) return [["Access-list comparison", "Unavailable"]];
+    const gasDelta =
+      BigInt(comparison.without_access_list_gas) - BigInt(comparison.with_access_list_gas);
+    return [
+      ["Gas without access list", comparison.without_access_list_gas],
+      ["Gas with access list", comparison.with_access_list_gas],
+      ...(quote.execution
+        ? [["Swap uses", quote.execution.access_list ? "Access list" : "No access list"]]
+        : []),
+      [
+        "Access-list gas difference",
+        gasDelta === 0n ? "No change" : gasDelta > 0n ? `${gasDelta} saved` : `${-gasDelta} extra`,
+      ],
+    ];
+  });
   const fields = $derived(
     [
       ["From", `${quote.from_symbol} ${quote.from}`],
@@ -37,6 +55,7 @@
       ["Approval Token", quote.execution?.approval?.token],
       ["Approval Spender", quote.execution?.approval?.spender],
       ["Swap Gas Units", quote.gas_used],
+      ...accessListFields,
       ["Required Approval Gas Units", quote.approval_gas_used],
       [
         quote.gas_used === null ? "Next Setup Gas Units" : "Deployment Gas Units",

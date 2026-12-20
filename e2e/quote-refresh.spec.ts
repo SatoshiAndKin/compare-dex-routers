@@ -486,3 +486,86 @@ test("slow balance reads settle without restarting their own effect", async ({ p
   await expect(page.locator(".quote-results")).toHaveAttribute("aria-busy", "false");
   expect(reads).toBe(2);
 });
+
+test("shows the automatic access-list choice and keeps swap controls in place during refresh", async ({
+  page,
+}) => {
+  const requestStarted = deferred<boolean>();
+  const release = deferred<boolean>();
+  let delay = false;
+  await fixture(page, async (comparison) => {
+    const first = comparison.quotes[0];
+    if (!first?.sender || !first.execution) return;
+    if (delay) {
+      requestStarted.resolve(true);
+      await release.promise;
+    }
+    first.gas_used = "172000";
+    first.execution.access_list = {
+      entries: [{ address: first.execution.to, storageKeys: [] }],
+      gas_limit: "206400",
+    };
+    comparison.quotes[0].access_list_comparison = {
+      block_number: "26669580",
+      without_access_list_gas: "180000",
+      with_access_list_gas: "172000",
+      generated_access_list_gas: "175000",
+      variant: "trimmed",
+    };
+    if (comparison.quotes[1]) comparison.quotes[1].access_list_comparison = null;
+  });
+  await installWallet(
+    page,
+    1,
+    SENDER,
+    async (method, params) => {
+      if (method === "eth_call")
+        return (params[0] as { data: string }).data.startsWith("0x70a08231")
+          ? "0x11e1a300"
+          : `0x${"f".repeat(64)}`;
+      if (method === "eth_getBalance") return "0x8ac7230489e80000";
+      if (method === "eth_gasPrice") return "0x4a817c800";
+      throw new Error(`Unexpected wallet method: ${method}`);
+    },
+    true
+  );
+
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  const route = page.getByRole("region", { name: "Selected DEX route" });
+  const swap = route.getByRole("button", { name: "Execute swap" });
+  const position = () =>
+    swap.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        x: rect.x + window.scrollX,
+        y: rect.y + window.scrollY,
+        width: rect.width,
+        height: rect.height,
+      };
+    });
+  await expect(swap).toBeEnabled();
+  await expect(page.getByRole("checkbox", { name: "Compare access-list gas" })).toHaveCount(0);
+  const before = await position();
+  delay = true;
+  const requested = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === "/api/quote" && !!url.searchParams.get("sender");
+  });
+  await page.getByRole("button", { name: "Refresh DEX quotes" }).click();
+  const request = await requested;
+  expect(new URL(request.url()).searchParams.has("compareAccessLists")).toBe(false);
+  await requestStarted.promise;
+  expect(await position()).toEqual(before);
+  release.resolve(true);
+
+  await route.getByRole("button", { name: "Details", exact: true }).click();
+  await expect(route.getByText("8000 saved", { exact: true })).toBeVisible();
+  await expect(route.getByText("Access list", { exact: true })).toBeVisible();
+  await page.getByText(/Provider results and failures/).click();
+  await expect(page.getByRole("button", { name: "Select 0x" })).toContainText(
+    "Gas without access list 180000 · with access list 172000"
+  );
+  await expect(page.getByRole("button", { name: "Select curve" })).toContainText(
+    "Access-list comparison unavailable"
+  );
+});
