@@ -230,20 +230,19 @@ submission.
 The guarded Exact Output path requires the requested minimum wallet receipt and caps input spend.
 The wallet keeps any extra output and receives unused funding.
 Each provider can start simulation as soon as its quote arrives. The server returns the original
-quoted output and the simulated output in the same response. A fresh wallet result can go
-through confirmation without a new simulation. Indicated prices are still visible when every
-wallet simulation fails, and the response has no recommended route.
+quoted output and the simulated output in the same response. Indicated prices are still
+visible when every wallet simulation fails, and the response has no recommended route.
 
 1. The browser loads the SPA from nginx.
 2. Config, preferences, or URL parameters select token addresses. Comparison waits for actual token decimals.
-3. The SPA requests `/api/quote`. An expired wallet quote refreshes only its provider during a trade workflow. Vite or Traefik strips `/api` before forwarding it.
+3. The SPA requests `/api/quote`. Vite or Traefik strips `/api` before forwarding it.
 4. The API builds one Spandex provider set, including Curve when enabled. All providers use the same request parameters and simulation rules.
 5. The API filters failed quotes and simulations, formats the common `Quote` schema, and computes the recommendation using exact integer arithmetic and the chain's native asset.
 6. The SPA displays one recommended quote and an expandable list of provider results and failures. A request sequence prevents older responses from changing current state.
    The optional positive-slippage filter removes providers flagged for retaining surplus from the
    browser's results. It keeps the server's ranking order among the remaining quotes and still
    requires simulation for wallet recommendations. The browser saves the setting locally.
-7. A preview has no execution data. Connecting a wallet obtains a fresh quote for that account.
+7. A preview has no execution data. Connecting a wallet obtains a quote for that account.
 8. Approval and swap operations check the current quote, form, provider, account, chain, and allowance before sending through the wallet RPC. Context changes cancel confirmation. Swap refreshes the selected provider before confirmation. The main quote list shows the age of the comparison and offers a manual refresh.
 
 ## Deployment
@@ -317,11 +316,10 @@ and replace results together. Account and trade changes invalidate both balance
 and quote work, including requests without a sender. Balance eligibility changes
 can refresh prices without releasing the chosen approval/swap provider.
 
-Approval and swap pause periodic refresh and retain the selected provider. When a
-matching wallet quote is already loading, the action uses that request. Otherwise
-it starts a wallet request and replaces a pending preview if necessary. Swap review
-opens immediately and enables confirmation
-when the fresh quote arrives. Approval refreshes again after its receipt. A preview
+Approval and swap retain the selected provider. Approval can use a matching wallet
+request that is already loading and refreshes the selected route after its receipt.
+Clicking Swap requests a new quote from the selected provider. Swap review opens
+immediately and enables confirmation when that quote passes verification. A preview
 or failed simulation cannot continue that workflow. After confirmation,
 the wallet store rechecks actual balances, allowances, account, network, and fresh
 fees and estimates gas for the exact transaction. It sets a limit 20% above the
@@ -380,7 +378,7 @@ when their prices tie.
 The DEX age uses the displayed quote's pricing block timestamp. When the provider
 omits its pricing block, the API uses the chain head observed when the comparison
 started. If a block lookup fails, the age uses the time the browser requested
-that quote. The wallet freshness check uses a separate timer.
+that quote. The display age is informational.
 The selected DEX route and its wallet controls follow below the comparison.
 Its quoted amounts remain visible in the swap form. Each venue card uses one
 quote to calculate both rate directions.
@@ -391,9 +389,9 @@ transfer costs. The browser sends the default Coinbase taker fee unless the user
 saves a different rate. An explicitly empty rate omits the fee. The Coinbase card
 states whether the estimate includes a fee.
 The star marks the best price among the displayed quotes for the current trade.
-The cards mark older quotes and continue to compare their prices until the user
-refreshes them. Quotes invalidated by input changes and failed quotes are
-excluded. Approval and swap still use the transaction freshness checks.
+The cards continue to compare displayed prices until the user refreshes them.
+Input changes and failed simulations exclude a quote from the wallet workflow.
+The connected chain still enforces the transaction deadlines.
 
 The API rejects disabled and view-only Coinbase markets, including public
 `is_disabled` and `view_only` flags. The Coinbase info popover explains that

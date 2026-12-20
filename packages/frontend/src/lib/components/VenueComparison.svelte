@@ -20,7 +20,6 @@
     walletConnected = false,
     stale,
     dexRefreshing = false,
-    dexExpiresAt,
     quoteRequestedAt,
     dexRefresh,
     dexStatus,
@@ -33,10 +32,9 @@
     walletConnected?: boolean;
     stale: boolean;
     dexRefreshing?: boolean;
-    dexExpiresAt: number;
     quoteRequestedAt?: (quote: Quote) => number | null;
     dexRefresh?: Snippet<[number, number | null]>;
-    dexStatus?: Snippet<[boolean]>;
+    dexStatus?: Snippet;
     dex?: Snippet<[string | null]>;
     onReviewDex?: (potentialElectric: boolean) => boolean;
   } = $props();
@@ -54,7 +52,6 @@
   let overviewHeight = $state(0);
   let selectedRoute = $state<HTMLElement | null>(null);
   let lastDexQuote = $state.raw<Quote | null>(null);
-  const dexAged = $derived(dexExpiresAt > 0 && now >= dexExpiresAt);
   const coinbaseAged = $derived(result !== null && now >= Date.parse(result.expires_at));
   const overviewPending = $derived(stale || dexRefreshing || loading);
 
@@ -450,7 +447,7 @@
           {#if bestDex && dex}<a class="trade-link" href="#selected-dex-route" onclick={reviewDex}>
               Review DEX route ↓
             </a>{/if}
-          {@render dexStatus?.(dexAged && !stale && bestDex !== null)}
+          {@render dexStatus?.()}
         </div>
       </section>
       {#if params}

@@ -28,7 +28,6 @@ function current(overrides: Parameters<typeof makeQuote>[0] = {}) {
     mode: quote.mode,
     sender: quote.sender ?? undefined,
   };
-  Reflect.set(comparisonStore, "updatedAt", Date.now());
   return comparisonStore.quotes[0]!;
 }
 function sent() {
@@ -305,7 +304,7 @@ describe("quote-bound wallet actions", () => {
     expect(comparisonStore.workflowProvider).toBeNull();
     expect(walletStore.messageTransaction).toEqual({ chainId: 1, hash: HASH });
   });
-  it("refreshes even a fresh result and sends the exact tested gas", async () => {
+  it("refreshes the selected route and sends the exact tested gas", async () => {
     allowance = 100000000n;
     const execution = makeQuote().execution!;
     const quote = current({
@@ -402,7 +401,6 @@ describe("quote-bound wallet actions", () => {
     const response = deferred<{ data: ReturnType<typeof makeComparison>; response: Response }>();
     get.mockReturnValueOnce(response.promise);
     const quote = current();
-    Reflect.set(comparisonStore, "updatedAt", 0);
     const pending = transactions.swap("0x", quote);
     expect(transactions.swapConfirmation?.refreshing).toBe(true);
     transactions.confirmSwap();
@@ -587,7 +585,6 @@ describe("quote-bound wallet actions", () => {
       response: new Response(),
     });
     const quote = current();
-    Reflect.set(comparisonStore, "updatedAt", 0);
     const pending = transactions.swap("0x", quote);
     await confirmation();
     expect(transactions.swapConfirmation?.quote.execution?.data).toBe("0x1234");
@@ -601,9 +598,8 @@ describe("quote-bound wallet actions", () => {
       response: new Response(),
     });
     request.mockClear();
-    const expired = current();
-    Reflect.set(comparisonStore, "updatedAt", 0);
-    await transactions.swap("0x", expired);
+    const selected = current();
+    await transactions.swap("0x", selected);
     expect(sent()).toEqual([]);
     expect(walletStore.message).toContain("0x is unavailable");
     expect(comparisonStore.workflowProvider).toBe("0x");
@@ -634,7 +630,7 @@ describe("quote-bound wallet actions", () => {
       expect(sent()).toEqual([]);
     }
   );
-  it("blocks an expired confirmation even after wallet checks pass", async () => {
+  it("allows confirmation after the displayed quote passes 30 seconds", async () => {
     allowance = 100000000n;
     const pending = transactions.swap("0x", current());
     await confirmation();
@@ -642,14 +638,13 @@ describe("quote-bound wallet actions", () => {
     vi.spyOn(Date, "now").mockReturnValue(now + 31000);
     transactions.confirmSwap();
     await pending;
-    expect(sent()).toEqual([]);
-    expect(walletStore.message).toContain("expired");
+    expect(sent()).toHaveLength(1);
+    expect(get).toHaveBeenCalledTimes(1);
   });
 });
 
-it("retains the selected provider and blocks sending when its wallet refresh fails simulation", async () => {
+it("retains the selected provider and blocks a swap when its refreshed quote fails simulation", async () => {
   const quote = current({ provider: "curve" });
-  Reflect.set(comparisonStore, "updatedAt", 0);
   get.mockResolvedValue({
     data: makeComparison({
       quotes: [
@@ -664,14 +659,14 @@ it("retains the selected provider and blocks sending when its wallet refresh fai
     }),
     response: new Response(),
   });
-  await transactions.approve("curve", quote);
+  await transactions.swap("curve", quote);
   expect(comparisonStore.workflowProvider).toBe("curve");
   expect(comparisonStore.activeQuote?.simulation_status).toBe("failed");
   expect(sent()).toEqual([]);
   expect(transactions.matches(comparisonStore.activeQuote!)).toBe(false);
 });
 
-it("blocks sending an expired venue quote within the browser freshness window", async () => {
+it("blocks sending after the venue contract deadline", async () => {
   allowance = 100000000n;
   const quote = current({ execution: { ...makeQuote().execution!, deadline_timestamp: 100 } });
   const wallet = request.getMockImplementation()!;
