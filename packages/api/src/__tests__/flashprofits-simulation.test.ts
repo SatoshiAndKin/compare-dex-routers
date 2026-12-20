@@ -264,19 +264,25 @@ describe("Flashprofits wallet simulation", () => {
     );
   });
 
-  it("retries only gas at the same pinned block when AmountFlow nearly exhausts its gas", async () => {
-    const { simulation, simulateBlocks } = fixture({
-      failedTradeGas: 4_708_891n,
-      nativeBalance: 6_000_000n,
-    });
-    await expect(simulation).resolves.toMatchObject({ gas: 6_000_000n, received: 30n });
-    expect(simulateBlocks).toHaveBeenCalledTimes(2);
-    const [first, retry] = simulateBlocks.mock.calls.map(([args]) => args);
-    const calls = first.blocks[0].calls.map((call: { gas?: bigint }) =>
-      call.gas === 5_000_000n ? { ...call, gas: 6_000_000n } : call
-    );
-    expect(retry).toEqual({ ...first, blocks: [{ calls }] });
-  });
+  it.each([
+    [6_000_000n, 6_000_000n],
+    [20_000_000n, 12_000_000n],
+  ])(
+    "retries only gas at the same pinned block with wallet balance %s",
+    async (nativeBalance, retryGas) => {
+      const { simulation, simulateBlocks } = fixture({
+        failedTradeGas: 4_708_891n,
+        nativeBalance,
+      });
+      await expect(simulation).resolves.toMatchObject({ gas: retryGas, received: 30n });
+      expect(simulateBlocks).toHaveBeenCalledTimes(2);
+      const [first, retry] = simulateBlocks.mock.calls.map(([args]) => args);
+      const calls = first.blocks[0].calls.map((call: { gas?: bigint }) =>
+        call.gas === 5_000_000n ? { ...call, gas: retryGas } : call
+      );
+      expect(retry).toEqual({ ...first, blocks: [{ calls }] });
+    }
+  );
 
   it.each([
     { failedTradeGas: 4_000_000n },
