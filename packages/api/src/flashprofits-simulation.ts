@@ -16,7 +16,7 @@ import type { flashprofitsTransaction } from "./flashprofits-wallet.js";
 
 const native = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 const WALLET_TRADE_GAS_LIMIT = 5_000_000n;
-const AMOUNT_FLOW_RETRY_GAS_LIMIT = 8_000_000n;
+const AMOUNT_FLOW_RETRY_GAS_LIMIT = 12_000_000n;
 const multicall = "0xca11bde05977b3631167028862be2a173976ca11";
 const balanceAbi = parseAbi(["function getEthBalance(address owner) view returns (uint256)"]);
 const approvalTopic = keccak256(stringToHex("Approval(address,address,uint256)"));
