@@ -25,6 +25,7 @@ function fixture({
   intermediateDelta,
   allowIntermediateRefunds = false,
   failedTradeGas,
+  tradeGasUsed = 21_000n,
   nativeBalance = 10n ** 18n,
 }: {
   coldCap?: bigint;
@@ -42,6 +43,7 @@ function fixture({
   intermediateDelta?: bigint;
   allowIntermediateRefunds?: boolean;
   failedTradeGas?: bigint;
+  tradeGasUsed?: bigint;
   nativeBalance?: bigint;
 } = {}) {
   const log = {
@@ -111,7 +113,7 @@ function fixture({
     account === proxy ? [balance(40n), balance(1n), balance(2n), balance(3n)] : [];
   const calls = [
     ...deployments,
-    balance(100_000n),
+    balance(79_000n + tradeGasUsed),
     balance(20n),
     balance(0n),
     ...(intermediateDelta === undefined ? [] : [balance(20n)]),
@@ -158,7 +160,7 @@ function fixture({
           },
         ]),
     ...(permit2 ? [{ status: permit2, gasUsed: 2_000n, logs: [] }] : []),
-    { status: "success", gasUsed: 21_000n, logs: logsAvailable ? logs : undefined },
+    { status: "success", gasUsed: tradeGasUsed, logs: logsAvailable ? logs : undefined },
     balance(
       (coldCap === undefined ? 79_000n : zeroFirst ? 77_000n : 78_000n) - (permit2 ? 2_000n : 0n)
     ),
@@ -230,7 +232,7 @@ describe("Flashprofits wallet simulation", () => {
     const { simulation, simulateBlocks } = fixture();
     await expect(simulation).resolves.toMatchObject({
       received: 30n,
-      gas: 5_000_000n,
+      gas: 12_000_000n,
       gasPrice: 1n,
     });
     expect(simulateBlocks).toHaveBeenCalledTimes(1);
@@ -241,7 +243,7 @@ describe("Flashprofits wallet simulation", () => {
       to: wallet,
       data: "0x1234",
       value: 0n,
-      gas: 5_000_000n,
+      gas: 12_000_000n,
       gasPrice: 1n,
     });
   });
@@ -265,42 +267,35 @@ describe("Flashprofits wallet simulation", () => {
   });
 
   it.each([
-    [6_000_000n, 6_000_000n],
-    [20_000_000n, 12_000_000n],
-  ])(
-    "retries only gas at the same pinned block with wallet balance %s",
-    async (nativeBalance, retryGas) => {
-      const { simulation, simulateBlocks } = fixture({
-        failedTradeGas: 4_708_891n,
-        nativeBalance,
-      });
-      await expect(simulation).resolves.toMatchObject({ gas: retryGas, received: 30n });
-      expect(simulateBlocks).toHaveBeenCalledTimes(2);
-      const [first, retry] = simulateBlocks.mock.calls.map(([args]) => args);
-      const calls = first.blocks[0].calls.map((call: { gas?: bigint }) =>
-        call.gas === 5_000_000n ? { ...call, gas: retryGas } : call
-      );
-      expect(retry).toEqual({ ...first, blocks: [{ calls }] });
-    }
-  );
-
-  it.each([
-    { failedTradeGas: 4_000_000n },
-    { failedTradeGas: 4_708_891n, nativeBalance: 5_000_000n },
-  ])("does not retry a low-gas failure or exceed the wallet balance", async (options) => {
+    { nativeBalance: 6_000_000n, expectedLimit: 6_000_000n, tradeGasUsed: 5_900_000n },
+    { nativeBalance: 20_000_000n, expectedLimit: 12_000_000n, tradeGasUsed: 8_450_009n },
+  ])("completes AmountFlow within the first affordable gas limit", async (options) => {
     const { simulation, simulateBlocks } = fixture(options);
+    await expect(simulation).resolves.toMatchObject({
+      gas: options.expectedLimit,
+      gasUsed: options.tradeGasUsed,
+      received: 30n,
+    });
+    expect(simulateBlocks).toHaveBeenCalledTimes(1);
+    expect(simulateBlocks.mock.lastCall?.[0].blocks[0].calls[3].gas).toBe(options.expectedLimit);
+  });
+
+  it("keeps the direct venue simulation limit at 5M", async () => {
+    const { simulation, simulateBlocks } = fixture({ coldCap: 10n });
+    await expect(simulation).resolves.toMatchObject({ gas: 5_000_000n });
+    expect(simulateBlocks).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports an AmountFlow revert without repeating the simulation", async () => {
+    const { simulation, simulateBlocks } = fixture({ failedTradeGas: 11_900_000n });
     await expect(simulation).rejects.toThrow("Exact wallet transaction did not complete");
     expect(simulateBlocks).toHaveBeenCalledTimes(1);
   });
 
-  it("still rejects a below-floor trade after retrying with more gas", async () => {
-    const { simulation, simulateBlocks } = fixture({
-      failedTradeGas: 4_708_891n,
-      received: 28n,
-      loggedReceived: 28n,
-    });
+  it("rejects a below-floor AmountFlow trade on its only simulation", async () => {
+    const { simulation, simulateBlocks } = fixture({ received: 28n, loggedReceived: 28n });
     await expect(simulation).rejects.toThrow("Simulated trade amounts differ from the request");
-    expect(simulateBlocks).toHaveBeenCalledTimes(2);
+    expect(simulateBlocks).toHaveBeenCalledTimes(1);
   });
 
   it("rejects first-trade gas if a setup transaction fails", async () => {

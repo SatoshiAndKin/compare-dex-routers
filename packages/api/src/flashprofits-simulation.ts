@@ -16,7 +16,7 @@ import type { flashprofitsTransaction } from "./flashprofits-wallet.js";
 
 const native = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 const WALLET_TRADE_GAS_LIMIT = 5_000_000n;
-const AMOUNT_FLOW_RETRY_GAS_LIMIT = 12_000_000n;
+const AMOUNT_FLOW_GAS_LIMIT = 12_000_000n;
 const multicall = "0xca11bde05977b3631167028862be2a173976ca11";
 const balanceAbi = parseAbi(["function getEthBalance(address owner) view returns (uint256)"]);
 const approvalTopic = keccak256(stringToHex("Approval(address,address,uint256)"));
@@ -314,7 +314,8 @@ export async function simulateFlashprofitsTrade(args: {
   if (gasPrice <= 0n || nativeBalance <= tx.value)
     throw new Error("Wallet has insufficient native balance for simulation");
   const affordableGas = (nativeBalance - tx.value) / gasPrice;
-  let gas = affordableGas < WALLET_TRADE_GAS_LIMIT ? affordableGas : WALLET_TRADE_GAS_LIMIT;
+  const gasLimit = args.venueDirect ? WALLET_TRADE_GAS_LIMIT : AMOUNT_FLOW_GAS_LIMIT;
+  const gas = affordableGas < gasLimit ? affordableGas : gasLimit;
   const trade = { from: wallet, to: tx.to, data: tx.data, value: tx.value, gasPrice };
   const permits = args.permit2Setup ? [{ ...args.permit2Setup, from: wallet, gasPrice }] : [];
   const simulate = async (approvals: Call[]) => {
@@ -353,19 +354,6 @@ export async function simulateFlashprofitsTrade(args: {
   }
   const permitIndex = approvalIndex + approve.length;
   const tradeIndex = permitIndex + permits.length;
-  const failedTrade = results?.[tradeIndex];
-  if (
-    !args.venueDirect &&
-    gas === WALLET_TRADE_GAS_LIMIT &&
-    affordableGas > gas &&
-    failedTrade?.status === "failure" &&
-    failedTrade.gasUsed * 10n >= gas * 9n
-  ) {
-    // A nested call can run out of its forwarded gas and return a venue revert
-    // before the top-level trade uses its full limit. Replay with more headroom.
-    gas = affordableGas < AMOUNT_FLOW_RETRY_GAS_LIMIT ? affordableGas : AMOUNT_FLOW_RETRY_GAS_LIMIT;
-    results = await simulate(approve);
-  }
   if (!results || results.length !== tradeIndex + 1 + calls.length)
     throw new Error("Wallet simulation returned an incomplete call sequence");
   const deployments = results.slice(0, setup.length);
