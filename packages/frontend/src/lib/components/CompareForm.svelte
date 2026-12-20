@@ -40,7 +40,6 @@
   const SELL_BALANCE_PERCENTAGES = [25, 50, 75] as const;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let generation = 0;
-  let compareAccessLists = $state(false);
   let compareAfterTransaction = false;
   const conversion = $derived(formStore.nativeConversion);
   const actionLabel = $derived.by(() => {
@@ -65,17 +64,7 @@
     const mode = formStore.mode;
     if (formStore.nativeConversion || !formStore.canSubmit || !from || !to) return null;
     const maxHops = chainId === 1 ? preferencesStore.maxHops : undefined;
-    return {
-      chainId,
-      from,
-      to,
-      amount,
-      sender,
-      slippageBps,
-      mode,
-      maxHops,
-      ...(chainId === 1 && sender && compareAccessLists && { compareAccessLists: true }),
-    };
+    return { chainId, from, to, amount, sender, slippageBps, mode, maxHops };
   }
 
   $effect(() => {
@@ -262,7 +251,9 @@
                 data: route.execution.data,
                 value: hex(route.execution.value),
               },
-              gasMargin(BigInt(route.gas_used))
+              route.execution.access_list
+                ? BigInt(route.execution.access_list.gas_limit)
+                : gasMargin(BigInt(route.gas_used))
             )
           ).reserve;
         }
@@ -420,12 +411,6 @@
   {#if conversion}
     <span class="balance-display">Converts 1:1. Network fees apply.</span>
   {/if}
-  {#if !conversion && formStore.chainId === 1 && walletStore.isConnected}
-    <label class="access-list-toggle">
-      <input type="checkbox" bind:checked={compareAccessLists} disabled={transactionStore.busy} />
-      Compare access-list gas
-    </label>
-  {/if}
   <div class="swap-actions">
     <button
       class="submit-btn"
@@ -446,18 +431,6 @@
 </form>
 
 <style>
-  .access-list-toggle {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    font-size: 0.8125rem;
-  }
-
-  .access-list-toggle input {
-    margin: 0;
-    accent-color: var(--accent);
-  }
-
   .swap-tokens {
     display: grid;
     place-items: center;

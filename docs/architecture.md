@@ -403,20 +403,21 @@ market pair for search if Coinbase opens without selecting it.
 
 ### Access-list gas comparison
 
-For an Ethereum wallet quote, select **Compare access-list gas** or send
-`compareAccessLists=true` to `GET /quote`. Open **Provider results and
-failures** to see the gas for each swap with and without an access list.
-Open the selected route's **Details** to see its gas difference. The
-comparison includes the access-list charge. It excludes approval and setup gas.
+The API compares swap gas with and without an access list for Ethereum
+wallet quotes. The browser shows both costs under **Provider results and
+failures**. The selected route's **Details** shows its gas difference and
+the transaction choice. Swap gas includes the access-list charge.
+Approval and setup gas appear separately.
 
-The API replays the same swap and its approval and setup sequence against the
-same parent block. It checks transaction status, balance probes, and transfer
-logs before it reports a result. It tests the RPC-generated list, a list
-trimmed for already-warm addresses, and an addresses-only list when the other
-lists fail to save gas. The API reports the lowest gas among verified lists.
-Quote ranking and wallet transactions continue to use the original simulation.
+The API replays the same swap and its approval and setup sequence against
+the same parent block. It checks status, balance probes, and transfer logs.
+It tests the generated list, a trimmed list, and an addresses-only list
+when the other lists fail to save gas. A cheaper list must also pass
+simulation at its wallet gas limit. The API ranks each route with its
+lowest verified gas cost. The browser sends the selected access list and
+tested gas limit for the refreshed quote.
 
-The configured Ethereum RPC must support `eth_simulateV1`, Geth-style
+The Ethereum RPC must support `eth_simulateV1`, Geth-style
 `debug_traceCall` state diffs, and `eth_createAccessList` with state overrides.
-If the comparison cannot complete or cannot verify settlement, the route
-shows **Unavailable** and keeps its original quote.
+If the RPC or settlement check fails, or the list saves no gas, the quote
+uses the original swap transaction and its gas estimate.

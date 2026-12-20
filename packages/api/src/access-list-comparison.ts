@@ -21,6 +21,9 @@ type Call = NonNullable<SimulationRequest["blockStateCalls"][number]["calls"]>[n
 type Capture = { request: SimulationRequest; block: SimulatedBlock; index: number };
 type Transaction = { from: Address; to: Address; data: Hex; value?: bigint };
 type Comparison = NonNullable<QuoteResult["access_list_comparison"]>;
+type VerifiedList = NonNullable<NonNullable<QuoteResult["execution"]>["access_list"]>;
+export type AccessListResult = { comparison: Comparison; selected?: VerifiedList };
+type Candidate = { gas: bigint; list: AccessList; gasLimit: bigint };
 type TraceAccount = Omit<RpcAccountStateOverride, "nonce"> & {
   nonce?: number | Hex;
   storage?: RpcAccountStateOverride["stateDiff"];
@@ -37,7 +40,10 @@ export function captureSwapSimulation(
   client: PublicClient,
   transaction: Transaction,
   options: AccessListComparisonOptions
-): { client: PublicClient; compare: (gasUsed: bigint | undefined) => Promise<Comparison | null> } {
+): {
+  client: PublicClient;
+  compare: (gasUsed: bigint | undefined) => Promise<AccessListResult | null>;
+} {
   let capture: Capture | undefined;
   // The wrapper observes the typed RPC response and forwards it unchanged.
   const request = (async (
@@ -72,7 +78,7 @@ export function captureSwapSimulation(
   };
   return {
     client: wrapped,
-    compare: async (gasUsed: bigint | undefined): Promise<Comparison | null> => {
+    compare: async (gasUsed: bigint | undefined): Promise<AccessListResult | null> => {
       if (!capture || !gasUsed) return null;
       try {
         const measured = capture.block.calls[capture.index]?.gasUsed;
@@ -164,7 +170,7 @@ function sameSettlement(
 async function compareAccessLists(
   { request, block, index }: Capture,
   options: AccessListComparisonOptions
-): Promise<Comparison | null> {
+): Promise<AccessListResult | null> {
   if (!block.parentHash || block.number === null || BigInt(block.number) === 0n) return null;
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
@@ -201,9 +207,11 @@ async function compareAccessLists(
     prevRandao: block.mixHash,
     ...envelope.blockOverrides,
   };
-  const replay = async (accessList?: AccessList) => {
+  const replay = async (accessList?: AccessList, gasLimit?: bigint) => {
     const replayCalls = calls.map((call, i) =>
-      i === index && accessList ? { ...swap, type: "0x1", accessList } : call
+      i === index && accessList
+        ? { ...swap, type: "0x1", accessList, ...(gasLimit && { gas: numberToHex(gasLimit) }) }
+        : call
     );
     const [result] = await rpc<Simulation["ReturnType"]>("eth_simulateV1", [
       { ...request, traceTransfers: true, blockStateCalls: [{ ...envelope, calls: replayCalls }] },
@@ -260,28 +268,45 @@ async function compareAccessLists(
     ({ address, storageKeys }) => !warmed.has(address.toLowerCase()) || storageKeys.length > 12
   );
 
-  const measure = async (list: AccessList): Promise<bigint | undefined> => {
+  const measure = async (list: AccessList): Promise<Candidate | undefined> => {
     if (!list.length) return;
     try {
       const result = await replay(list);
-      const gas = result.calls[index]?.gasUsed;
-      if (gas && sameSettlement(baseline, result, calls, index)) return BigInt(gas);
+      const receipt = result.calls[index];
+      if (!receipt?.gasUsed || !sameSettlement(baseline, result, calls, index)) return;
+      const gas = BigInt(receipt.gasUsed);
+      if (gas <= 0n) return;
+      const gasLimit = swap.gas ? BigInt(swap.gas) : (gas * 6n + 4n) / 5n;
+      if (swap.gas || gas >= gasWithout) return { gas, list, gasLimit };
+
+      // A route can need more gas before refunds or inside a nested call.
+      const beforeRefund = BigInt(receipt.maxUsedGas ?? receipt.gasUsed);
+      const refundMargin = (beforeRefund * 6n + 4n) / 5n;
+      const limits = [...new Set([gasLimit, refundMargin, gas * 2n])]
+        .filter((limit) => limit >= gasLimit)
+        .sort((left, right) => (left < right ? -1 : 1));
+      for (const limit of limits) {
+        const limited = await replay(list, limit);
+        const measured = limited.calls[index]?.gasUsed;
+        if (measured && BigInt(measured) > 0n && sameSettlement(baseline, limited, calls, index))
+          return { gas: BigInt(measured), list, gasLimit: limit };
+      }
     } catch {
       // A rejected candidate does not invalidate other matched candidates.
     }
   };
 
-  const [generated, trimmedGas] = await Promise.all([
+  const [generated, trimmedCandidate] = await Promise.all([
     measure(created.accessList),
     trimmed.length < created.accessList.length ? measure(trimmed) : undefined,
   ]);
   let best = generated;
   let variant: Comparison["variant"] = "generated";
-  if (trimmedGas !== undefined && (best === undefined || trimmedGas < best)) {
-    best = trimmedGas;
+  if (trimmedCandidate !== undefined && (best === undefined || trimmedCandidate.gas < best.gas)) {
+    best = trimmedCandidate;
     variant = "trimmed";
   }
-  if (best === undefined || best >= gasWithout) {
+  if (best === undefined || best.gas >= gasWithout) {
     const accountsOnly = trimmed
       .filter(({ address }) => !warmed.has(address.toLowerCase()))
       .map(({ address }) => ({ address, storageKeys: [] }));
@@ -289,19 +314,30 @@ async function compareAccessLists(
       accountsOnly.length !== trimmed.length ||
       trimmed.some(({ storageKeys }) => storageKeys.length)
     ) {
-      const gas = await measure(accountsOnly);
-      if (gas !== undefined && (best === undefined || gas < best)) {
-        best = gas;
+      const candidate = await measure(accountsOnly);
+      if (candidate !== undefined && (best === undefined || candidate.gas < best.gas)) {
+        best = candidate;
         variant = "addresses_only";
       }
     }
   }
   if (best === undefined) return null;
   return {
-    block_number: BigInt(block.number).toString(),
-    without_access_list_gas: gasWithout.toString(),
-    with_access_list_gas: best.toString(),
-    generated_access_list_gas: generated?.toString() ?? null,
-    variant,
+    comparison: {
+      block_number: BigInt(block.number).toString(),
+      without_access_list_gas: gasWithout.toString(),
+      with_access_list_gas: best.gas.toString(),
+      generated_access_list_gas: generated?.gas.toString() ?? null,
+      variant,
+    },
+    ...(best.gas < gasWithout && {
+      selected: {
+        entries: best.list.map(({ address, storageKeys }) => ({
+          address,
+          storageKeys: [...storageKeys],
+        })),
+        gas_limit: best.gasLimit.toString(),
+      },
+    }),
   };
 }

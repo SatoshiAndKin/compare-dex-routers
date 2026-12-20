@@ -451,6 +451,10 @@ class TransactionStore {
       to: quote.execution.to,
       data: quote.execution.data,
       value: hex(quote.execution.value),
+      ...(quote.execution.access_list && {
+        type: "0x1" as const,
+        accessList: quote.execution.access_list.entries,
+      }),
     };
   }
 
@@ -527,7 +531,13 @@ class TransactionStore {
         quote.execution.approval && !isNativeToken(quote.from)
           ? this.readAllowance(quote, provider)
           : null,
-        transactionFees(provider, this.transaction(quote), gasMargin(simulated)),
+        transactionFees(
+          provider,
+          this.transaction(quote),
+          quote.execution.access_list
+            ? BigInt(quote.execution.access_list.gas_limit)
+            : gasMargin(simulated)
+        ),
         readBalance(provider, quote.sender, NATIVE_TOKEN),
         this.requireTokenBalance(quote, provider),
       ]);
@@ -855,7 +865,8 @@ class TransactionStore {
       const walletSimulation = execution.wallet_simulation;
       if (simulated <= 0n)
         throw new Error("Gas check unavailable. Refresh quotes before continuing.");
-      const gas = walletSimulation ? BigInt(walletSimulation.gas) : gasMargin(simulated);
+      const verifiedGas = execution.access_list?.gas_limit ?? walletSimulation?.gas;
+      const gas = verifiedGas ? BigInt(verifiedGas) : gasMargin(simulated);
       const [fees, native] = await Promise.all([
         transactionFees(provider, transaction, gas, true),
         readBalance(provider, sender(quote), NATIVE_TOKEN),

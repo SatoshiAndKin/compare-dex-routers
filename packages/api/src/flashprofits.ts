@@ -23,6 +23,7 @@ import { simulateFlashprofitsTrade } from "./flashprofits-simulation.js";
 import {
   captureSwapSimulation,
   type AccessListComparisonOptions,
+  type AccessListResult,
 } from "./access-list-comparison.js";
 import { logger } from "./logger.js";
 import { recordFlashprofitsRequest } from "./metrics.js";
@@ -121,7 +122,7 @@ export type FlashprofitsPrice<QuoteProvider extends string = Provider> = {
   wallet_setup_error?: string;
   walletExecution?: NonNullable<QuoteResult["execution"]>;
   walletSimulationError?: Error;
-  compareAccessList?: () => Promise<QuoteResult["access_list_comparison"]>;
+  compareAccessList?: () => Promise<AccessListResult | null>;
   walletSimulation?: {
     gasUsed: bigint;
     approvalGasUsed: bigint;

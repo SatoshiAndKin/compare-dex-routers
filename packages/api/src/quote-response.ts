@@ -7,6 +7,7 @@ extendZodWithOpenApi(z);
 const address = z.string().regex(/^0x[a-fA-F0-9]{40}$/);
 const quantity = z.string().regex(/^\d+$/);
 const nativeValue = z.string().nullable();
+const storageKey = z.string().regex(/^0x[a-fA-F0-9]{64}$/);
 
 const UsdConversionSchema = z.object({
   native_price_usd: z.string(),
@@ -55,6 +56,13 @@ const QuoteSchema = z.object({
       deadline_block: z.number().int().positive().optional(),
       deadline_timestamp: z.number().int().positive().optional(),
       approval_reset: z.literal(true).optional(),
+      access_list: z
+        .object({
+          entries: z.array(z.object({ address, storageKeys: z.array(storageKey) })).min(1),
+          gas_limit: quantity,
+        })
+        .optional()
+        .describe("Access list and gas limit verified for the selected swap transaction."),
       wallet_simulation: z
         .object({ effects: z.string(), gas: quantity, gas_price: quantity })
         .optional(),
@@ -112,7 +120,7 @@ const QuoteSchema = z.object({
     .nullable()
     .optional()
     .describe(
-      "Matched swap gas comparison. Null when requested but no comparison could be verified."
+      "Matched Ethereum wallet swap gas comparison. Null when no comparison could be verified."
     ),
   approval_gas_used: quantity
     .nullable()

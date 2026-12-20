@@ -487,16 +487,24 @@ test("slow balance reads settle without restarting their own effect", async ({ p
   expect(reads).toBe(2);
 });
 
-test("compares access-list gas for wallet quotes and keeps the control in place during refresh", async ({
+test("shows the automatic access-list choice and keeps swap controls in place during refresh", async ({
   page,
 }) => {
   const requestStarted = deferred<boolean>();
   const release = deferred<boolean>();
-  let received = false;
+  let delay = false;
   await fixture(page, async (comparison) => {
-    if (!received || !comparison.quotes[0]?.sender) return;
-    requestStarted.resolve(true);
-    await release.promise;
+    const first = comparison.quotes[0];
+    if (!first?.sender || !first.execution) return;
+    if (delay) {
+      requestStarted.resolve(true);
+      await release.promise;
+    }
+    first.gas_used = "172000";
+    first.execution.access_list = {
+      entries: [{ address: first.execution.to, storageKeys: [] }],
+      gas_limit: "206400",
+    };
     comparison.quotes[0].access_list_comparison = {
       block_number: "26669580",
       without_access_list_gas: "180000",
@@ -505,14 +513,6 @@ test("compares access-list gas for wallet quotes and keeps the control in place 
       variant: "trimmed",
     };
     if (comparison.quotes[1]) comparison.quotes[1].access_list_comparison = null;
-  });
-  await page.route("**/api/quote?**", async (route) => {
-    const { searchParams } = new URL(route.request().url());
-    if (searchParams.get("compareAccessLists") === "true") {
-      expect(searchParams.get("sender")?.toLowerCase()).toBe(SENDER.toLowerCase());
-      received = true;
-    }
-    await route.fallback();
   });
   await installWallet(
     page,
@@ -531,10 +531,10 @@ test("compares access-list gas for wallet quotes and keeps the control in place 
   );
 
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
-  const control = page.getByRole("checkbox", { name: "Compare access-list gas" });
   const route = page.getByRole("region", { name: "Selected DEX route" });
+  const swap = route.getByRole("button", { name: "Execute swap" });
   const position = () =>
-    control.evaluate((element) => {
+    swap.evaluate((element) => {
       const rect = element.getBoundingClientRect();
       return {
         x: rect.x + window.scrollX,
@@ -543,16 +543,24 @@ test("compares access-list gas for wallet quotes and keeps the control in place 
         height: rect.height,
       };
     });
-  await expect(route.getByRole("button", { name: "Execute swap" })).toBeEnabled();
-  await expect(control).not.toBeChecked();
+  await expect(swap).toBeEnabled();
+  await expect(page.getByRole("checkbox", { name: "Compare access-list gas" })).toHaveCount(0);
   const before = await position();
-  await control.check();
+  delay = true;
+  const requested = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === "/api/quote" && !!url.searchParams.get("sender");
+  });
+  await page.getByRole("button", { name: "Refresh DEX quotes" }).click();
+  const request = await requested;
+  expect(new URL(request.url()).searchParams.has("compareAccessLists")).toBe(false);
   await requestStarted.promise;
   expect(await position()).toEqual(before);
   release.resolve(true);
 
   await route.getByRole("button", { name: "Details", exact: true }).click();
   await expect(route.getByText("8000 saved", { exact: true })).toBeVisible();
+  await expect(route.getByText("Access list", { exact: true })).toBeVisible();
   await page.getByText(/Provider results and failures/).click();
   await expect(page.getByRole("button", { name: "Select 0x" })).toContainText(
     "Gas without access list 180000 · with access list 172000"

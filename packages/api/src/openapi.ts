@@ -93,9 +93,6 @@ const QuoteQuerySchema = z.object({
   approvalSpender: AddressSchema.optional().openapi({
     description: "Keep an existing approval spender for the Flashprofits wallet workflow.",
   }),
-  compareAccessLists: z.boolean().optional().openapi({
-    description: "Compare access-list gas for Ethereum wallet routes. Omit for regular quotes.",
-  }),
   mode: ModeParam,
   provider: z.string().optional().openapi({
     description: "Return and simulate only the named provider.",

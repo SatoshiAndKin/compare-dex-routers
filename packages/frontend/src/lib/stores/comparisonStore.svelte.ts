@@ -18,7 +18,6 @@ export interface CompareParams {
   sender?: string;
   provider?: string;
   approvalSpender?: string;
-  compareAccessLists?: boolean;
 }
 
 function providerAllowed(provider: string): boolean {
@@ -54,15 +53,8 @@ export async function requestQuotes(
   signal?: AbortSignal
 ): Promise<QuoteResponse> {
   const skipPositiveSlippage = preferencesStore.skipPositiveSlippage;
-  const { compareAccessLists, ...query } = params;
   const { data, error, response } = await apiClient.GET("/quote", {
-    params: {
-      query: {
-        ...query,
-        ...preferencesStore.tokenSafetyQuery,
-        ...(query.sender && compareAccessLists && { compareAccessLists: true }),
-      },
-    },
+    params: { query: { ...params, ...preferencesStore.tokenSafetyQuery } },
     signal,
   });
   if (response?.status === 429) throw new Error(RATE_LIMIT_MESSAGE);

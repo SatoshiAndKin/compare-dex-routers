@@ -352,6 +352,14 @@ export interface components {
         deadline_timestamp?: number;
         /** @enum {boolean} */
         approval_reset?: true;
+        /** @description Access list and gas limit verified for the selected swap transaction. */
+        access_list?: {
+          entries: {
+            address: string;
+            storageKeys: string[];
+          }[];
+          gas_limit: string;
+        };
         wallet_simulation?: {
           effects: string;
           gas: string;
@@ -411,7 +419,7 @@ export interface components {
       }[];
       /** @description Swap execution gas units, excluding approvals */
       gas_used: string | null;
-      /** @description Matched swap gas comparison. Null when requested but no comparison could be verified. */
+      /** @description Matched Ethereum wallet swap gas comparison. Null when no comparison could be verified. */
       access_list_comparison?: {
         block_number: string;
         without_access_list_gas: string;
@@ -636,8 +644,6 @@ export interface operations {
         amount: string;
         /** @description Keep an existing approval spender for the Flashprofits wallet workflow. */
         approvalSpender?: string;
-        /** @description Compare access-list gas for Ethereum wallet routes. Omit for regular quotes. */
-        compareAccessLists?: boolean;
         /** @description Quote mode. exactIn: specify input amount, get output amount. exactOut: specify desired output amount, get required input amount. */
         mode?: "exactIn" | "exactOut";
         /** @description Return and simulate only the named provider. */
@@ -699,8 +705,6 @@ export interface operations {
         sender?: string;
         /** @description Keep an existing approval spender for the Flashprofits wallet workflow. */
         approvalSpender?: string;
-        /** @description Compare access-list gas for Ethereum wallet routes. Omit for regular quotes. */
-        compareAccessLists?: boolean;
         /** @description Quote mode. exactIn: specify input amount, get output amount. exactOut: specify desired output amount, get required input amount. */
         mode?: "exactIn" | "exactOut";
         /** @description Return and simulate only the named provider. */

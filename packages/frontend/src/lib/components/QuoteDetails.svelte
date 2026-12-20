@@ -26,6 +26,9 @@
     return [
       ["Gas without access list", comparison.without_access_list_gas],
       ["Gas with access list", comparison.with_access_list_gas],
+      ...(quote.execution
+        ? [["Swap uses", quote.execution.access_list ? "Access list" : "No access list"]]
+        : []),
       [
         "Access-list gas difference",
         gasDelta === 0n ? "No change" : gasDelta > 0n ? `${gasDelta} saved` : `${-gasDelta} extra`,

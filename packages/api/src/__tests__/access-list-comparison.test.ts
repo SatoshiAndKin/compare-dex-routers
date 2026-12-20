@@ -12,20 +12,23 @@ const approval = { from: sender, to: token, data: "0x095ea7b3" } as const;
 const swap = { from: sender, to: router, data: "0xe21fd0e9", gasPrice: "0x2" } as const;
 const balance = { from: sender, to: token, data: "0x70a08231" } as const;
 
-function fixture(gas: bigint, changedBalance = false) {
+function fixture(gas: bigint, changedBalance = false, minimumGasLimit = 0n) {
   const call = (gasUsed: Hex, returnData: Hex = "0x") => ({
     status: "0x1",
     gasUsed,
     returnData,
     logs: [],
   });
-  const makeBlock = (listed: boolean) => ({
+  const makeBlock = (listed: boolean, gasLimit?: Hex) => ({
     number: "0x11",
     timestamp: "0x22",
     parentHash,
     calls: [
       call("0x7530"),
-      call(listed ? numberToHex(gas) : "0x186a0", listed ? "0x02" : "0x01"),
+      {
+        ...call(listed ? numberToHex(gas) : "0x186a0", listed ? "0x02" : "0x01"),
+        status: gasLimit && BigInt(gasLimit) < minimumGasLimit ? "0x0" : "0x1",
+      },
       call("0x5208", listed && changedBalance ? "0x0a" : "0x0b"),
     ],
   });
@@ -56,11 +59,14 @@ function fixture(gas: bigint, changedBalance = false) {
         ...(calls[1].accessList && {
           type: "0x1",
           accessList: calls[1].accessList,
+          ...(calls[1].gas && { gas: calls[1].gas }),
         }),
       },
       balance,
     ]);
-    return Response.json({ result: [makeBlock(Boolean(calls[1].accessList))] });
+    return Response.json({
+      result: [makeBlock(Boolean(calls[1].accessList), calls[1].gas)],
+    });
   });
   vi.stubGlobal("fetch", fetch);
   return {
@@ -79,27 +85,46 @@ it("compares the exact swap, using approval state and the original simulation's 
   const { captured, baseline } = fixture(99_000n);
   await baseline();
   expect(await captured.compare(100_000n)).toEqual({
-    block_number: "17",
-    without_access_list_gas: "100000",
-    with_access_list_gas: "99000",
-    generated_access_list_gas: "99000",
-    variant: "generated",
+    comparison: {
+      block_number: "17",
+      without_access_list_gas: "100000",
+      with_access_list_gas: "99000",
+      generated_access_list_gas: "99000",
+      variant: "generated",
+    },
+    selected: { entries: [{ address: token, storageKeys: [slot] }], gas_limit: "118800" },
   });
 });
 
 it("reports a more expensive access list when the verified variants use more gas", async () => {
   const { captured, baseline } = fixture(101_000n);
   await baseline();
-  expect(await captured.compare(100_000n)).toMatchObject({
+  const result = await captured.compare(100_000n);
+  expect(result?.comparison).toMatchObject({
     without_access_list_gas: "100000",
     with_access_list_gas: "101000",
   });
+  expect(result?.selected).toBeUndefined();
 });
 
 it("does not score a list that changes the recipient balance", async () => {
   const { captured, baseline } = fixture(99_000n, true);
   await baseline();
   expect(await captured.compare(100_000n)).toBeNull();
+});
+
+it("omits a saving list if the swap fails at the wallet gas limit", async () => {
+  const { captured, baseline } = fixture(99_000n, false, 200_000n);
+  await baseline();
+  expect(await captured.compare(100_000n)).toBeNull();
+});
+
+it("selects the larger tested gas limit when the normal margin reverts", async () => {
+  const { captured, baseline } = fixture(99_000n, false, 130_000n);
+  await baseline();
+  const result = await captured.compare(100_000n);
+  expect(result?.selected?.gas_limit).toBe("198000");
+  expect(result?.comparison.with_access_list_gas).toBe("99000");
 });
 
 it("does not invalidate a wallet quote when the comparison RPC is unsupported", async () => {

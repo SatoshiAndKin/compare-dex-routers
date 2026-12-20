@@ -22,7 +22,7 @@ import { logger } from "./logger.js";
 import { InvalidQuoteAmount, type QuoteParams } from "./quote.js";
 import type { QuoteResponse, QuoteResult, ProviderFailure } from "./quote-response.js";
 import { redact, redactText } from "./redaction.js";
-import { captureSwapSimulation } from "./access-list-comparison.js";
+import { captureSwapSimulation, type AccessListResult } from "./access-list-comparison.js";
 import { createApprovalGasEstimator } from "./approval-gas.js";
 import type { BlockedTokenlistSnapshot, BlockDetails } from "./blocked-tokenlist.js";
 import { fetchZeroXPrice, logZeroXFailure, type ZeroXPrice } from "./zero-x-price.js";
@@ -57,7 +57,7 @@ type PricedQuote = ProviderQuote & {
   simulation: QuoteSimulation | null;
   simulationReason: string | null;
   preview: boolean;
-  compareAccessList?: () => Promise<QuoteResult["access_list_comparison"]>;
+  compareAccessList?: () => Promise<AccessListResult | null>;
 };
 
 function usable(quote: ProviderQuote, minimumOutput: bigint): boolean {
@@ -109,8 +109,8 @@ async function requestQuotes(
   const exactOutput = swap.mode === "targetOut" ? swap.outputAmount : null;
   const minimumOutput = exactOutput ?? 1n;
   const preview = !params.sender;
-  const compareAccessLists = params.compareAccessLists && params.chainId === 1 && !preview;
-  const comparison = compareAccessLists ? { rpcUrl: getRpcUrl(params.chainId), signal } : undefined;
+  const compareWalletGas = params.chainId === 1 && !preview;
+  const comparison = compareWalletGas ? { rpcUrl: getRpcUrl(params.chainId), signal } : undefined;
   const simulationReason = preview ? "Preview quote; wallet simulation not run." : null;
   const deadline = config.options.deadlineMs ?? 10_000;
   const flashprofitsUrl = swap.chainId === 1 ? process.env.FLASHPROFITS_BASE_URL : undefined;
@@ -314,6 +314,18 @@ async function requestQuotes(
               : approvalGas(quote),
           quote.compareAccessList?.(),
         ]);
+        const execution =
+          "walletExecution" in quote
+            ? (quote.walletExecution ?? null)
+            : params.sender && !quote.preview && "txData" in quote && quote.simulation?.success
+              ? {
+                  to: quote.txData.to,
+                  data: quote.txData.data,
+                  value: (quote.txData.value ?? 0n).toString(),
+                  approval: isNativeToken(swap.inputToken) ? null : (quote.approval ?? null),
+                }
+              : null;
+        const selectedList = accessListComparison?.selected;
         return {
           chainId: params.chainId,
           from: params.from,
@@ -353,25 +365,20 @@ async function requestQuotes(
               ? redactText(quote.simulation.error.message)
               : quote.simulationReason,
           execution:
-            "walletExecution" in quote
-              ? (quote.walletExecution ?? null)
-              : params.sender && !quote.preview && "txData" in quote && quote.simulation?.success
-                ? {
-                    to: quote.txData.to,
-                    data: quote.txData.data,
-                    value: (quote.txData.value ?? 0n).toString(),
-                    approval: isNativeToken(swap.inputToken) ? null : (quote.approval ?? null),
-                  }
-                : null,
+            execution && selectedList ? { ...execution, access_list: selectedList } : execution,
           ...("wallet_setup" in quote && { wallet_setup: quote.wallet_setup }),
           ...("wallet_setup_error" in quote && { wallet_setup_error: quote.wallet_setup_error }),
           route: quote.route ?? null,
           ...(routeBlocks.has(quote) ? { blocked_tokens: routeBlocks.get(quote) } : {}),
           gas_used:
             quote.simulation?.success && quote.simulation.gasUsed && quote.simulation.gasUsed > 0n
-              ? quote.simulation.gasUsed.toString()
+              ? selectedList && accessListComparison
+                ? accessListComparison.comparison.with_access_list_gas
+                : quote.simulation.gasUsed.toString()
               : null,
-          ...(compareAccessLists && { access_list_comparison: accessListComparison ?? null }),
+          ...(compareWalletGas && {
+            access_list_comparison: accessListComparison?.comparison ?? null,
+          }),
           gas_price_gwei: null,
           approval_gas_used: approvalGasUsed?.toString() ?? null,
           ...("setupGasUsed" in quote && {
