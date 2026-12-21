@@ -37,12 +37,21 @@ async function startApi(upstream: string, cache: string) {
     }
   );
   const exited = once(child, "exit");
-  const port = await Promise.race([
-    once(child, "message").then(([message]) => message as number),
-    exited.then(([code]) => {
-      throw new Error(`CDR API exited before startup (${code})`);
-    }),
-  ]);
+  let port: number;
+  try {
+    const [message] = await Promise.race([
+      once(child, "message", { signal: AbortSignal.timeout(60_000) }),
+      exited.then(([code]) => {
+        throw new Error(`CDR API exited before startup (${code})`);
+      }),
+    ]);
+    if (typeof message !== "number") throw new Error("CDR API did not report its port");
+    port = message;
+  } catch (error) {
+    child.kill("SIGKILL");
+    await exited.catch(() => {});
+    throw new Error("Could not start the CDR API fixture", { cause: error });
+  }
   return {
     url: `http://127.0.0.1:${port}`,
     async close() {
@@ -56,6 +65,8 @@ test("offers crvUSD on a fresh open after CDR restarts with Flashprofits down", 
   page,
   request,
 }) => {
+  // Two cold API starts can each take over 30 seconds on a shared CI runner.
+  test.setTimeout(150_000);
   const directory = await mkdtemp(join(tmpdir(), "cdr-allowlist-"));
   const cache = join(directory, "allowlist.json");
   const flashprofits = createServer((_req, res) => {

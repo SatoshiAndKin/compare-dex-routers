@@ -1083,33 +1083,6 @@ button:focus {
   flex-shrink: 0;
 }
 
-.autocomplete-meta {
-  min-width: 0;
-  flex: 1;
-}
-.autocomplete-title {
-  display: flex;
-  align-items: baseline;
-  gap: 0.25rem;
-}
-.autocomplete-symbol {
-  font-weight: 600;
-  font-size: 0.875rem;
-}
-.autocomplete-name {
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.autocomplete-addr {
-  font-family: monospace;
-  color: var(--text-muted);
-  font-size: 0.625rem;
-  word-break: break-all;
-}
-
 /* Results Section - Inline below form */
 #result {
   display: none;

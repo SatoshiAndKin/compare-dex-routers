@@ -124,6 +124,51 @@ test("keeps token fields compact with one full address and a working copy button
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test("shows the symbol and full address above the wrapping name in both token dropdowns", async ({
+  page,
+  isMobile,
+}) => {
+  const token = {
+    chainId: 1,
+    address: YFI,
+    name: "A Long Token Name for Wrapped Assets With Several Words That Should All Stay Visible in the Dropdown",
+    symbol: "YFI",
+    decimals: 18,
+  };
+  await fixture(page);
+  await page.route("**/api/tokenlist", (route) =>
+    route.fulfill({ json: { tokens: [token], tokenlists: [{ name: "Default", tokens: [token] }] } })
+  );
+  if (isMobile) await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}`);
+
+  for (const side of ["From", "To"]) {
+    const field = page.getByRole("combobox", { name: side + " token", exact: true });
+    await field.fill(token.symbol);
+    const option = page.getByRole("option", { name: /YFI/ });
+    const title = option.locator(".autocomplete-title");
+    const name = option.getByText(token.name, { exact: true });
+    await expect(title).toHaveText(`${token.symbol} - ${token.address}`);
+    await expect(name).toBeVisible();
+    const titleBounds = await title.boundingBox();
+    if (!titleBounds) throw new Error("Missing token option title");
+    const lines = await name.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const row = element.closest('[role="option"]')?.getBoundingClientRect();
+      if (!row) throw new Error("Missing token option");
+      return Array.from(range.getClientRects(), ({ top, right, bottom }) => ({
+        top,
+        fits: right <= row.right && bottom <= row.bottom,
+      }));
+    });
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines[0]?.top).toBeGreaterThanOrEqual(titleBounds.y + titleBounds.height);
+    expect(lines.every(({ fits }) => fits)).toBe(true);
+    await field.press("Escape");
+  }
+});
+
 test("toggles the allowed token list on both selectors and saves the choice", async ({ page }) => {
   const tokens = [{ chainId: 1, address: YFI, name: "YFI", symbol: "YFI", decimals: 18 }];
   const releaseList = deferred<undefined>();
