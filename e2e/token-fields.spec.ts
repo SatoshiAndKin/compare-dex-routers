@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
 import { parseUnits } from "viem";
 import { fixture } from "./fixtures.js";
 import { deferred, FROM, TO } from "../packages/frontend/src/__tests__/quote-fixture.js";
@@ -151,7 +151,15 @@ test("shows the symbol and full address above the wrapping name in both token dr
     await expect(title).toHaveText(`${token.symbol} - ${token.address}`);
     await expect(name).toBeVisible();
     const titleBounds = await title.boundingBox();
-    if (!titleBounds) throw new Error("Missing token option title");
+    const panelBounds = await option.locator("../..").boundingBox();
+    const inputBounds = await field
+      .locator("xpath=ancestor::div[contains(@class, 'amount-group')]")
+      .boundingBox();
+    if (!titleBounds || !panelBounds || !inputBounds)
+      throw new Error("Missing token dropdown geometry");
+    expect(panelBounds.x).toBeCloseTo(inputBounds.x, 0);
+    expect(panelBounds.width).toBeCloseTo(inputBounds.width, 0);
+    await expectAddressOnOneLine(option.getByText(token.address, { exact: true }));
     const lines = await name.evaluate((element) => {
       const range = document.createRange();
       range.selectNodeContents(element);
@@ -166,6 +174,50 @@ test("shows the symbol and full address above the wrapping name in both token dr
     expect(lines[0]?.top).toBeGreaterThanOrEqual(titleBounds.y + titleBounds.height);
     expect(lines.every(({ fits }) => fits)).toBe(true);
     await field.press("Escape");
+  }
+});
+
+async function expectAddressOnOneLine(address: Locator) {
+  await expect(address).toBeVisible();
+  expect(
+    await address.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const lines = Array.from(range.getClientRects());
+      const row = element.closest('[role="option"]')?.getBoundingClientRect();
+      return (
+        lines.length === 1 &&
+        row !== undefined &&
+        lines.every(({ left, right }) => left >= row.left && right <= row.right)
+      );
+    })
+  ).toBe(true);
+}
+
+test("omits the separator when a token has no distinct name", async ({ page, isMobile }) => {
+  const tokens = [
+    { chainId: 1, address: YFI, symbol: "NONAME", decimals: 18 },
+    {
+      chainId: 1,
+      address: "0x1111111111111111111111111111111111111111",
+      symbol: "NONAME",
+      name: "NONAME",
+      decimals: 18,
+    },
+  ];
+  await fixture(page);
+  await page.route("**/api/tokenlist", (route) =>
+    route.fulfill({ json: { tokens, tokenlists: [{ name: "Default", tokens }] } })
+  );
+  if (isMobile) await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}`);
+  await page.getByRole("combobox", { name: "From token", exact: true }).fill("NONAME");
+
+  for (const token of tokens) {
+    const option = page.getByRole("option").filter({ hasText: token.address });
+    await expect(option.locator(".autocomplete-title")).toHaveText(`NONAME ${token.address}`);
+    await expect(option.locator(".autocomplete-name")).toHaveCount(0);
+    await expectAddressOnOneLine(option.getByText(token.address, { exact: true }));
   }
 });
 

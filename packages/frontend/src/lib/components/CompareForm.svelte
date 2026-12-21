@@ -339,8 +339,8 @@
     settings={conversion ? undefined : slippage}
   >
     {#snippet chain()}<ChainSelector />{/snippet}
-    {#snippet sellToken()}<TokenInput type="from" />{/snippet}
-    {#snippet buyToken()}<TokenInput type="to" />{/snippet}
+    {#snippet sellToken(dropdownAnchor)}<TokenInput type="from" {dropdownAnchor} />{/snippet}
+    {#snippet buyToken(dropdownAnchor)}<TokenInput type="to" {dropdownAnchor} />{/snippet}
     {#snippet reverse(reverseTrade)}
       <button
         type="button"
