@@ -121,7 +121,8 @@ class BlockedTokenlist {
   private async refresh() {
     let stage = "fetch";
     try {
-      const payload = await fetchFlashprofitsTokenlist(this.url, UPSTREAM_TIMEOUT_MS);
+      const response = await fetchFlashprofitsTokenlist(this.url, UPSTREAM_TIMEOUT_MS);
+      const payload: unknown = await response.json();
       stage = "validation";
       this.current = new BlockedTokenlistSnapshot(BlockedTokenlistSchema.parse(payload));
       this.lastSuccessAt = Date.now();

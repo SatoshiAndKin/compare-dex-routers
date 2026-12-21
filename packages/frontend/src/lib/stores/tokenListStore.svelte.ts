@@ -17,6 +17,7 @@ import type { paths } from "../../generated/api-types.js";
 
 const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const BLOCKED_LIST_REFRESH_MS = 60_000;
+const FLASHPROFITS_RETRY_MS = 60_000;
 
 type BlockedToken =
   paths["/blocked-tokenlist.json"]["get"]["responses"][200]["content"]["application/json"]["tokens"][number];
@@ -67,6 +68,12 @@ export interface TokenListEntry {
   tokens: Token[];
   kind?: "ignore";
   error?: string;
+}
+
+function refreshInterval(list: TokenListEntry): number {
+  return list.url === FLASHPROFITS_ALLOWED_PATH && list.error
+    ? FLASHPROFITS_RETRY_MS
+    : REFRESH_INTERVAL_MS;
 }
 
 interface PersistedList {
@@ -294,7 +301,7 @@ class TokenListStore {
         .filter((entry) => entry.enabled)
         .map((entry) => {
           const attempted = this.attempts.get(entry.url ?? "__default__");
-          if (!manual && attempted !== undefined && Date.now() - attempted < REFRESH_INTERVAL_MS)
+          if (!manual && attempted !== undefined && Date.now() - attempted < refreshInterval(entry))
             return;
           return this.refreshList(entry.url);
         }),
@@ -311,7 +318,9 @@ class TokenListStore {
     if (!this.automatic || !this.initialized || document.visibilityState === "hidden") return;
     const deadlines = this.lists
       .filter((entry) => entry.enabled)
-      .map((entry) => (this.attempts.get(entry.url ?? "__default__") ?? 0) + REFRESH_INTERVAL_MS);
+      .map(
+        (entry) => (this.attempts.get(entry.url ?? "__default__") ?? 0) + refreshInterval(entry)
+      );
     if (!deadlines.length) return;
     this.refreshTimer = setTimeout(
       () => {

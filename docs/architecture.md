@@ -122,10 +122,14 @@ the total gas cost unknown.
 
 CDR includes tokens from the Flashprofits routing graph in both selectors by
 default. In Settings, clear **Flashprofits allowed token list** to exclude that
-source. Tokens from other enabled lists remain available. The API reads
-`/api/v1/tokenlist.json` from `FLASHPROFITS_BASE_URL`, skips entries with missing
-metadata, and keeps the last usable list if a refresh fails. The denied list
-also applies to tokens from this source.
+source. Tokens from other enabled lists remain available. The API reads the
+Flashprofits token list and skips entries with missing metadata. When configured
+with a persistent cache path, CDR writes each changed usable snapshot atomically.
+It can serve the saved list immediately after restarting while Flashprofits is
+unavailable. A cold Flashprofits configured-token response can fill an empty
+picker. CDR keeps any saved graph snapshot during that fallback. The browser
+retries a stale or unavailable Flashprofits list every minute while visible.
+The denied list also applies to tokens from this source.
 
 In Settings, add an HTTPS Token Lists JSON URL under **Personal ignore lists**.
 Enabled lists hide matching tokens in both selectors by chain ID and address.
