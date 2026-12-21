@@ -148,7 +148,19 @@ test("shows the symbol and full address above the wrapping name in both token dr
     const option = page.getByRole("option", { name: /YFI/ });
     const title = option.locator(".autocomplete-title");
     const name = option.getByText(token.name, { exact: true });
+    const separator = option.getByText("-", { exact: true });
     await expect(title).toHaveText(`${token.symbol} - ${token.address}`);
+    if (isMobile) await expect(separator).toBeHidden();
+    else await expect(separator).toBeVisible();
+    const symbolBounds = await option.getByText(token.symbol, { exact: true }).boundingBox();
+    const addressBounds = await option.getByText(token.address, { exact: true }).boundingBox();
+    if (!symbolBounds || !addressBounds) throw new Error("Missing token title text");
+    if (isMobile) {
+      expect(addressBounds.y).toBeGreaterThanOrEqual(symbolBounds.y + symbolBounds.height);
+    } else {
+      expect(addressBounds.y).toBeLessThan(symbolBounds.y + symbolBounds.height);
+      expect(addressBounds.x).toBeGreaterThan(symbolBounds.x + symbolBounds.width);
+    }
     await expect(name).toBeVisible();
     const titleBounds = await title.boundingBox();
     const panelBounds = await option.locator("../..").boundingBox();
@@ -173,6 +185,12 @@ test("shows the symbol and full address above the wrapping name in both token dr
     expect(lines.length).toBeGreaterThan(1);
     expect(lines[0]?.top).toBeGreaterThanOrEqual(titleBounds.y + titleBounds.height);
     expect(lines.every(({ fits }) => fits)).toBe(true);
+    if (isMobile) {
+      await page.setViewportSize({ width: 600, height: 540 });
+      await expect(separator).toBeVisible();
+      await page.setViewportSize({ width: 320, height: 844 });
+      await expect(separator).toBeHidden();
+    }
     await field.press("Escape");
   }
 });
