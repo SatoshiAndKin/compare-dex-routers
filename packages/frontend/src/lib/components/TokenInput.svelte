@@ -483,15 +483,12 @@
         {/if}
         <div class="autocomplete-meta">
           <div class="autocomplete-title">
-            <span class="autocomplete-symbol">
-              {token.symbol}{isNativeToken(token.address) ? " — Native" : ""}
-            </span>
-            {#if token.name}
-              <span class="autocomplete-name">{token.name}</span>
-            {/if}
+            <span class="autocomplete-symbol">{token.symbol}</span> -
+            <span class="autocomplete-addr">{token.address}</span>
           </div>
-          <!-- Always show full address — NEVER truncate -->
-          <div class="autocomplete-addr">{token.address}</div>
+          {#if token.name}
+            <div class="autocomplete-name">{token.name}</div>
+          {/if}
         </div>
       {/snippet}
     </DropdownPanel>
@@ -707,19 +704,17 @@
   }
 
   .autocomplete-meta {
-    display: flex;
-    flex-direction: column;
     min-width: 0;
     flex: 1;
+    overflow-wrap: anywhere;
   }
 
   .autocomplete-title {
-    display: flex;
-    align-items: baseline;
-    gap: 0.4rem;
+    color: var(--text-muted, #666);
   }
 
   .autocomplete-symbol {
+    color: var(--text, #000);
     font-weight: 600;
     font-size: 0.9rem;
   }
@@ -727,15 +722,10 @@
   .autocomplete-name {
     color: var(--text-muted, #666);
     font-size: 0.8rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .autocomplete-addr {
     font-family: monospace;
     font-size: clamp(0.625rem, 1.5vw, 0.75rem);
-    color: var(--text-muted, #666);
-    word-break: break-all;
   }
 </style>
