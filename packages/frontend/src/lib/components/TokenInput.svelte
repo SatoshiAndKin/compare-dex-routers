@@ -258,6 +258,39 @@
     dropdown?.handleKeydown(event);
   }
 
+  function fitTokenTitle(title: HTMLDivElement, hasName: boolean) {
+    const identity = title.firstElementChild;
+    const address = title.lastElementChild;
+    if (!identity || !address) return;
+
+    let named = hasName;
+    const position = () => {
+      const separator = named ? identity.nextElementSibling : null;
+      const gap = Number.parseFloat(getComputedStyle(title).columnGap);
+      const width =
+        identity.getBoundingClientRect().width +
+        address.getBoundingClientRect().width +
+        (separator?.getBoundingClientRect().width ?? 0) +
+        gap * (separator ? 2 : 1);
+      title.toggleAttribute("data-stacked", width > title.getBoundingClientRect().width);
+    };
+
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(position);
+    observer?.observe(title);
+    observer?.observe(identity);
+    observer?.observe(address);
+    position();
+    return {
+      update(value: boolean) {
+        named = value;
+        position();
+      },
+      destroy() {
+        observer?.disconnect();
+      },
+    };
+  }
+
   function handleOutsidePointer(e: PointerEvent): void {
     if (!dropdownVisible) return;
     if (!containerEl) return;
@@ -469,9 +502,9 @@
     >
       {#snippet option(token)}
         {@const name = token.name?.trim()}
-        {@const hasName = name && name !== token.symbol}
+        {@const hasName = Boolean(name && name !== token.symbol)}
         <div class="autocomplete-meta">
-          <div class="autocomplete-title">
+          <div class="autocomplete-title" use:fitTokenTitle={hasName}>
             <span class="autocomplete-identity">
               {#if token.logoURI}
                 <img
@@ -489,7 +522,7 @@
               <span class="autocomplete-symbol">{token.symbol}</span>
             </span>
             {#if hasName}
-              <span>-</span>
+              <span class="autocomplete-separator">-</span>
             {/if}
             <span class="autocomplete-addr">{token.address}</span>
           </div>
@@ -695,6 +728,7 @@
   }
 
   .autocomplete-logo {
+    align-self: center;
     width: 20px;
     height: 20px;
     border-radius: 50%;
@@ -714,16 +748,33 @@
   }
 
   .autocomplete-title {
+    display: flex;
+    align-items: baseline;
+    column-gap: 0.375rem;
     color: var(--text-muted, #666);
     line-height: 1.4;
   }
 
+  .autocomplete-title:global([data-stacked]) {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .autocomplete-title:global([data-stacked]) .autocomplete-separator {
+    /* Keep its width measurable when deciding whether the title fits again. */
+    position: absolute;
+    visibility: hidden;
+  }
+
+  .autocomplete-title > * {
+    flex: none;
+  }
+
   .autocomplete-identity {
     display: inline-flex;
-    align-items: center;
+    align-items: baseline;
     gap: 0.375rem;
     max-width: 100%;
-    vertical-align: middle;
   }
 
   .autocomplete-symbol {
