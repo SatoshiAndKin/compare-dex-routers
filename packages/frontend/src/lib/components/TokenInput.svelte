@@ -20,9 +20,10 @@
 
   interface Props {
     type: "from" | "to";
+    dropdownAnchor?: HTMLElement | null;
   }
 
-  let { type }: Props = $props();
+  let { type, dropdownAnchor }: Props = $props();
 
   // ---------------------------------------------------------------------------
   // State
@@ -454,8 +455,7 @@
   {#if dropdownVisible}
     <DropdownPanel
       bind:this={dropdown}
-      anchor={containerEl}
-      minWidth={288}
+      anchor={dropdownAnchor ?? containerEl}
       id={listId}
       label={type === "from" ? "Sell tokens" : "Receive tokens"}
       options={matches}
@@ -468,26 +468,33 @@
       onDismiss={hideDropdown}
     >
       {#snippet option(token)}
-        {#if token.logoURI}
-          <img
-            class="autocomplete-logo"
-            src={token.logoURI}
-            alt={`${token.symbol} logo`}
-            loading="lazy"
-            onerror={(e) => {
-              (e.target as HTMLImageElement).style.display = "none";
-            }}
-          />
-        {:else}
-          <span class="autocomplete-logo-placeholder"></span>
-        {/if}
+        {@const name = token.name?.trim()}
+        {@const hasName = name && name !== token.symbol}
         <div class="autocomplete-meta">
           <div class="autocomplete-title">
-            <span class="autocomplete-symbol">{token.symbol}</span> -
+            <span class="autocomplete-identity">
+              {#if token.logoURI}
+                <img
+                  class="autocomplete-logo"
+                  src={token.logoURI}
+                  alt=""
+                  loading="lazy"
+                  onerror={(e) => {
+                    (e.target as HTMLImageElement).style.visibility = "hidden";
+                  }}
+                />
+              {:else}
+                <span class="autocomplete-logo autocomplete-logo-placeholder"></span>
+              {/if}
+              <span class="autocomplete-symbol">{token.symbol}</span>
+            </span>
+            {#if hasName}
+              <span>-</span>
+            {/if}
             <span class="autocomplete-addr">{token.address}</span>
           </div>
-          {#if token.name}
-            <div class="autocomplete-name">{token.name}</div>
+          {#if hasName}
+            <div class="autocomplete-name">{name}</div>
           {/if}
         </div>
       {/snippet}
@@ -688,29 +695,35 @@
   }
 
   .autocomplete-logo {
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
     border-radius: 50%;
     object-fit: cover;
     flex-shrink: 0;
   }
 
   .autocomplete-logo-placeholder {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
     background: var(--icon-bg, #e0e0e0);
-    flex-shrink: 0;
   }
 
   .autocomplete-meta {
     min-width: 0;
     flex: 1;
+    container-type: inline-size;
     overflow-wrap: anywhere;
   }
 
   .autocomplete-title {
     color: var(--text-muted, #666);
+    line-height: 1.4;
+  }
+
+  .autocomplete-identity {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    max-width: 100%;
+    vertical-align: middle;
   }
 
   .autocomplete-symbol {
@@ -725,7 +738,10 @@
   }
 
   .autocomplete-addr {
+    display: inline-block;
     font-family: monospace;
-    font-size: clamp(0.625rem, 1.5vw, 0.75rem);
+    /* Fit all 42 address characters when the whole address moves to its own line. */
+    font-size: min(clamp(0.625rem, 1.5vw, 0.75rem), 3.85cqi);
+    white-space: nowrap;
   }
 </style>

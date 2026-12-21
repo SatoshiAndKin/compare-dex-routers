@@ -19,8 +19,8 @@
     metadataFailed = false,
   }: {
     chain?: Snippet;
-    sellToken?: Snippet;
-    buyToken?: Snippet;
+    sellToken?: Snippet<[HTMLDivElement | null]>;
+    buyToken?: Snippet<[HTMLDivElement | null]>;
     reverse?: Snippet<[() => void]>;
     sellBalance?: Snippet;
     buyBalance?: Snippet;
@@ -33,6 +33,8 @@
   // State
   // ---------------------------------------------------------------------------
 
+  let sellField = $state<HTMLDivElement | null>(null);
+  let buyField = $state<HTMLDivElement | null>(null);
   type AmountSide = "sell" | "receive";
   let copyResult = $state<{ side: AmountSide; amount: string; status: string } | null>(null);
   let copyRequest = 0;
@@ -260,13 +262,18 @@
   </div>
 
   <div class="token-pair">
-    <div class="amount-group" class:active={isExactIn} class:computed={!isExactIn}>
+    <div
+      class="amount-group"
+      bind:this={sellField}
+      class:active={isExactIn}
+      class:computed={!isExactIn}
+    >
       <div class="amount-heading">
         <label class="amount-label" for="sell-amount">{conversion ? "Send" : "Sell"}</label>
         {#if !isExactIn && showPreviousAmount}<span class="amount-meta">Previous amount</span>{/if}
       </div>
       <div class="amount-token">
-        {@render sellToken?.()}
+        {@render sellToken?.(sellField)}
       </div>
       {@render sellBalance?.()}
       <div class="amount-input-row">
@@ -291,13 +298,18 @@
       </div>
     </div>
 
-    <div class="amount-group" class:active={!isExactIn} class:computed={isExactIn}>
+    <div
+      class="amount-group"
+      bind:this={buyField}
+      class:active={!isExactIn}
+      class:computed={isExactIn}
+    >
       <div class="amount-heading">
         <label class="amount-label" for="receive-amount">{conversion ? "Receive" : "Buy"}</label>
         {#if isExactIn && showPreviousAmount}<span class="amount-meta">Previous amount</span>{/if}
       </div>
       <div class="amount-token">
-        {@render buyToken?.()}
+        {@render buyToken?.(buyField)}
       </div>
       {@render buyBalance?.()}
       <div class="amount-input-row">
