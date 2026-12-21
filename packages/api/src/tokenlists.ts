@@ -12,14 +12,14 @@ export class FlashprofitsTokenlistHttpError extends Error {
 export async function fetchFlashprofitsTokenlist(
   url: string | URL,
   timeoutMs: number
-): Promise<unknown> {
+): Promise<Response> {
   const response = await fetch(url, {
     headers: { Accept: "application/json" },
     signal: AbortSignal.timeout(timeoutMs),
     redirect: "error",
   });
   if (!response.ok) throw new FlashprofitsTokenlistHttpError(response.status);
-  return response.json();
+  return response;
 }
 
 const payloadSchema = z.object({

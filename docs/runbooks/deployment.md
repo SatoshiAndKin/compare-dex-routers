@@ -119,10 +119,14 @@ CDR reads `/api/v1/blocked-tokenlist.json` from `FLASHPROFITS_BASE_URL`.
 Set `FLASHPROFITS_TOKENLIST_URL` to override the source or to enable list
 filtering without the Flashprofits quote providers. Verify CDR
 `/api/blocked-tokenlist.json` publishes the same version and provenance.
-CDR also uses `FLASHPROFITS_BASE_URL` to get the allowed tokens from
-`/api/v1/tokenlist.json`. Verify CDR `/api/allowed-tokenlist.json` returns
-tokens after Flashprofits publishes a routing graph. CDR allows 12 seconds
-for the allowed source, including a cold metadata load.
+CDR reads `/api/v1/tokenlist.json` from `FLASHPROFITS_BASE_URL` by default.
+Set `FLASHPROFITS_ALLOWED_TOKENLIST_URL` to use the internal token-list service
+during graph warmup. Set `FLASHPROFITS_ALLOWED_TOKENLIST_CACHE` to a file in
+an existing writable directory on a persistent volume. Rolling Pods must share
+that volume. Check that `/api/allowed-tokenlist.json` returns Ethereum crvUSD
+and that the API creates the cache file. The browser outage regression stops a
+Flashprofits fixture, restarts CDR with the same cache, and checks the picker
+in a fresh browser session.
 
 When updating Flashprofits deployment data, use the pinned Flashprofits
 revision and run `forge build src --no-cache` in its `flashprofits-7702`
