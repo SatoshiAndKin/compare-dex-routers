@@ -1,5 +1,5 @@
 import { parseUnits } from "viem";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
 import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
@@ -194,6 +194,56 @@ async function saveFee(page: Page, fee: string) {
   await saveOpenFee(page, fee);
 }
 
+async function expectCompactSymbol(amount: Locator) {
+  const gap = await amount.evaluate((element) => {
+    const value = element.firstElementChild?.getBoundingClientRect();
+    const symbol = element.querySelector(".symbol-text")?.getBoundingClientRect();
+    if (!value || !symbol || symbol.top >= value.bottom) throw new Error("Expected inline symbol");
+    return (symbol.left - value.right) / parseFloat(getComputedStyle(element).fontSize);
+  });
+  expect(gap).toBeGreaterThan(0);
+  expect(gap).toBeLessThan(0.5);
+}
+
+test("keeps token logos and removes the gap when an image fails", async ({ page }) => {
+  await fixture(page);
+  const tokens = [
+    {
+      chainId: 1,
+      address: FROM,
+      symbol: "USDC",
+      name: "USD Coin",
+      decimals: 6,
+      logoURI: "/usdc.svg",
+    },
+    {
+      chainId: 1,
+      address: TO,
+      symbol: "USDT",
+      name: "Tether",
+      decimals: 6,
+      logoURI: "/missing.svg",
+    },
+  ];
+  await page.route("**/api/tokenlist", (route) =>
+    route.fulfill({ json: { tokens, tokenlists: [{ name: "Default", tokens }] } })
+  );
+  await page.route("**/usdc.svg", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="8"/></svg>',
+    })
+  );
+  await page.route("**/missing.svg", (route) => route.fulfill({ status: 404 }));
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  const amounts = page
+    .getByRole("region", { name: "DEX router quotes" })
+    .locator(".amounts strong");
+  await expect(amounts.first().locator("img")).toBeVisible();
+  await expect(amounts.last().locator("img")).toHaveAttribute("hidden", "");
+  await expectCompactSymbol(amounts.last());
+});
+
 test("shows a fee-adjusted Coinbase estimate without changing the selected DEX", async ({
   page,
 }) => {
@@ -207,7 +257,7 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   await expect(panel.getByRole("heading", { level: 3 })).toHaveText("Coinbase Advanced");
   await expect(dex.getByRole("heading", { level: 3 })).toHaveText("DEX routers");
   await expect(dex.getByRole("img", { name: "Potential better quoted price" })).toBeVisible();
-  await expect(dex.getByText("Gas unavailable")).toBeVisible();
+  await expect(dex.getByRole("button", { name: "Connect wallet for gas estimates" })).toBeEnabled();
   await expect(panel.getByText("Mobile trading not verified")).toBeHidden();
   await expect(panel.getByText("0.88% less value", { exact: true })).toBeVisible();
   await expect(dex.getByText("0.03% more value vs 0x", { exact: true })).toBeVisible();
@@ -242,12 +292,7 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
     });
     expect(gap).toBeLessThanOrEqual(4);
     for (const amount of await venue.locator(".amounts strong").all()) {
-      const sameLine = await amount.evaluate((element) => {
-        const value = element.firstElementChild?.getBoundingClientRect();
-        const symbol = element.querySelector(".symbol-text")?.getBoundingClientRect();
-        return value && symbol && symbol.left >= value.right && symbol.top < value.bottom;
-      });
-      expect(sameLine).toBe(true);
+      await expectCompactSymbol(amount);
     }
   }
   await expect(panel.getByRole("status", { name: "Coinbase quote status" })).toContainText(
@@ -334,8 +379,15 @@ test("keeps the best trade starred during refresh and moves the star to the new 
   const dexPending = deferred<undefined>();
   const coinbasePending = deferred<undefined>();
   let refreshingDex = false;
-  await fixture(page, async () => {
+  await fixture(page, async (comparison) => {
     if (refreshingDex) await dexPending.promise;
+    const [electric, relay] = comparison.quotes;
+    if (!electric || !relay) throw new Error("Missing fixture quotes");
+    electric.provider = "Flashprofits Electric";
+    relay.provider = "relay";
+    relay.output_amount = "100.13";
+    relay.output_amount_raw = "100130000";
+    comparison.recommendation = relay.provider;
   });
   await mockCoinbase(page, "101");
   try {
@@ -346,6 +398,10 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     const dexStar = dex.getByRole("img", { name: "Potential better quoted price" });
     await expect(coinbaseStar).toBeVisible();
 
+    const review = dex.getByRole("link", { name: /Review DEX route/ });
+    const reviewTop = () =>
+      review.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+    const before = await reviewTop();
     refreshingDex = true;
     const refreshDex = dex.getByRole("button", { name: "Refresh DEX quotes" });
     await refreshDex.click();
@@ -357,22 +413,39 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     await refreshCoinbase.click();
     await expect(refreshCoinbase).toBeDisabled();
     await expect(coinbaseStar).toBeVisible();
+    expect(await reviewTop()).toBe(before);
     coinbasePending.resolve(undefined);
     await expect(dexStar).toBeVisible();
     await expect(coinbaseStar).toHaveCount(0);
+    const rates = dex.getByRole("group", { name: "DEX average trade price" });
+    const summary = rates.getByText("relay has 0.18% more value vs Flashprofits Electric", {
+      exact: true,
+    });
+    await expect(summary).toBeVisible();
+    await expect(dex.locator(".amounts")).not.toContainText("more value");
+    const rateBox = await rates.locator(".rate-values").boundingBox();
+    const summaryBox = await summary.boundingBox();
+    if (!rateBox || !summaryBox) throw new Error("Missing rate or comparison");
+    expect(summaryBox.y).toBeGreaterThanOrEqual(rateBox.y + rateBox.height);
+    expect(summaryBox.x + summaryBox.width).toBeCloseTo(rateBox.x + rateBox.width, 0);
+    await expect(summary).toHaveCSS("text-align", "right");
+    expect(await reviewTop()).toBe(before);
     dexPending.resolve(undefined);
     await expect(refreshDex).toBeEnabled();
     await expect(dexStar).toBeVisible();
+    await expect(summary).toBeVisible();
+    expect(await reviewTop()).toBe(before);
   } finally {
     coinbasePending.resolve(undefined);
     dexPending.resolve(undefined);
   }
 });
 
-test("uses gas to rank the working DEX routes against Coinbase", async ({ page }) => {
+test("uses gas to rank the working DEX routes against Coinbase", async ({ page, isMobile }) => {
+  let includeGas = false;
   await fixture(page, (comparison) => {
     const [route, curve] = comparison.quotes;
-    if (!route?.sender || !curve) return;
+    if (!route?.sender || !curve || !includeGas) return;
     comparison.gas_adjusted_rate = {
       native_raw_per_token: "500000000000000",
       native_decimals: 18,
@@ -409,8 +482,22 @@ test("uses gas to rank the working DEX routes against Coinbase", async ({ page }
   await expect(dex.getByText("DEX comparison excludes gas", { exact: true })).toBeVisible();
   await expect(connectForGas).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
-  await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
+  const connect = dex.getByRole("button", { name: "Connect wallet for gas estimates" });
+  await expect(connect).toHaveText("Connect wallet");
+  if (isMobile) await connect.tap();
+  else await connect.press("Enter");
+  const picker = page.getByRole("dialog", { name: "Select wallet provider" });
+  await expect(picker).toBeVisible();
+  await picker.getByRole("button", { name: "Close wallet menu" }).click();
+  await expect(connect).toBeFocused();
+  await connect.click();
+  await picker.getByRole("button", { name: "Connect with Local fork wallet" }).click();
+  await expect(connect).toHaveCount(0);
+  const retry = dex.getByRole("button", { name: "Refresh quotes for gas estimates" });
+  await expect(retry).toBeEnabled();
+  includeGas = true;
+  await retry.click();
+  await expect(retry).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Execute swap" })).toBeEnabled();
   await saveFee(page, "0.1");
   const panel = page.getByRole("region", { name: "Coinbase Advanced estimate" });
@@ -563,6 +650,7 @@ test("ages both prices and only updates them on request", async ({ page }) => {
         panel,
         refresh,
         dexRefresh,
+        dex.getByRole("button", { name: "Connect wallet for gas estimates" }),
         dexTimer,
         timer,
         panel.getByRole("button", { name: "Copy USDT-USDC" }),

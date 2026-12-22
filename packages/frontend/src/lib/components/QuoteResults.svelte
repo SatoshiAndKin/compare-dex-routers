@@ -2,7 +2,6 @@
   import { comparisonStore } from "../stores/comparisonStore.svelte.js";
   import { transactionStore } from "../stores/transactionStore.svelte.js";
   import { formStore } from "../stores/formStore.svelte.js";
-  import { walletStore } from "../stores/walletStore.svelte.js";
   import VenueComparison from "./VenueComparison.svelte";
   import QuoteCard from "./QuoteCard.svelte";
   import QuoteSimulation from "./QuoteSimulation.svelte";
@@ -12,6 +11,7 @@
   import PositiveSlippageWarning from "./PositiveSlippageWarning.svelte";
   import { positiveSlippageLabel } from "../positive-slippage.js";
 
+  const refreshDisabled = $derived(!formStore.canSubmit || transactionStore.busy);
   const providerListId = $props.id();
   let routeDetailsOpen = $state(false);
 
@@ -47,7 +47,7 @@
       params={comparisonStore.params}
       quotes={comparisonStore.quotes}
       gasAdjustedRate={comparisonStore.gasAdjustedRate}
-      walletConnected={walletStore.isConnected}
+      dexRefreshDisabled={refreshDisabled}
       stale={comparisonStore.venuePricesStale}
       dexRefreshing={comparisonStore.isLoading}
       quoteRequestedAt={(quote) => comparisonStore.quoteRequestedAt(quote)}
@@ -69,7 +69,7 @@
           updatedAt={ageTime}
           {now}
           loading={comparisonStore.isLoading}
-          disabled={!formStore.canSubmit || transactionStore.busy}
+          disabled={refreshDisabled}
           form="compare-form"
         />
       {/snippet}

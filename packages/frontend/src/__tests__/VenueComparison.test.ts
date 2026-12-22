@@ -309,16 +309,16 @@ describe("Venue price comparison", () => {
     expect(view.queryByText("Older estimate")).toBeNull();
     const coinbase = view.getByRole("region", { name: "Coinbase Advanced estimate" });
     expect(within(coinbase).getByRole("img", { name: "Better quoted price" })).toBeVisible();
-    expect(view.getByText("1.58% less value")).toBeVisible();
+    expect(view.getByText("1.58% less value vs Coinbase")).toBeVisible();
   });
 });
 
 describe("Venue price winners and mobile availability", () => {
   it.each([
-    ["exactIn", "4000000000", "Coinbase Advanced", "5% less value", null],
+    ["exactIn", "4000000000", "Coinbase Advanced", "5% less value vs Coinbase", null],
     ["exactIn", "3700000000", "DEX routers", "2.63% less value", "2.7% more value vs Coinbase"],
     ["exactIn", "3799999999", "DEX routers", "<0.01% less value", "<0.01% more value vs Coinbase"],
-    ["exactOut", "1900000000000000000", "Coinbase Advanced", "5.26% higher cost", null],
+    ["exactOut", "1900000000000000000", "Coinbase Advanced", "5.26% higher cost vs Coinbase", null],
     [
       "exactOut",
       "2100000000000000000",
@@ -401,7 +401,9 @@ describe("Venue price winners and mobile availability", () => {
         stale: false,
       });
       const dex = view.getByRole("region", { name: "DEX router quotes" });
-      expect(await within(dex).findByText(lead)).toBeVisible();
+      expect((await within(dex).findByText(lead)).parentElement).toHaveTextContent(
+        `0x has ${lead}`
+      );
       expect(within(dex).getByText(amount)).toBeVisible();
     }
   );
@@ -417,7 +419,7 @@ describe("Venue price winners and mobile availability", () => {
     });
     const coinbase = view.getByRole("region", { name: "Coinbase Advanced estimate" });
     expect(await within(coinbase).findByRole("img", { name: "Better quoted price" })).toBeVisible();
-    expect(view.getByText("2.7% less value")).toBeVisible();
+    expect(view.getByText("2.7% less value vs Coinbase")).toBeVisible();
   });
   it("keeps a route without a gas estimate eligible as a potential winner", async () => {
     const response = reply("0");
@@ -441,9 +443,13 @@ describe("Venue price winners and mobile availability", () => {
     expect(
       await within(dex).findByRole("img", { name: "Potential better quoted price" })
     ).toBeVisible();
-    expect(within(dex).getByText("Gas unavailable")).toBeVisible();
-    expect(within(dex).getByText("Potential best")).toBeVisible();
-    expect(within(dex).getByText("Curve")).toBeVisible();
+    expect(
+      within(dex).getByRole("button", { name: "Connect wallet for gas estimates" })
+    ).toBeEnabled();
+    expect(within(dex).queryByText("Potential best")).toBeNull();
+    expect(within(dex).getByText("Curve").parentElement).toHaveTextContent(
+      "Curve has 5.26% more value vs 0x"
+    );
     await view.rerender({
       quotes: [quote(), { ...noGas, output_amount: "3700", output_amount_raw: "3700000000" }],
     });
@@ -472,6 +478,7 @@ describe("Venue price winners and mobile availability", () => {
       stale: false,
     });
     expect(view.queryByText(/% more value/)).toBeNull();
+    expect(view.getByText("0x").parentElement).toHaveTextContent(/^0x$/);
   });
   it("marks both venues when prices tie", async () => {
     const response = reply("0");

@@ -6,6 +6,7 @@
   import type { components } from "../../generated/api-types.js";
   import type { CompareParams, Quote, QuoteResponse } from "../stores/comparisonStore.svelte.js";
   import { preferencesStore } from "../stores/preferencesStore.svelte.js";
+  import { walletStore } from "../stores/walletStore.svelte.js";
   import { settingsStore } from "../stores/settingsStore.svelte.js";
   import { formatQuoteRates } from "../quote-rates.js";
   import QuoteRefresh from "./QuoteRefresh.svelte";
@@ -17,7 +18,7 @@
     params,
     quotes,
     gasAdjustedRate,
-    walletConnected = false,
+    dexRefreshDisabled = false,
     stale,
     dexRefreshing = false,
     quoteRequestedAt,
@@ -29,7 +30,7 @@
     params: CompareParams | null;
     quotes: Quote[];
     gasAdjustedRate?: QuoteResponse["gas_adjusted_rate"];
-    walletConnected?: boolean;
+    dexRefreshDisabled?: boolean;
     stale: boolean;
     dexRefreshing?: boolean;
     quoteRequestedAt?: (quote: Quote) => number | null;
@@ -277,7 +278,7 @@
           provisional: false,
           label: "Better quoted price",
           differences: {
-            dex: `${formatPriceDifference(dex.amount, coinbase.amount)} ${shortfall}`,
+            dex: `${formatPriceDifference(dex.amount, coinbase.amount)} ${shortfall} vs Coinbase`,
             coinbase: "",
           },
         };
@@ -314,15 +315,29 @@
   input: string,
   inputSymbol: string,
   output: string,
-  outputSymbol: string
+  outputSymbol: string,
+  provider?: string
 )}
   {@const rates = formatQuoteRates(input, inputSymbol, output, outputSymbol)}
-  {#if rates}
+  {#if rates || provider}
     <div role="group" aria-label={label} class="quote-rates">
-      <span class="row-label">Rate</span>
-      <div class="rate-values">
-        {#each rates as rate}<span>{rate}</span>{/each}
-      </div>
+      {#if rates}
+        <span class="row-label">Rate</span>
+        <div class="rate-values">
+          {#each rates as rate}<span>{rate}</span>{/each}
+        </div>
+      {/if}
+      {#if provider}
+        <div class="dex-comparison">
+          <PositiveSlippageWarning {provider} />
+          <span>
+            <strong>{provider}</strong>
+            {#if comparison?.differences.dex}
+              has <span>{comparison.differences.dex}</span>
+            {/if}
+          </span>
+        </div>
+      {/if}
     </div>
   {/if}
 {/snippet}
@@ -335,9 +350,8 @@
   chainId: number,
   from: string,
   to: string,
-  venue: "dex" | "coinbase"
+  difference?: string
 )}
-  {@const difference = comparison?.differences[venue] ?? ""}
   <div class="amounts">
     <div>
       <span class="amount-label">Sell</span>
@@ -345,7 +359,9 @@
         <span>{input}</span>
         <TokenSymbol {chainId} address={from} symbol={inputSymbol} />
       </strong>
-      {#if params?.mode === "exactOut"}<div class="price-difference">{difference}</div>{/if}
+      {#if difference !== undefined && exactOut}
+        <div class="price-difference">{difference}</div>
+      {/if}
     </div>
     <div>
       <span class="amount-label">Buy</span>
@@ -353,7 +369,9 @@
         <span>{output}</span>
         <TokenSymbol {chainId} address={to} symbol={outputSymbol} />
       </strong>
-      {#if params?.mode === "exactIn"}<div class="price-difference">{difference}</div>{/if}
+      {#if difference !== undefined && !exactOut}
+        <div class="price-difference">{difference}</div>
+      {/if}
     </div>
   </div>
 {/snippet}
@@ -384,7 +402,7 @@
             {:else}
               <strong>DEX comparison excludes gas</strong>
               <span>
-                {walletConnected
+                {walletStore.isConnected
                   ? "Gas estimates are unavailable for these quotes."
                   : "Connect your wallet to get gas estimates when available."}
               </span>
@@ -411,34 +429,46 @@
             bestDex.to_symbol,
             bestDex.chainId,
             bestDex.from,
-            bestDex.to,
-            "dex"
+            bestDex.to
           )}
           {@render quoteRates(
             "DEX average trade price",
             bestDex.input_amount,
             bestDex.from_symbol,
             bestDex.output_amount,
-            bestDex.to_symbol
+            bestDex.to_symbol,
+            bestDex.provider
           )}
-          <div class="venue-row best-price">
-            <span class="row-label">
-              {adjustedDexAmount === null ? "Potential best" : "Best price"}
-            </span>
-            <span class="best-price-provider">
-              <span>{bestDex.provider}</span>
-              <PositiveSlippageWarning provider={bestDex.provider} />
-            </span>
-          </div>
           <div class="venue-row">
             <span class="row-label">{exactOut ? "Cost with gas" : "Value after gas"}</span>
-            <span>
-              {#if adjustedDexAmount === null}
-                Gas unavailable
-              {:else}
-                ≈ {adjustedDexAmount} {exactOut ? bestDex.from_symbol : bestDex.to_symbol}
-              {/if}
-            </span>
+            {#if adjustedDexAmount !== null}
+              <span>
+                ≈ {adjustedDexAmount}
+                {exactOut ? bestDex.from_symbol : bestDex.to_symbol}
+              </span>
+            {:else if walletStore.isConnected}
+              <button
+                type="submit"
+                form="compare-form"
+                aria-label="Refresh quotes for gas estimates"
+                disabled={dexRefreshing || dexRefreshDisabled}
+              >
+                Refresh quotes
+              </button>
+            {:else}
+              <button
+                type="button"
+                aria-label="Connect wallet for gas estimates"
+                aria-haspopup="dialog"
+                disabled={walletStore.isConnecting}
+                onclick={(event) => {
+                  event.currentTarget.focus();
+                  walletStore.requestMenu();
+                }}
+              >
+                {walletStore.isConnecting ? "Connecting…" : "Connect wallet"}
+              </button>
+            {/if}
           </div>
         {:else}
           <p class="venue-status">{stale ? "Previous DEX quotes" : "No matching DEX price"}</p>
@@ -520,7 +550,7 @@
                 params.chainId,
                 params.from,
                 params.to,
-                "coinbase"
+                comparison?.differences.coinbase ?? ""
               )}
               {@render quoteRates(
                 "Coinbase average trade price",
@@ -703,19 +733,32 @@
     min-height: 1.375rem;
     font-size: 0.8125rem;
   }
-  .best-price {
-    position: relative;
-    align-items: center;
+  .venue-row {
     min-height: 44px;
+    align-items: center;
   }
-  .best-price-provider {
+  .venue-row button {
+    justify-self: end;
+    padding: 0 0.5rem;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-size: inherit;
+    text-transform: none;
+    letter-spacing: normal;
+  }
+  .dex-comparison {
+    position: relative;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
-    min-width: 0;
+    grid-column: 1 / -1;
+    min-height: 44px;
   }
-  .best-price-provider > span:first-child {
-    min-width: 0;
+  .dex-comparison > span {
+    margin-inline-start: auto;
+    text-wrap: balance;
+  }
+  .dex-comparison > span:only-child {
+    align-self: start;
   }
   .amounts strong {
     text-align: right;
@@ -730,22 +773,24 @@
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
   }
-  .amounts > div {
-    column-gap: 0.5rem;
+  .amounts > div,
+  .quote-rates {
     row-gap: 0;
   }
   .row-label,
   .amount-label {
     color: var(--text-muted);
   }
-  .quote-rates > :last-child,
-  .venue-row > :last-child {
+  .rate-values,
+  .dex-comparison,
+  .venue-row > span:last-child {
     text-align: right;
+  }
+  .quote-rates {
+    font-variant-numeric: tabular-nums;
   }
   .rate-values {
     display: grid;
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
   }
   .trade-link {
     display: inline-flex;

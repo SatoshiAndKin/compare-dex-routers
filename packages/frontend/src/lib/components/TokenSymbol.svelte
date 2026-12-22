@@ -26,20 +26,18 @@
 </script>
 
 <span class="token-symbol">
-  <span class="token-image" aria-hidden="true">
-    {#if source}
-      {#key source}
-        <img
-          src={source}
-          alt=""
-          decoding="async"
-          onerror={(event) => {
-            (event.currentTarget as HTMLImageElement).style.visibility = "hidden";
-          }}
-        />
-      {/key}
-    {/if}
-  </span>
+  {#if source}
+    {#key source}
+      <img
+        src={source}
+        alt=""
+        decoding="async"
+        onerror={(event) => {
+          (event.currentTarget as HTMLImageElement).hidden = true;
+        }}
+      />
+    {/key}
+  {/if}
   <span class="symbol-text">{symbol}</span>
 </span>
 
@@ -47,19 +45,14 @@
   .token-symbol {
     display: inline-flex;
     align-items: center;
-    gap: 0.3em;
+    gap: 0.25em;
     max-width: 100%;
     vertical-align: middle;
   }
-  .token-image {
-    display: inline-flex;
+  img {
     flex: 0 0 var(--token-icon-size, 1em);
     width: var(--token-icon-size, 1em);
     height: var(--token-icon-size, 1em);
-  }
-  img {
-    width: 100%;
-    height: 100%;
     border-radius: 50%;
     object-fit: contain;
   }
