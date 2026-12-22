@@ -1,5 +1,5 @@
 import { parseUnits } from "viem";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
 import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
@@ -194,6 +194,56 @@ async function saveFee(page: Page, fee: string) {
   await saveOpenFee(page, fee);
 }
 
+async function expectCompactSymbol(amount: Locator) {
+  const gap = await amount.evaluate((element) => {
+    const value = element.firstElementChild?.getBoundingClientRect();
+    const symbol = element.querySelector(".symbol-text")?.getBoundingClientRect();
+    if (!value || !symbol || symbol.top >= value.bottom) throw new Error("Expected inline symbol");
+    return (symbol.left - value.right) / parseFloat(getComputedStyle(element).fontSize);
+  });
+  expect(gap).toBeGreaterThan(0);
+  expect(gap).toBeLessThan(0.5);
+}
+
+test("keeps token logos and removes the gap when an image fails", async ({ page }) => {
+  await fixture(page);
+  const tokens = [
+    {
+      chainId: 1,
+      address: FROM,
+      symbol: "USDC",
+      name: "USD Coin",
+      decimals: 6,
+      logoURI: "/usdc.svg",
+    },
+    {
+      chainId: 1,
+      address: TO,
+      symbol: "USDT",
+      name: "Tether",
+      decimals: 6,
+      logoURI: "/missing.svg",
+    },
+  ];
+  await page.route("**/api/tokenlist", (route) =>
+    route.fulfill({ json: { tokens, tokenlists: [{ name: "Default", tokens }] } })
+  );
+  await page.route("**/usdc.svg", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="8"/></svg>',
+    })
+  );
+  await page.route("**/missing.svg", (route) => route.fulfill({ status: 404 }));
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  const amounts = page
+    .getByRole("region", { name: "DEX router quotes" })
+    .locator(".amounts strong");
+  await expect(amounts.first().locator("img")).toBeVisible();
+  await expect(amounts.last().locator("img")).toHaveAttribute("hidden", "");
+  await expectCompactSymbol(amounts.last());
+});
+
 test("shows a fee-adjusted Coinbase estimate without changing the selected DEX", async ({
   page,
 }) => {
@@ -242,12 +292,7 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
     });
     expect(gap).toBeLessThanOrEqual(4);
     for (const amount of await venue.locator(".amounts strong").all()) {
-      const sameLine = await amount.evaluate((element) => {
-        const value = element.firstElementChild?.getBoundingClientRect();
-        const symbol = element.querySelector(".symbol-text")?.getBoundingClientRect();
-        return value && symbol && symbol.left >= value.right && symbol.top < value.bottom;
-      });
-      expect(sameLine).toBe(true);
+      await expectCompactSymbol(amount);
     }
   }
   await expect(panel.getByRole("status", { name: "Coinbase quote status" })).toContainText(
