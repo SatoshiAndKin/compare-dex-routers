@@ -314,15 +314,29 @@
   input: string,
   inputSymbol: string,
   output: string,
-  outputSymbol: string
+  outputSymbol: string,
+  provider?: string
 )}
   {@const rates = formatQuoteRates(input, inputSymbol, output, outputSymbol)}
-  {#if rates}
+  {#if rates || provider}
     <div role="group" aria-label={label} class="quote-rates">
-      <span class="row-label">Rate</span>
-      <div class="rate-values">
-        {#each rates as rate}<span>{rate}</span>{/each}
-      </div>
+      {#if rates}
+        <span class="row-label">Rate</span>
+        <div class="rate-values">
+          {#each rates as rate}<span>{rate}</span>{/each}
+        </div>
+      {/if}
+      {#if provider}
+        <div class="dex-comparison">
+          <PositiveSlippageWarning {provider} />
+          <span>
+            <strong>{provider}</strong>
+            {#if comparison?.differences.dex}
+              has <span>{comparison.differences.dex}</span>
+            {/if}
+          </span>
+        </div>
+      {/if}
     </div>
   {/if}
 {/snippet}
@@ -421,17 +435,9 @@
             bestDex.input_amount,
             bestDex.from_symbol,
             bestDex.output_amount,
-            bestDex.to_symbol
+            bestDex.to_symbol,
+            bestDex.provider
           )}
-          <div class="dex-comparison">
-            <span>
-              <strong>{bestDex.provider}</strong>
-              {#if comparison?.differences.dex}
-                has <span>{comparison.differences.dex}</span>
-              {/if}
-            </span>
-            <PositiveSlippageWarning provider={bestDex.provider} />
-          </div>
           <div class="venue-row">
             <span class="row-label">{exactOut ? "Cost with gas" : "Value after gas"}</span>
             <span>
@@ -709,11 +715,15 @@
     position: relative;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    grid-column: 1 / -1;
     min-height: 44px;
-    font-size: 0.8125rem;
-    line-height: 1.4;
-    font-variant-numeric: tabular-nums;
+  }
+  .dex-comparison > span {
+    margin-inline-start: auto;
+    text-wrap: balance;
+  }
+  .dex-comparison > span:only-child {
+    align-self: start;
   }
   .amounts strong {
     text-align: right;
@@ -728,22 +738,24 @@
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
   }
-  .amounts > div {
-    column-gap: 0.5rem;
+  .amounts > div,
+  .quote-rates {
     row-gap: 0;
   }
   .row-label,
   .amount-label {
     color: var(--text-muted);
   }
-  .quote-rates > :last-child,
+  .rate-values,
+  .dex-comparison,
   .venue-row > :last-child {
     text-align: right;
   }
+  .quote-rates {
+    font-variant-numeric: tabular-nums;
+  }
   .rate-values {
     display: grid;
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
   }
   .trade-link {
     display: inline-flex;

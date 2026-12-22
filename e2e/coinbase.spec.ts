@@ -372,16 +372,18 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     coinbasePending.resolve(undefined);
     await expect(dexStar).toBeVisible();
     await expect(coinbaseStar).toHaveCount(0);
-    const summary = dex.getByText("relay has 0.18% more value vs Flashprofits Electric", {
+    const rates = dex.getByRole("group", { name: "DEX average trade price" });
+    const summary = rates.getByText("relay has 0.18% more value vs Flashprofits Electric", {
       exact: true,
     });
     await expect(summary).toBeVisible();
     await expect(dex.locator(".amounts")).not.toContainText("more value");
-    const rates = dex.getByRole("group", { name: "DEX average trade price" });
-    const ratesBottom = await rates.evaluate((el) => el.getBoundingClientRect().bottom);
-    expect(await summary.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(
-      ratesBottom
-    );
+    const rateBox = await rates.locator(".rate-values").boundingBox();
+    const summaryBox = await summary.boundingBox();
+    if (!rateBox || !summaryBox) throw new Error("Missing rate or comparison");
+    expect(summaryBox.y).toBeGreaterThanOrEqual(rateBox.y + rateBox.height);
+    expect(summaryBox.x + summaryBox.width).toBeCloseTo(rateBox.x + rateBox.width, 0);
+    await expect(summary).toHaveCSS("text-align", "right");
     expect(await reviewTop()).toBe(before);
     dexPending.resolve(undefined);
     await expect(refreshDex).toBeEnabled();
