@@ -101,7 +101,7 @@
   );
 </script>
 
-<div class="quote-details quote-accordion">
+<div class="quote-details accordion">
   <button
     type="button"
     class="disclosure-summary"

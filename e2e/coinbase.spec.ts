@@ -1,5 +1,6 @@
 import { parseUnits } from "viem";
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import { expectAccordion, expectJoinedContent } from "./accordion.js";
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
 import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
@@ -46,41 +47,24 @@ test("matches the Details and provider accordions when closed and open", async (
   const toggle = details.getByRole("button", { name: "Details", exact: true });
   const summary = providers.locator(":scope > summary");
   const activate = (control: Locator) => (isMobile ? control.tap() : control.press("Enter"));
-  const appearance = (panel: Locator) =>
-    panel.evaluate((element) => {
-      const header = element.firstElementChild;
-      if (!header) throw new Error("Missing accordion header");
-      const style = getComputedStyle(element);
-      const title = getComputedStyle(header);
-      const box = header.getBoundingClientRect();
-      return {
-        border: style.border,
-        background: style.backgroundColor,
-        font: title.font,
-        padding: title.padding,
-        left: box.left,
-        width: box.width,
-        height: box.height,
-      };
-    });
+  const expectMatchingHeaders = async () => {
+    await expectAccordion(summary, toggle);
+    const first = await toggle.boundingBox();
+    const second = await summary.boundingBox();
+    expect(second?.x).toBe(first?.x);
+    expect(second?.width).toBe(first?.width);
+  };
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(providers).not.toHaveAttribute("open");
   await expect(details).toHaveCSS("border-style", "solid");
-  expect(await appearance(providers)).toEqual(await appearance(details));
+  await expectMatchingHeaders();
   await activate(toggle);
   await activate(summary);
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(providers).toHaveAttribute("open", "");
-  expect(await appearance(providers)).toEqual(await appearance(details));
-  for (const panel of [details, providers]) {
-    const header = await panel.locator(":scope > .disclosure-summary").boundingBox();
-    const body = await panel.locator(":scope > .details-content").boundingBox();
-    if (!header || !body) throw new Error("Missing accordion header or body");
-    expect(header.height).toBeGreaterThanOrEqual(44);
-    expect(body.x).toBe(header.x);
-    expect(body.width).toBe(header.width);
-    expect(body.y).toBeCloseTo(header.y + header.height, 1);
-  }
+  await expectMatchingHeaders();
+  await expectJoinedContent(details);
+  await expectJoinedContent(providers);
   await activate(summary);
   await activate(toggle);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");

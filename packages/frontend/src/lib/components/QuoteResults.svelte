@@ -151,7 +151,7 @@
             </button>
           </div>
         {/if}
-        <details class="provider-list quote-accordion">
+        <details class="provider-list accordion">
           <summary class="disclosure-summary">
             <span>
               Provider results and failures ({comparisonStore.quotes.length +
@@ -204,7 +204,7 @@
               {/each}
             {/each}
             {#each comparisonStore.failures as failure (failure.provider)}
-              <details class="provider-failure quote-accordion">
+              <details class="provider-failure accordion">
                 <summary class="disclosure-summary">
                   <span>{failure.provider} — {failure.stage} failed</span>
                   <DisclosureChevron />

@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { expectAccordion, expectJoinedContent } from "./accordion.js";
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
 import { deferred, FROM, TO, SENDER } from "../packages/frontend/src/__tests__/quote-fixture.js";
@@ -435,10 +436,14 @@ test("transaction links follow saved explorer preferences and retain the submitt
   await expect(link).toHaveAttribute("href", `https://eth.blockscout.com/tx/${hash}`);
   await expect(link).toHaveAttribute("target", "_blank");
   const summary = status.locator("summary").filter({ hasText: "Transaction details" });
+  const details = page.locator(".quote-details > .disclosure-summary");
+  await expectAccordion(summary, details);
+  await expectAccordion(page.locator(".tx-status summary"), details);
   const chevron = summary.locator(".disclosure-chevron");
   await expect(chevron).toHaveCSS("transform", "none");
   await summary.click();
   await expect(chevron).toHaveCSS("transform", "matrix(-1, 0, 0, -1, 0, 0)");
+  await expectJoinedContent(status.locator("details"));
   await expect(status.getByText(hash, { exact: true })).toBeVisible();
   await page.evaluate(() =>
     (

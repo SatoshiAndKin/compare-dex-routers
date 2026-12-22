@@ -1288,7 +1288,7 @@ button:focus {
   display: block;
 }
 
-/* Secondary Details - Collapsible */
+/* Accordions */
 .disclosure-summary {
   display: flex;
   align-items: center;
@@ -1305,13 +1305,13 @@ button:focus {
   outline: 2px solid var(--accent);
 }
 
-.quote-accordion {
+.accordion {
   border: 1px solid var(--border-light);
   background: var(--bg-muted);
   overflow-wrap: anywhere;
 }
 
-.quote-accordion > .disclosure-summary {
+.accordion > .disclosure-summary {
   width: 100%;
   padding: 0 0.625rem;
   background: transparent;
@@ -1322,20 +1322,20 @@ button:focus {
   letter-spacing: normal;
 }
 
-.quote-accordion > .disclosure-summary:hover {
+.accordion > .disclosure-summary:hover {
   background: var(--bg-hover);
 }
 
-.quote-accordion > .disclosure-summary:focus:not(:focus-visible) {
+.accordion > .disclosure-summary:focus:not(:focus-visible) {
   outline: none;
 }
 
-.quote-accordion > .disclosure-summary:focus-visible {
+.accordion > .disclosure-summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
-.quote-accordion > .details-content {
+.accordion > .details-content {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
