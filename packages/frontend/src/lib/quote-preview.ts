@@ -1,5 +1,9 @@
 import { parseUnits } from "viem";
-import type { CompareParams, QuoteResponse } from "./stores/comparisonStore.svelte.js";
+import type { CompareParams, Quote, QuoteResponse } from "./stores/comparisonStore.svelte.js";
+
+export function isPreviewQuote(quote: Quote): boolean {
+  return quote.sender === null && quote.simulation_status === "not_run";
+}
 
 export function canQuoteWallet(
   params: CompareParams,

@@ -1,6 +1,9 @@
 <script lang="ts">
+  import QuoteWalletButton from "./QuoteWalletButton.svelte";
+  import { isPreviewQuote } from "../quote-preview.js";
   import { comparisonStore } from "../stores/comparisonStore.svelte.js";
   import { transactionStore } from "../stores/transactionStore.svelte.js";
+  import { walletStore } from "../stores/walletStore.svelte.js";
   import { formStore } from "../stores/formStore.svelte.js";
   import VenueComparison from "./VenueComparison.svelte";
   import QuoteCard from "./QuoteCard.svelte";
@@ -156,6 +159,11 @@
             </span>
             <DisclosureChevron />
           </summary>
+          {#if !walletStore.isConnected && comparisonStore.quotes.some(isPreviewQuote)}
+            <div class="provider-wallet">
+              <QuoteWalletButton label="Connect wallet to simulate routes" />
+            </div>
+          {/if}
           {#each [true, false] as verified}
             {#if comparisonStore.quotes.some((quote) => (quote.simulation_status === "succeeded") === verified)}
               <p>{verified ? "Simulated routes" : "Quotes without simulation"}</p>
@@ -252,6 +260,10 @@
     border-bottom: 1px solid var(--border-light);
     padding: 0.5rem;
     cursor: pointer;
+  }
+  .provider-wallet {
+    display: grid;
+    margin-block: 0.25rem 0.75rem;
   }
   .provider-entry {
     position: relative;

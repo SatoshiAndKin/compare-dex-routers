@@ -1,4 +1,6 @@
 <script lang="ts">
+  import QuoteWalletButton from "./QuoteWalletButton.svelte";
+  import { isPreviewQuote } from "../quote-preview.js";
   import type { Quote, QuoteResponse } from "../stores/comparisonStore.svelte.js";
   import { quoteCostFields } from "../quote-costs.js";
   import { walletStore } from "../stores/walletStore.svelte.js";
@@ -114,6 +116,15 @@
   </button>
   {#if open}
     <div class="details-content">
+      {#if !walletStore.isConnected && isPreviewQuote(quote)}
+        <div class="detail-field">
+          <span class="detail-label">Gas and approval costs</span>
+          <QuoteWalletButton
+            label="Connect wallet"
+            ariaLabel="Connect wallet for gas and approval costs"
+          />
+        </div>
+      {/if}
       {#each fields as [label, value] (label)}
         <div class="detail-field">
           <span class="detail-label">{label}</span>

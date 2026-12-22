@@ -9,6 +9,7 @@
   import { walletStore } from "../stores/walletStore.svelte.js";
   import { settingsStore } from "../stores/settingsStore.svelte.js";
   import { formatQuoteRates } from "../quote-rates.js";
+  import QuoteWalletButton from "./QuoteWalletButton.svelte";
   import QuoteRefresh from "./QuoteRefresh.svelte";
   import InfoPopover from "./InfoPopover.svelte";
   import TokenSymbol from "./TokenSymbol.svelte";
@@ -456,18 +457,10 @@
                 Refresh quotes
               </button>
             {:else}
-              <button
-                type="button"
-                aria-label="Connect wallet for gas estimates"
-                aria-haspopup="dialog"
-                disabled={walletStore.isConnecting}
-                onclick={(event) => {
-                  event.currentTarget.focus();
-                  walletStore.requestMenu();
-                }}
-              >
-                {walletStore.isConnecting ? "Connecting…" : "Connect wallet"}
-              </button>
+              <QuoteWalletButton
+                label="Connect wallet"
+                ariaLabel="Connect wallet for gas estimates"
+              />
             {/if}
           </div>
         {:else}
@@ -736,9 +729,9 @@
   .venue-row {
     min-height: 44px;
     align-items: center;
+    justify-items: end;
   }
   .venue-row button {
-    justify-self: end;
     padding: 0 0.5rem;
     border: 1px solid var(--accent);
     color: var(--accent);
