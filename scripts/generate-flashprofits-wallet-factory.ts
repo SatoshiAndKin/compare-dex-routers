@@ -12,7 +12,6 @@ import {
   hexToBytes,
   keccak256,
   padHex,
-  zeroHash,
   type Address,
   type Hex,
 } from "viem";
@@ -20,6 +19,7 @@ import {
 const [project, mode] = process.argv.slice(2);
 const guarded = mode === "--guarded";
 const sized = mode === "--sized";
+if (!guarded && !sized) throw new Error("Choose --guarded or --sized");
 if (!project) throw new Error("Pass the path to a built Flashprofits flashprofits-7702 project");
 
 const revision = execFileSync("git", ["rev-parse", "HEAD"], {
@@ -34,6 +34,23 @@ function manifestHex(manifest: string, key: string): Hex {
   const value = manifest.match(new RegExp(`^${key}\\s*=\\s*"(0x[0-9a-fA-F]+)"`, "m"))?.[1];
   if (!value) throw new Error(`Missing deployment manifest value: ${key}`);
   return value.toLowerCase() as Hex;
+}
+
+function verifyDeployment(key: string, spec: { address: Address; codeHash: Hex }) {
+  if (
+    spec.address.toLowerCase() !== manifestHex(deployments, key) ||
+    spec.codeHash !== manifestHex(deployments, `${key}_runtime_code_hash`)
+  )
+    throw new Error(`${key} does not match Flashprofits deployments.toml`);
+
+  const count = hexToBytes(spec.address).filter((byte) => byte === 0).length;
+  const readNumber = (suffix: string) =>
+    Number(
+      deployments.match(new RegExp(`^${key}_zero_byte_${suffix}\\s*=\\s*(\\d+)\\s*$`, "m"))?.[1]
+    );
+  const target = readNumber("target");
+  if (!(target >= 7 && count >= target && count === readNumber("count")))
+    throw new Error(`${key} does not meet the deployment zero-byte target`);
 }
 
 type Artifact = {
@@ -106,56 +123,59 @@ const specs = sized
         "sized AmountFlow interpreter",
       ],
     ] as const)
-  : guarded
-    ? ([
-        ["guarded_amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
-        [
-          "guarded_uniswap_v4_unlock_borrower",
-          "UniswapV4UnlockBorrower",
-          "Uniswap v4 unlock helper",
-        ],
-      ] as const)
-    : ([
-        ["amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
-        ["callback_swap_borrower", "CallbackSwapBorrower", "swap callback contract"],
-        ["uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
-      ] as const);
+  : ([
+      ["guarded_amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
+      ["callback_swap_borrower", "CallbackSwapBorrower", "swap callback contract"],
+      ["guarded_uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
+    ] as const);
 const sharedContracts = specs.map(([key, name, label]) => {
   const source = sized ? "AmountFlowExecutor.sol" : `${name}.sol`;
   const spec = deployment(source, name, manifestHex(deployments, `${key}_salt`));
-  if (
-    spec.address.toLowerCase() !== manifestHex(deployments, key) ||
-    spec.codeHash !== manifestHex(deployments, `${key}_runtime_code_hash`)
-  )
-    throw new Error(`${name} does not match Flashprofits deployments.toml`);
+  verifyDeployment(key, spec);
   return { ...spec, label };
 });
 const [interpreterSpec] = sharedContracts;
 if (!interpreterSpec) throw new Error("AmountFlow interpreter artifact is missing");
 const interpreter = getAddress(interpreterSpec.address);
+const factoryKey = sized
+  ? "sized_wallet_amount_flow_factory"
+  : "guarded_wallet_amount_flow_factory";
+const factorySalt = manifestHex(deployments, `${factoryKey}_salt`);
 const factory = {
   interpreter: interpreter.toLowerCase(),
   deployer,
   deployerCodeHash,
-  ...deployment("WalletAmountFlow.sol", "WalletAmountFlowFactory", zeroHash, [interpreter], {
+  ...deployment("WalletAmountFlow.sol", "WalletAmountFlowFactory", factorySalt, [interpreter], {
     interpreter,
     // The factory constructor makes one CREATE, at its initial nonce of 1.
     implementation: (address) => getContractAddress({ from: address, nonce: 1n }),
   }),
 };
 
+verifyDeployment(factoryKey, factory);
+
 const filepath = fileURLToPath(
   new URL(
     sized
       ? "../packages/api/src/flashprofits-sized-factory.generated.ts"
-      : guarded
-        ? "../packages/api/src/flashprofits-guarded-factory.generated.ts"
-        : "../packages/api/src/flashprofits-wallet-factory.generated.ts",
+      : "../packages/api/src/flashprofits-guarded-factory.generated.ts",
     import.meta.url
   )
 );
+let delegation = "";
+if (guarded) {
+  const account = deployment(
+    "FlashAccount.sol",
+    "FlashAccount",
+    manifestHex(deployments, "flash_account_salt")
+  );
+  verifyDeployment("flash_account", account);
+  delegation = `export const flashAccount = "${account.address.toLowerCase()}";
+export const flashAccountHash = "${account.codeHash}";
+`;
+}
 const source = `// Generated from Flashprofits ${revision} by scripts/generate-flashprofits-wallet-factory.ts.
-export const walletFactory = ${JSON.stringify(factory, null, 2)} as const;
+${delegation}export const walletFactory = ${JSON.stringify(factory, null, 2)} as const;
 export const sharedContracts = ${JSON.stringify(sharedContracts, null, 2)} as const;
 `;
 writeFileSync(filepath, await format(source, { ...(await resolveConfig(filepath)), filepath }));

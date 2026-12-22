@@ -25,6 +25,7 @@ import {
 import { mainnet } from "viem/chains";
 import { fetchFlashprofitsPrices } from "../packages/api/src/flashprofits.js";
 import { flashprofitsWallet } from "../packages/api/src/flashprofits-wallet.js";
+import { walletFactory as guardedFactory } from "../packages/api/src/flashprofits-guarded-factory.generated.js";
 import { walletFactory } from "../packages/api/src/flashprofits-sized-factory.generated.js";
 
 const fixture = fileURLToPath(new URL("../e2e/wallet-amount-flow/", import.meta.url));
@@ -275,17 +276,24 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
       })
     );
 
-  process.env.FLASHPROFITS_SIZED_WALLET = "true";
-  for (const setup of ["interpreter", "factory", "proxy"]) {
-    const binding = await flashprofitsWallet(client, owner);
-    assert(binding.kind === "setup", `expected ${setup} setup`);
-    await send(binding.action.to as Address, binding.action.data as Hex);
-  }
-  const wallet = await flashprofitsWallet(client, owner);
-  assert(
-    wallet.kind === "executor" && wallet.interpreter?.toLowerCase() === walletFactory.interpreter
-  );
-  const account = wallet.account;
+  const setupExecutor = async (guarded: boolean) => {
+    process.env.FLASHPROFITS_SIZED_WALLET = String(!guarded);
+    const expected = guarded ? guardedFactory : walletFactory;
+    for (const setup of ["interpreter", "factory", "proxy"]) {
+      const binding = await flashprofitsWallet(client, owner, guarded);
+      assert(binding.kind === "setup", `expected ${setup} setup`);
+      if (setup === "factory") assert.equal(binding.action.data, expected.deploymentData);
+      await send(binding.action.to as Address, binding.action.data as Hex);
+    }
+    const wallet = await flashprofitsWallet(client, owner, guarded);
+    assert(
+      wallet.kind === "executor" && wallet.interpreter?.toLowerCase() === expected.interpreter
+    );
+    return wallet.account;
+  };
+  const guardedAccount = await setupExecutor(true);
+  const account = await setupExecutor(false);
+  assert.notEqual(account, guardedAccount);
   await mint(input, owner, funding + 1n);
   await mint(intermediate, account, 19n);
   await send(

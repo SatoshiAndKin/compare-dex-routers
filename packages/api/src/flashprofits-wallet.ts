@@ -14,6 +14,8 @@ import {
 import { isNativeToken, type SwapParams } from "@spandex/core";
 import type { QuoteResult } from "./quote-response.js";
 import {
+  flashAccount,
+  flashAccountHash,
   sharedContracts as guardedContracts,
   walletFactory as guardedFactory,
 } from "./flashprofits-guarded-factory.generated.js";
@@ -25,9 +27,6 @@ import { sharedContracts, walletFactory } from "./flashprofits-wallet-factory.ge
 
 // Mainnet deployment identities from Flashprofits contracts/flashprofits-7702/deployments.toml.
 const amountFlow = walletFactory.interpreter;
-
-const flashAccount = "0xe0c3dcf7ea00847400b63b39008b00005900f08f";
-const flashAccountHash = "0x903c0ba125e59e49743f477134f4a8b3b37a8600de342a35ac6680cfa7258aaf";
 
 const factoryAbi = parseAbi([
   "function executorOf(address wallet) view returns (address)",
