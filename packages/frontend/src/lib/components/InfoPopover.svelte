@@ -9,7 +9,7 @@
     wide = false,
   }: {
     label: string;
-    children: Snippet;
+    children: Snippet<[() => void]>;
     icon?: Snippet;
     hover?: boolean;
     wide?: boolean;
@@ -27,13 +27,17 @@
     pinned = false;
   }
 
+  function closeAndFocusTrigger() {
+    dismiss();
+    trigger.focus();
+  }
+
   function handleEscape(event: KeyboardEvent) {
     if (event.key !== "Escape" || !open) return;
     if (wrapper.contains(document.activeElement)) {
       event.stopPropagation();
-      trigger.focus();
-    }
-    dismiss();
+      closeAndFocusTrigger();
+    } else dismiss();
   }
   function choosePosition() {
     above = trigger.getBoundingClientRect().top > window.innerHeight / 2;
@@ -80,7 +84,7 @@
     {#if icon}{@render icon()}{:else}<span aria-hidden="true">i</span>{/if}
   </button>
   <span class="info-popover" class:above class:wide {id} hidden={!open}>
-    {@render children()}
+    {@render children(closeAndFocusTrigger)}
   </span>
 </span>
 

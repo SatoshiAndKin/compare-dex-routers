@@ -31,6 +31,8 @@ allowBuilds:
 
 # The OpenAPI generator pins 4.3.1; 4.3.2 fixes GHSA-2883-xcg3-v3hh.
 overrides:
+  # WalletConnect pins versions affected by GHSA-mc5p-3gj7-h877.
+  "es-toolkit@>=1.26.0 <1.53.1": "1.53.1"
   "js-yaml@4.3.1": "4.3.2"
   # Coinbase SDK pins an affected Axios release; use the patched 1.x API.
   "axios@1.16.0": "1.18.0"
@@ -44,5 +46,3 @@ overrides:
   "ws@8.21.3": "8.23.0"
   # Use patched Zod for API schemas and wallet SDK validation (GHSA-mrhx-c7xc-m3w5).
   "zod@<4.6.6": "4.6.7"
-  # WalletConnect pins es-toolkit versions affected by GHSA-mc5p-3gj7-h877.
-  "es-toolkit@>=1.26.0 <1.53.1": "1.54.0"

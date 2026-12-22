@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
 import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
@@ -69,6 +69,57 @@ test("explains and skips positive-slippage routers using the saved browser prefe
   await expect(page.getByRole("group", { name: "Quote from nordstern" })).toBeVisible();
 });
 
+test("offers one wallet action per preview section without changing the selected route", async ({
+  page,
+  isMobile,
+}) => {
+  await fixture(page, ({ quotes }) => {
+    for (const quote of quotes) {
+      quote.approval_gas_used = null;
+      quote.approval_gas_cost_native = null;
+    }
+  });
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  const route = page.getByRole("region", { name: "Selected DEX route" });
+  const picker = page.getByRole("dialog", { name: "Select wallet provider" });
+
+  async function checkAction(section: Locator, name: string, returnFocus?: Locator) {
+    const action = section.getByRole("button", { name, exact: true });
+    await expect(action).toBeEnabled();
+    await expect(section.getByText(/connect (your )?wallet/i)).toHaveCount(1);
+    if (isMobile) await action.tap();
+    else await action.press("Enter");
+    await expect(picker).toBeVisible();
+    await picker.getByRole("button", { name: "Close wallet menu" }).click();
+    await expect(returnFocus ?? action).toBeFocused();
+  }
+
+  const info = route.getByRole("button", { name: "Selected route details" });
+  await info.click();
+  await checkAction(
+    route.locator(".route-header .info-popover:visible"),
+    "Connect wallet to simulate",
+    info
+  );
+  await expect(info).toHaveAttribute("aria-expanded", "false");
+  await route.getByRole("button", { name: "Details", exact: true }).click();
+  await checkAction(
+    route.locator(".quote-details .details-content"),
+    "Connect wallet for gas and approval costs"
+  );
+
+  const providers = route.locator("details.provider-list");
+  await providers.locator("summary").click();
+  await expect(providers.locator(".provider-entry")).toHaveCount(2);
+  await expect(providers.locator(".provider-entry button button")).toHaveCount(0);
+  await checkAction(providers, "Connect wallet to simulate routes");
+  await expect(providers.getByRole("button", { name: "Select 0x" })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+  await expect(route.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
+});
+
 for (const wallet of ["preview", "approved", "needs approval"]) {
   test(`keeps ${wallet} quotes in place while refreshing`, async ({ page }) => {
     const connected = wallet !== "preview";
@@ -102,11 +153,6 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
       const connect = page.getByRole("button", { name: "Connect wallet", exact: true });
       await expect(connect).toHaveCount(1);
       await expect(route.getByRole("button", { name: /^Connect wallet\b/i })).toHaveCount(0);
-      await route.getByRole("button", { name: "Selected route details" }).click();
-      await expect(route.locator(".quote-card .quote-costs")).toContainText(
-        "Estimated gas cost (excluded from ranking): Connect wallet"
-      );
-      await page.keyboard.press("Escape");
       await connect.click();
       const picker = page.getByRole("dialog", { name: "Select wallet provider" });
       await expect(picker).toBeVisible();
@@ -390,16 +436,19 @@ test("keeps unfunded provider prices visible until a funded refresh can simulate
   });
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
   const card = page.locator(".quote-card");
-  await expect(card).toContainText("Not simulated. Connect a funded wallet");
-  await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
+  await card.getByRole("button", { name: "Selected route details" }).click();
+  await expect(card).not.toContainText("Connect a funded wallet");
+  await card.getByRole("button", { name: "Connect wallet to simulate" }).click();
   await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
   await expect(card).toContainText("Insufficient USDC balance.");
+  await expect(card).not.toContainText("Connect wallet");
   await expect(page.locator("#sell-amount")).toHaveValue("100");
   await expect(page.locator("#receive-amount")).toHaveValue("99.95");
   await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);
   await expect(card.getByText(/Estimated output value after gas/)).toHaveCount(0);
   await expect(page.locator(".quote-results")).toHaveAttribute("aria-busy", "false");
   await page.locator("details.provider-list summary").click();
+  await expect(page.locator("details.provider-list")).not.toContainText("Connect wallet");
   await expect(page.getByRole("button", { name: "Select curve" })).toContainText("Not simulated.");
   const position = () =>
     card.evaluate((element) => {

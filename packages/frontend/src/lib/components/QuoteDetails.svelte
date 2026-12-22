@@ -1,4 +1,6 @@
 <script lang="ts">
+  import QuoteWalletButton from "./QuoteWalletButton.svelte";
+  import { isPreviewQuote } from "../quote-preview.js";
   import type { Quote, QuoteResponse } from "../stores/comparisonStore.svelte.js";
   import { quoteCostFields } from "../quote-costs.js";
   import { walletStore } from "../stores/walletStore.svelte.js";
@@ -99,11 +101,10 @@
   );
 </script>
 
-<div class="quote-details">
+<div class="quote-details accordion">
   <button
     type="button"
-    class="details-toggle"
-    class:open
+    class="disclosure-summary"
     aria-expanded={open}
     onclick={() => {
       open = !open;
@@ -114,6 +115,15 @@
   </button>
   {#if open}
     <div class="details-content">
+      {#if !walletStore.isConnected && isPreviewQuote(quote)}
+        <div class="detail-field">
+          <span class="detail-label">Gas and approval costs</span>
+          <QuoteWalletButton
+            label="Connect wallet"
+            ariaLabel="Connect wallet for gas and approval costs"
+          />
+        </div>
+      {/if}
       {#each fields as [label, value] (label)}
         <div class="detail-field">
           <span class="detail-label">{label}</span>
@@ -143,52 +153,6 @@
 </div>
 
 <style>
-  .quote-details {
-    margin-top: 0.25rem;
-  }
-
-  .details-toggle {
-    display: flex;
-    justify-content: space-between;
-    width: 100%;
-    align-items: center;
-    gap: 0.25rem;
-    padding: 0.25rem 0;
-    background: transparent;
-    color: var(--text, #000);
-    border: 0;
-    cursor: pointer;
-    font-size: 0.75rem;
-    font-weight: 600;
-    font-family: inherit;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-
-  .details-toggle:hover {
-    background: var(--bg-hover, #e0e0e0);
-  }
-
-  .details-toggle:focus {
-    outline: 3px solid var(--accent, #0055ff);
-    outline-offset: 0;
-  }
-
-  .details-toggle.open {
-    background: var(--border, #000);
-    color: var(--bg-card, #fff);
-  }
-
-  .details-content {
-    margin-top: 0.5rem;
-    padding: 0.5rem 0;
-    border: 0;
-    background: transparent;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-
   .detail-field {
     display: flex;
     flex-direction: column;

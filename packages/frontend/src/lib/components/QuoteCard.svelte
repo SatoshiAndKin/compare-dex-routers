@@ -1,4 +1,6 @@
 <script lang="ts">
+  import QuoteWalletButton from "./QuoteWalletButton.svelte";
+  import { isPreviewQuote } from "../quote-preview.js";
   /**
    * QuoteCard — displays a single router's quote result.
    * Shows loading skeleton, error state, or full quote details.
@@ -143,9 +145,17 @@
           {/if}
         </div>
         <InfoPopover label="Selected route details">
-          {#if rankingNote}<span>{rankingNote}</span>{/if}
-          <QuoteSimulation {quote} />
-          <QuoteCosts {quote} basis={recommendationBasis} />
+          {#snippet children(closeAndFocusTrigger)}
+            {#if rankingNote}<span>{rankingNote}</span>{/if}
+            <QuoteSimulation {quote} />
+            <QuoteCosts {quote} basis={recommendationBasis} />
+            {#if !walletStore.isConnected && isPreviewQuote(quote)}
+              <QuoteWalletButton
+                label="Connect wallet to simulate"
+                beforeOpen={closeAndFocusTrigger}
+              />
+            {/if}
+          {/snippet}
         </InfoPopover>
       </div>
       <!-- Expandable details -->
