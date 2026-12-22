@@ -103,7 +103,10 @@ test("offers one wallet action per preview section without changing the selected
   );
   await expect(info).toHaveAttribute("aria-expanded", "false");
   await route.getByRole("button", { name: "Details", exact: true }).click();
-  await checkAction(route.locator(".details-content"), "Connect wallet for gas and approval costs");
+  await checkAction(
+    route.locator(".quote-details .details-content"),
+    "Connect wallet for gas and approval costs"
+  );
 
   const providers = route.locator("details.provider-list");
   await providers.locator("summary").click();

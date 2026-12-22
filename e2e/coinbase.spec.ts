@@ -34,28 +34,58 @@ test("reviews the selected DEX route during a delayed refresh", async ({ page, i
   }
 });
 
-test("keeps the Details header and fields inside one panel", async ({ page, isMobile }) => {
+test("matches the Details and provider accordions when closed and open", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 844 });
   await fixture(page);
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
-  const panel = page.locator(".quote-details");
-  const toggle = panel.getByRole("button", { name: "Details", exact: true });
-  const content = panel.locator(".details-content");
+  const details = page.locator(".quote-details");
+  const providers = page.locator("details.provider-list");
+  const toggle = details.getByRole("button", { name: "Details", exact: true });
+  const summary = providers.locator(":scope > summary");
+  const activate = (control: Locator) => (isMobile ? control.tap() : control.press("Enter"));
+  const appearance = (panel: Locator) =>
+    panel.evaluate((element) => {
+      const header = element.firstElementChild;
+      if (!header) throw new Error("Missing accordion header");
+      const style = getComputedStyle(element);
+      const title = getComputedStyle(header);
+      const box = header.getBoundingClientRect();
+      return {
+        border: style.border,
+        background: style.backgroundColor,
+        font: title.font,
+        padding: title.padding,
+        left: box.left,
+        width: box.width,
+        height: box.height,
+      };
+    });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  const activate = () => (isMobile ? toggle.tap() : toggle.press("Enter"));
-  await activate();
+  await expect(providers).not.toHaveAttribute("open");
+  await expect(details).toHaveCSS("border-style", "solid");
+  expect(await appearance(providers)).toEqual(await appearance(details));
+  await activate(toggle);
+  await activate(summary);
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(content).toBeVisible();
-  const header = await toggle.boundingBox();
-  const body = await content.boundingBox();
-  if (!header || !body) throw new Error("Missing Details panel");
-  expect(header.height).toBeGreaterThanOrEqual(44);
-  expect(body.x).toBe(header.x);
-  expect(body.width).toBe(header.width);
-  expect(body.y).toBeCloseTo(header.y + header.height, 1);
-  await expect(panel).toHaveCSS("border-style", "solid");
-  await activate();
+  await expect(providers).toHaveAttribute("open", "");
+  expect(await appearance(providers)).toEqual(await appearance(details));
+  for (const panel of [details, providers]) {
+    const header = await panel.locator(":scope > .disclosure-summary").boundingBox();
+    const body = await panel.locator(":scope > .details-content").boundingBox();
+    if (!header || !body) throw new Error("Missing accordion header or body");
+    expect(header.height).toBeGreaterThanOrEqual(44);
+    expect(body.x).toBe(header.x);
+    expect(body.width).toBe(header.width);
+    expect(body.y).toBeCloseTo(header.y + header.height, 1);
+  }
+  await activate(summary);
+  await activate(toggle);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(content).toBeHidden();
+  await expect(details.locator(".details-content")).toBeHidden();
+  await expect(providers.locator(":scope > .details-content")).toBeHidden();
 });
 
 test("keeps venue headings and adjacent icon targets compact with a long warning", async ({

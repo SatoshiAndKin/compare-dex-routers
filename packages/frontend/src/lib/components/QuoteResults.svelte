@@ -151,7 +151,7 @@
             </button>
           </div>
         {/if}
-        <details class="provider-list">
+        <details class="provider-list quote-accordion">
           <summary class="disclosure-summary">
             <span>
               Provider results and failures ({comparisonStore.quotes.length +
@@ -159,59 +159,60 @@
             </span>
             <DisclosureChevron />
           </summary>
-          {#if !walletStore.isConnected && comparisonStore.quotes.some(isPreviewQuote)}
-            <div class="provider-wallet">
+          <div class="details-content">
+            {#if !walletStore.isConnected && comparisonStore.quotes.some(isPreviewQuote)}
               <QuoteWalletButton label="Connect wallet to simulate routes" />
-            </div>
-          {/if}
-          {#each [true, false] as verified}
-            {#if comparisonStore.quotes.some((quote) => (quote.simulation_status === "succeeded") === verified)}
-              <p>{verified ? "Simulated routes" : "Quotes without simulation"}</p>
             {/if}
-            {#each comparisonStore.quotes.filter((quote) => (quote.simulation_status === "succeeded") === verified) as quote (quote.provider)}
-              {@const surplusLabel = positiveSlippageLabel(quote.provider)}
-              {@const descriptionId = `${providerListId}-surplus-${quote.provider}`}
-              <div class="provider-entry">
-                <button
-                  type="button"
-                  aria-label={`Select ${quote.provider}`}
-                  aria-describedby={surplusLabel ? descriptionId : undefined}
-                  disabled={transactionStore.busy || comparisonStore.isLoading}
-                  aria-pressed={comparisonStore.activeProvider === quote.provider}
-                  onclick={() => selectProvider(quote.provider)}
-                >
-                  {quote.provider}{quote.provider === comparisonStore.recommendation
-                    ? quote.simulation_status === "succeeded"
-                      ? " — Recommended"
-                      : " — Best quoted price"
-                    : ""}{quote.provider === comparisonStore.activeProvider ? " — Selected" : ""}: {quote.input_amount}
-                  {quote.from_symbol} → {quote.output_amount}
-                  {quote.to_symbol}
-                  <QuoteSimulation {quote} />
-                  <QuoteCosts {quote} basis={comparisonStore.recommendationBasis} />
-                  {#if quote.access_list_comparison}
-                    <span class="provider-access-list">
-                      Gas without access list {quote.access_list_comparison.without_access_list_gas}
-                      · with access list {quote.access_list_comparison.with_access_list_gas}
-                    </span>
-                  {:else if quote.access_list_comparison === null}
-                    <span class="provider-access-list">Access-list comparison unavailable</span>
-                  {/if}
-                </button>
-                {#if surplusLabel}<span id={descriptionId} hidden>{surplusLabel}</span>{/if}
-                <PositiveSlippageWarning provider={quote.provider} />
-              </div>
+            {#each [true, false] as verified}
+              {#if comparisonStore.quotes.some((quote) => (quote.simulation_status === "succeeded") === verified)}
+                <p>{verified ? "Simulated routes" : "Quotes without simulation"}</p>
+              {/if}
+              {#each comparisonStore.quotes.filter((quote) => (quote.simulation_status === "succeeded") === verified) as quote (quote.provider)}
+                {@const surplusLabel = positiveSlippageLabel(quote.provider)}
+                {@const descriptionId = `${providerListId}-surplus-${quote.provider}`}
+                <div class="provider-entry">
+                  <button
+                    type="button"
+                    aria-label={`Select ${quote.provider}`}
+                    aria-describedby={surplusLabel ? descriptionId : undefined}
+                    disabled={transactionStore.busy || comparisonStore.isLoading}
+                    aria-pressed={comparisonStore.activeProvider === quote.provider}
+                    onclick={() => selectProvider(quote.provider)}
+                  >
+                    {quote.provider}{quote.provider === comparisonStore.recommendation
+                      ? quote.simulation_status === "succeeded"
+                        ? " — Recommended"
+                        : " — Best quoted price"
+                      : ""}{quote.provider === comparisonStore.activeProvider ? " — Selected" : ""}: {quote.input_amount}
+                    {quote.from_symbol} → {quote.output_amount}
+                    {quote.to_symbol}
+                    <QuoteSimulation {quote} />
+                    <QuoteCosts {quote} basis={comparisonStore.recommendationBasis} />
+                    {#if quote.access_list_comparison}
+                      <span class="provider-access-list">
+                        Gas without access list {quote.access_list_comparison
+                          .without_access_list_gas}
+                        · with access list {quote.access_list_comparison.with_access_list_gas}
+                      </span>
+                    {:else if quote.access_list_comparison === null}
+                      <span class="provider-access-list">Access-list comparison unavailable</span>
+                    {/if}
+                  </button>
+                  {#if surplusLabel}<span id={descriptionId} hidden>{surplusLabel}</span>{/if}
+                  <PositiveSlippageWarning provider={quote.provider} />
+                </div>
+              {/each}
             {/each}
-          {/each}
-          {#each comparisonStore.failures as failure (failure.provider)}
-            <details class="provider-failure">
-              <summary class="disclosure-summary">
-                <span>{failure.provider} — {failure.stage} failed</span>
-                <DisclosureChevron />
-              </summary>
-              <p>{failure.error.message}</p>
-            </details>
-          {/each}
+            {#each comparisonStore.failures as failure (failure.provider)}
+              <details class="provider-failure quote-accordion">
+                <summary class="disclosure-summary">
+                  <span>{failure.provider} — {failure.stage} failed</span>
+                  <DisclosureChevron />
+                </summary>
+                <p class="details-content">{failure.error.message}</p>
+              </details>
+            {/each}
+          </div>
         </details>
       {/snippet}
     </VenueComparison>
@@ -240,10 +241,6 @@
     font-size: 0.75rem;
   }
 
-  .provider-list {
-    padding: 0.5rem 0;
-    border-top: 1px solid var(--border-light);
-  }
   .route-choice {
     position: relative;
     padding: 0.5rem 0;
@@ -261,16 +258,11 @@
     padding: 0.5rem;
     cursor: pointer;
   }
-  .provider-wallet {
-    display: grid;
-    margin-block: 0.25rem 0.75rem;
-  }
   .provider-entry {
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
-    margin-top: 0.5rem;
   }
   .provider-entry > :global(.slippage-warning) {
     grid-area: 1 / 2;
@@ -301,9 +293,5 @@
   }
   .quote-error {
     padding: 0.5rem 0;
-  }
-  .provider-failure {
-    overflow-wrap: anywhere;
-    margin-top: 0.5rem;
   }
 </style>

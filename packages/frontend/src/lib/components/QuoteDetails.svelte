@@ -101,10 +101,10 @@
   );
 </script>
 
-<div class="quote-details">
+<div class="quote-details quote-accordion">
   <button
     type="button"
-    class="details-toggle disclosure-summary"
+    class="disclosure-summary"
     aria-expanded={open}
     onclick={() => {
       open = !open;
@@ -153,42 +153,6 @@
 </div>
 
 <style>
-  .quote-details {
-    border: 1px solid var(--border-light);
-    background: var(--bg-muted);
-  }
-
-  .details-toggle {
-    width: 100%;
-    padding: 0 0.625rem;
-    background: transparent;
-    border: 0;
-    font: 600 0.875rem/1.4 system-ui;
-    text-transform: none;
-    letter-spacing: normal;
-  }
-
-  .details-toggle:hover {
-    background: var(--bg-hover);
-  }
-
-  .details-toggle:focus:not(:focus-visible) {
-    outline: none;
-  }
-
-  .details-toggle:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-  }
-
-  .details-content {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    padding: 0.625rem;
-    border-top: 1px solid var(--border-light);
-  }
-
   .detail-field {
     display: flex;
     flex-direction: column;
