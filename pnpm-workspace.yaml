@@ -44,3 +44,5 @@ overrides:
   "ws@8.21.3": "8.23.0"
   # Use patched Zod for API schemas and wallet SDK validation (GHSA-mrhx-c7xc-m3w5).
   "zod@<4.6.6": "4.6.7"
+  # WalletConnect pins es-toolkit versions affected by GHSA-mc5p-3gj7-h877.
+  "es-toolkit@>=1.26.0 <1.53.1": "1.54.0"
