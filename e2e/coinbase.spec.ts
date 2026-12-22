@@ -334,8 +334,15 @@ test("keeps the best trade starred during refresh and moves the star to the new 
   const dexPending = deferred<undefined>();
   const coinbasePending = deferred<undefined>();
   let refreshingDex = false;
-  await fixture(page, async () => {
+  await fixture(page, async (comparison) => {
     if (refreshingDex) await dexPending.promise;
+    const [electric, relay] = comparison.quotes;
+    if (!electric || !relay) throw new Error("Missing fixture quotes");
+    electric.provider = "Flashprofits Electric";
+    relay.provider = "relay";
+    relay.output_amount = "100.13";
+    relay.output_amount_raw = "100130000";
+    comparison.recommendation = relay.provider;
   });
   await mockCoinbase(page, "101");
   try {
@@ -346,6 +353,10 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     const dexStar = dex.getByRole("img", { name: "Potential better quoted price" });
     await expect(coinbaseStar).toBeVisible();
 
+    const review = dex.getByRole("link", { name: /Review DEX route/ });
+    const reviewTop = () =>
+      review.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+    const before = await reviewTop();
     refreshingDex = true;
     const refreshDex = dex.getByRole("button", { name: "Refresh DEX quotes" });
     await refreshDex.click();
@@ -357,12 +368,26 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     await refreshCoinbase.click();
     await expect(refreshCoinbase).toBeDisabled();
     await expect(coinbaseStar).toBeVisible();
+    expect(await reviewTop()).toBe(before);
     coinbasePending.resolve(undefined);
     await expect(dexStar).toBeVisible();
     await expect(coinbaseStar).toHaveCount(0);
+    const summary = dex.getByText("relay has 0.18% more value vs Flashprofits Electric", {
+      exact: true,
+    });
+    await expect(summary).toBeVisible();
+    await expect(dex.locator(".amounts")).not.toContainText("more value");
+    const rates = dex.getByRole("group", { name: "DEX average trade price" });
+    const ratesBottom = await rates.evaluate((el) => el.getBoundingClientRect().bottom);
+    expect(await summary.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(
+      ratesBottom
+    );
+    expect(await reviewTop()).toBe(before);
     dexPending.resolve(undefined);
     await expect(refreshDex).toBeEnabled();
     await expect(dexStar).toBeVisible();
+    await expect(summary).toBeVisible();
+    expect(await reviewTop()).toBe(before);
   } finally {
     coinbasePending.resolve(undefined);
     dexPending.resolve(undefined);

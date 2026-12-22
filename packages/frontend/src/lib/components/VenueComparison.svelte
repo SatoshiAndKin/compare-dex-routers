@@ -277,7 +277,7 @@
           provisional: false,
           label: "Better quoted price",
           differences: {
-            dex: `${formatPriceDifference(dex.amount, coinbase.amount)} ${shortfall}`,
+            dex: `${formatPriceDifference(dex.amount, coinbase.amount)} ${shortfall} vs Coinbase`,
             coinbase: "",
           },
         };
@@ -335,9 +335,8 @@
   chainId: number,
   from: string,
   to: string,
-  venue: "dex" | "coinbase"
+  difference?: string
 )}
-  {@const difference = comparison?.differences[venue] ?? ""}
   <div class="amounts">
     <div>
       <span class="amount-label">Sell</span>
@@ -345,7 +344,9 @@
         <span>{input}</span>
         <TokenSymbol {chainId} address={from} symbol={inputSymbol} />
       </strong>
-      {#if params?.mode === "exactOut"}<div class="price-difference">{difference}</div>{/if}
+      {#if difference !== undefined && exactOut}
+        <div class="price-difference">{difference}</div>
+      {/if}
     </div>
     <div>
       <span class="amount-label">Buy</span>
@@ -353,7 +354,9 @@
         <span>{output}</span>
         <TokenSymbol {chainId} address={to} symbol={outputSymbol} />
       </strong>
-      {#if params?.mode === "exactIn"}<div class="price-difference">{difference}</div>{/if}
+      {#if difference !== undefined && !exactOut}
+        <div class="price-difference">{difference}</div>
+      {/if}
     </div>
   </div>
 {/snippet}
@@ -411,8 +414,7 @@
             bestDex.to_symbol,
             bestDex.chainId,
             bestDex.from,
-            bestDex.to,
-            "dex"
+            bestDex.to
           )}
           {@render quoteRates(
             "DEX average trade price",
@@ -421,14 +423,14 @@
             bestDex.output_amount,
             bestDex.to_symbol
           )}
-          <div class="venue-row best-price">
-            <span class="row-label">
-              {adjustedDexAmount === null ? "Potential best" : "Best price"}
+          <div class="dex-comparison">
+            <span>
+              <strong>{bestDex.provider}</strong>
+              {#if comparison?.differences.dex}
+                has <span>{comparison.differences.dex}</span>
+              {/if}
             </span>
-            <span class="best-price-provider">
-              <span>{bestDex.provider}</span>
-              <PositiveSlippageWarning provider={bestDex.provider} />
-            </span>
+            <PositiveSlippageWarning provider={bestDex.provider} />
           </div>
           <div class="venue-row">
             <span class="row-label">{exactOut ? "Cost with gas" : "Value after gas"}</span>
@@ -520,7 +522,7 @@
                 params.chainId,
                 params.from,
                 params.to,
-                "coinbase"
+                comparison?.differences.coinbase ?? ""
               )}
               {@render quoteRates(
                 "Coinbase average trade price",
@@ -703,19 +705,15 @@
     min-height: 1.375rem;
     font-size: 0.8125rem;
   }
-  .best-price {
+  .dex-comparison {
     position: relative;
-    align-items: center;
-    min-height: 44px;
-  }
-  .best-price-provider {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
-    min-width: 0;
-  }
-  .best-price-provider > span:first-child {
-    min-width: 0;
+    justify-content: space-between;
+    min-height: 44px;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
   }
   .amounts strong {
     text-align: right;
