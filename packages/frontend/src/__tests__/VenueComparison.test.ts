@@ -443,7 +443,9 @@ describe("Venue price winners and mobile availability", () => {
     expect(
       await within(dex).findByRole("img", { name: "Potential better quoted price" })
     ).toBeVisible();
-    expect(within(dex).getByText("Gas unavailable")).toBeVisible();
+    expect(
+      within(dex).getByRole("button", { name: "Connect wallet for gas estimates" })
+    ).toBeEnabled();
     expect(within(dex).queryByText("Potential best")).toBeNull();
     expect(within(dex).getByText("Curve").parentElement).toHaveTextContent(
       "Curve has 5.26% more value vs 0x"

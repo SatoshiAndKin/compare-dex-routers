@@ -257,7 +257,7 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   await expect(panel.getByRole("heading", { level: 3 })).toHaveText("Coinbase Advanced");
   await expect(dex.getByRole("heading", { level: 3 })).toHaveText("DEX routers");
   await expect(dex.getByRole("img", { name: "Potential better quoted price" })).toBeVisible();
-  await expect(dex.getByText("Gas unavailable")).toBeVisible();
+  await expect(dex.getByRole("button", { name: "Connect wallet for gas estimates" })).toBeEnabled();
   await expect(panel.getByText("Mobile trading not verified")).toBeHidden();
   await expect(panel.getByText("0.88% less value", { exact: true })).toBeVisible();
   await expect(dex.getByText("0.03% more value vs 0x", { exact: true })).toBeVisible();
@@ -441,10 +441,11 @@ test("keeps the best trade starred during refresh and moves the star to the new 
   }
 });
 
-test("uses gas to rank the working DEX routes against Coinbase", async ({ page }) => {
+test("uses gas to rank the working DEX routes against Coinbase", async ({ page, isMobile }) => {
+  let includeGas = false;
   await fixture(page, (comparison) => {
     const [route, curve] = comparison.quotes;
-    if (!route?.sender || !curve) return;
+    if (!route?.sender || !curve || !includeGas) return;
     comparison.gas_adjusted_rate = {
       native_raw_per_token: "500000000000000",
       native_decimals: 18,
@@ -481,8 +482,22 @@ test("uses gas to rank the working DEX routes against Coinbase", async ({ page }
   await expect(dex.getByText("DEX comparison excludes gas", { exact: true })).toBeVisible();
   await expect(connectForGas).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
-  await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
+  const connect = dex.getByRole("button", { name: "Connect wallet for gas estimates" });
+  await expect(connect).toHaveText("Connect wallet");
+  if (isMobile) await connect.tap();
+  else await connect.press("Enter");
+  const picker = page.getByRole("dialog", { name: "Select wallet provider" });
+  await expect(picker).toBeVisible();
+  await picker.getByRole("button", { name: "Close wallet menu" }).click();
+  await expect(connect).toBeFocused();
+  await connect.click();
+  await picker.getByRole("button", { name: "Connect with Local fork wallet" }).click();
+  await expect(connect).toHaveCount(0);
+  const retry = dex.getByRole("button", { name: "Refresh quotes for gas estimates" });
+  await expect(retry).toBeEnabled();
+  includeGas = true;
+  await retry.click();
+  await expect(retry).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Execute swap" })).toBeEnabled();
   await saveFee(page, "0.1");
   const panel = page.getByRole("region", { name: "Coinbase Advanced estimate" });
@@ -635,6 +650,7 @@ test("ages both prices and only updates them on request", async ({ page }) => {
         panel,
         refresh,
         dexRefresh,
+        dex.getByRole("button", { name: "Connect wallet for gas estimates" }),
         dexTimer,
         timer,
         panel.getByRole("button", { name: "Copy USDT-USDC" }),

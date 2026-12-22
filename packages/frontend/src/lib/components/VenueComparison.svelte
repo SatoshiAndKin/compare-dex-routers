@@ -6,6 +6,7 @@
   import type { components } from "../../generated/api-types.js";
   import type { CompareParams, Quote, QuoteResponse } from "../stores/comparisonStore.svelte.js";
   import { preferencesStore } from "../stores/preferencesStore.svelte.js";
+  import { walletStore } from "../stores/walletStore.svelte.js";
   import { settingsStore } from "../stores/settingsStore.svelte.js";
   import { formatQuoteRates } from "../quote-rates.js";
   import QuoteRefresh from "./QuoteRefresh.svelte";
@@ -17,7 +18,7 @@
     params,
     quotes,
     gasAdjustedRate,
-    walletConnected = false,
+    dexRefreshDisabled = false,
     stale,
     dexRefreshing = false,
     quoteRequestedAt,
@@ -29,7 +30,7 @@
     params: CompareParams | null;
     quotes: Quote[];
     gasAdjustedRate?: QuoteResponse["gas_adjusted_rate"];
-    walletConnected?: boolean;
+    dexRefreshDisabled?: boolean;
     stale: boolean;
     dexRefreshing?: boolean;
     quoteRequestedAt?: (quote: Quote) => number | null;
@@ -401,7 +402,7 @@
             {:else}
               <strong>DEX comparison excludes gas</strong>
               <span>
-                {walletConnected
+                {walletStore.isConnected
                   ? "Gas estimates are unavailable for these quotes."
                   : "Connect your wallet to get gas estimates when available."}
               </span>
@@ -440,13 +441,34 @@
           )}
           <div class="venue-row">
             <span class="row-label">{exactOut ? "Cost with gas" : "Value after gas"}</span>
-            <span>
-              {#if adjustedDexAmount === null}
-                Gas unavailable
-              {:else}
-                ≈ {adjustedDexAmount} {exactOut ? bestDex.from_symbol : bestDex.to_symbol}
-              {/if}
-            </span>
+            {#if adjustedDexAmount !== null}
+              <span>
+                ≈ {adjustedDexAmount}
+                {exactOut ? bestDex.from_symbol : bestDex.to_symbol}
+              </span>
+            {:else if walletStore.isConnected}
+              <button
+                type="submit"
+                form="compare-form"
+                aria-label="Refresh quotes for gas estimates"
+                disabled={dexRefreshing || dexRefreshDisabled}
+              >
+                Refresh quotes
+              </button>
+            {:else}
+              <button
+                type="button"
+                aria-label="Connect wallet for gas estimates"
+                aria-haspopup="dialog"
+                disabled={walletStore.isConnecting}
+                onclick={(event) => {
+                  event.currentTarget.focus();
+                  walletStore.requestMenu();
+                }}
+              >
+                {walletStore.isConnecting ? "Connecting…" : "Connect wallet"}
+              </button>
+            {/if}
           </div>
         {:else}
           <p class="venue-status">{stale ? "Previous DEX quotes" : "No matching DEX price"}</p>
@@ -711,6 +733,19 @@
     min-height: 1.375rem;
     font-size: 0.8125rem;
   }
+  .venue-row {
+    min-height: 44px;
+    align-items: center;
+  }
+  .venue-row button {
+    justify-self: end;
+    padding: 0 0.5rem;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-size: inherit;
+    text-transform: none;
+    letter-spacing: normal;
+  }
   .dex-comparison {
     position: relative;
     display: flex;
@@ -748,7 +783,7 @@
   }
   .rate-values,
   .dex-comparison,
-  .venue-row > :last-child {
+  .venue-row > span:last-child {
     text-align: right;
   }
   .quote-rates {

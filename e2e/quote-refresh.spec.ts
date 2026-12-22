@@ -99,7 +99,7 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
     await expect(amount).toHaveValue("99.95");
     if (!connected) {
       const route = page.getByRole("region", { name: "Selected DEX route" });
-      const connect = page.getByRole("button", { name: /^Connect wallet\b/i });
+      const connect = page.getByRole("button", { name: "Connect wallet", exact: true });
       await expect(connect).toHaveCount(1);
       await expect(route.getByRole("button", { name: /^Connect wallet\b/i })).toHaveCount(0);
       await route.getByRole("button", { name: "Selected route details" }).click();
