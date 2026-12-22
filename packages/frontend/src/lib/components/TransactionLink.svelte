@@ -11,13 +11,15 @@
 {#if explorer}
   <a href={explorer.url} target="_blank" rel="noopener noreferrer">View on {explorer.name} ↗</a>
 {/if}
-<details>
+<details class="accordion">
   <summary class="disclosure-summary">
     <span>Transaction details</span>
     <DisclosureChevron />
   </summary>
-  <span>Chain ID: {transaction.chainId}</span>
-  <code>{transaction.hash}</code>
+  <div class="details-content">
+    <span>Chain ID: {transaction.chainId}</span>
+    <code>{transaction.hash}</code>
+  </div>
 </details>
 
 <style>
@@ -25,12 +27,13 @@
     color: inherit;
     text-decoration: underline;
   }
-  details {
-    font-size: 0.75rem;
+  .details-content {
+    color: var(--text);
+    font: 0.75rem/1.4 system-ui;
+    text-transform: none;
+    letter-spacing: normal;
   }
   code {
-    display: block;
-    overflow-wrap: anywhere;
     user-select: all;
   }
 </style>

@@ -1,5 +1,6 @@
 import { parseUnits } from "viem";
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import { expectAccordion, expectJoinedContent } from "./accordion.js";
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
 import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
@@ -32,6 +33,43 @@ test("reviews the selected DEX route during a delayed refresh", async ({ page, i
   } finally {
     refresh.resolve(undefined);
   }
+});
+
+test("matches the Details and provider accordions when closed and open", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 844 });
+  await fixture(page);
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  const details = page.locator(".quote-details");
+  const providers = page.locator("details.provider-list");
+  const toggle = details.getByRole("button", { name: "Details", exact: true });
+  const summary = providers.locator(":scope > summary");
+  const activate = (control: Locator) => (isMobile ? control.tap() : control.press("Enter"));
+  const expectMatchingHeaders = async () => {
+    await expectAccordion(summary, toggle);
+    const first = await toggle.boundingBox();
+    const second = await summary.boundingBox();
+    expect(second?.x).toBe(first?.x);
+    expect(second?.width).toBe(first?.width);
+  };
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(providers).not.toHaveAttribute("open");
+  await expect(details).toHaveCSS("border-style", "solid");
+  await expectMatchingHeaders();
+  await activate(toggle);
+  await activate(summary);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(providers).toHaveAttribute("open", "");
+  await expectMatchingHeaders();
+  await expectJoinedContent(details);
+  await expectJoinedContent(providers);
+  await activate(summary);
+  await activate(toggle);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(details.locator(".details-content")).toBeHidden();
+  await expect(providers.locator(":scope > .details-content")).toBeHidden();
 });
 
 test("keeps venue headings and adjacent icon targets compact with a long warning", async ({

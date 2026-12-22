@@ -61,7 +61,7 @@ describe("USD display", () => {
     ).toContainEqual(["Next setup step gas cost", "0.003 ETH"]);
   });
 
-  it("prompts for a wallet on preview-only gas rows while disconnected", () => {
+  it("omits only missing costs for a disconnected preview", () => {
     const quote = makeQuote({
       sender: null,
       simulation_status: "not_run",
@@ -71,7 +71,10 @@ describe("USD display", () => {
     });
     const costs = (connected: boolean) =>
       quoteCostFields(quote, "raw_amount", connected).map(([, value]) => value);
-    expect(costs(false)).toEqual(["Connect wallet", "Connect wallet"]);
+    expect(costs(false)).toEqual([]);
+    expect(quoteCostFields({ ...quote, approval_gas_used: "0" }, "raw_amount", false)).toEqual([
+      ["Required approval gas cost", "None needed"],
+    ]);
     expect(costs(true)).toEqual(["Unavailable", "Unavailable"]);
   });
 });

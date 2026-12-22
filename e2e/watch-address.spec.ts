@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { toHex, zeroAddress } from "viem";
 import { mainnet } from "viem/chains";
 import { NATIVE_TOKEN } from "../packages/frontend/src/lib/native.js";
+import { expectAccordion, expectJoinedContent } from "./accordion.js";
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
 import { deferred, FROM, TO, SENDER } from "../packages/frontend/src/__tests__/quote-fixture.js";
@@ -50,7 +51,10 @@ test("watches a full address without using it as a quote sender or wallet", asyn
   await expect(
     dialog.getByRole("button", { name: "Connect with Local fork wallet" })
   ).toBeVisible();
-  await watch.click();
+  const details = page.locator(".quote-details > .disclosure-summary");
+  await expectAccordion(watch, details);
+  await watch.press("Enter");
+  await expectJoinedContent(dialog.locator(".watch-section"));
   await expect(watch).toHaveAttribute("aria-expanded", "true");
   const address = dialog.getByRole("textbox", { name: "Wallet address" });
   await expect(address).toBeFocused();
@@ -86,6 +90,7 @@ test("watches a full address without using it as a quote sender or wallet", asyn
   expect(senders.every((sender) => sender === null)).toBe(true);
 
   await connect.click();
+  await expectAccordion(manage, details);
   await manage.click();
   await address.fill(replacement);
   await address.press("Enter");

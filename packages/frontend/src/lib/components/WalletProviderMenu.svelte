@@ -162,20 +162,18 @@
         {/if}
       </div>
 
-      <div class="watch-section">
+      <div class="watch-section accordion">
         <button
           type="button"
-          class="provider-option watch-option"
+          class="disclosure-summary"
           aria-expanded={watchExpanded}
           aria-controls={watchId}
           onclick={toggleWatch}
         >
-          <span class="provider-name">
-            {watchAddress ? "Manage watched address" : "Watch an address"}
-          </span>
+          {watchAddress ? "Manage watched address" : "Watch an address"}
           <DisclosureChevron open={watchExpanded} />
         </button>
-        <div id={watchId} hidden={!watchExpanded}>
+        <div class="details-content" id={watchId} hidden={!watchExpanded}>
           {#if watchExpanded}
             <form class="watch-form" onsubmit={submitWatch}>
               <p>View token balances on the selected network. Connect a wallet to trade.</p>
@@ -324,15 +322,10 @@
     margin-top: 0.75rem;
   }
 
-  .watch-option {
-    justify-content: space-between;
-    min-height: 44px;
-  }
-
   .watch-form {
     display: grid;
     gap: 0.5rem;
-    padding-top: 0.75rem;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .watch-form p {

@@ -1,3 +1,4 @@
+import { isPreviewQuote } from "./quote-preview.js";
 import type { Quote, QuoteResponse } from "./stores/comparisonStore.svelte.js";
 
 export function formatUsd(value: string | null | undefined): string {
@@ -21,24 +22,24 @@ export function quoteCostFields(
   basis: QuoteResponse["recommendation_basis"],
   walletConnected: boolean
 ): [string, string][] {
-  const missingGasCost =
-    !walletConnected && quote.sender === null && quote.simulation_status === "not_run"
-      ? "Connect wallet"
-      : "Unavailable";
-  const fields: [string, string][] = [
-    [
+  const preview = !walletConnected && isPreviewQuote(quote);
+  const fields: [string, string][] = [];
+  if (!preview || quote.gas_cost_native !== null) {
+    fields.push([
       basis === "raw_amount" ? "Estimated gas cost (excluded from ranking)" : "Estimated gas cost",
-      quote.gas_cost_native === null ? missingGasCost : formatUsd(quote.gas_cost_usd),
-    ],
-    [
+      quote.gas_cost_native === null ? "Unavailable" : formatUsd(quote.gas_cost_usd),
+    ]);
+  }
+  if (!preview || quote.approval_gas_used === "0" || quote.approval_gas_cost_native != null) {
+    fields.push([
       "Required approval gas cost",
       quote.approval_gas_used === "0"
         ? "None needed"
         : quote.approval_gas_cost_native == null
-          ? missingGasCost
+          ? "Unavailable"
           : `${formatUsd(quote.approval_gas_cost_usd)}${quote.gas_cost_native === null ? "" : " (included above)"}`,
-    ],
-  ];
+    ]);
+  }
   if (quote.wallet_setup) {
     const setup = quote.setup_gas_cost_native;
     const cost =
