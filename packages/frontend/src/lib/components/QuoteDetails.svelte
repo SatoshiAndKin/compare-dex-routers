@@ -104,8 +104,7 @@
 <div class="quote-details">
   <button
     type="button"
-    class="details-toggle"
-    class:open
+    class="details-toggle disclosure-summary"
     aria-expanded={open}
     onclick={() => {
       open = !open;
@@ -155,49 +154,39 @@
 
 <style>
   .quote-details {
-    margin-top: 0.25rem;
+    border: 1px solid var(--border-light);
+    background: var(--bg-muted);
   }
 
   .details-toggle {
-    display: flex;
-    justify-content: space-between;
     width: 100%;
-    align-items: center;
-    gap: 0.25rem;
-    padding: 0.25rem 0;
+    padding: 0 0.625rem;
     background: transparent;
-    color: var(--text, #000);
     border: 0;
-    cursor: pointer;
-    font-size: 0.75rem;
-    font-weight: 600;
-    font-family: inherit;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    font: 600 0.875rem/1.4 system-ui;
+    text-transform: none;
+    letter-spacing: normal;
   }
 
   .details-toggle:hover {
-    background: var(--bg-hover, #e0e0e0);
+    background: var(--bg-hover);
   }
 
-  .details-toggle:focus {
-    outline: 3px solid var(--accent, #0055ff);
-    outline-offset: 0;
+  .details-toggle:focus:not(:focus-visible) {
+    outline: none;
   }
 
-  .details-toggle.open {
-    background: var(--border, #000);
-    color: var(--bg-card, #fff);
+  .details-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
 
   .details-content {
-    margin-top: 0.5rem;
-    padding: 0.5rem 0;
-    border: 0;
-    background: transparent;
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
+    padding: 0.625rem;
+    border-top: 1px solid var(--border-light);
   }
 
   .detail-field {

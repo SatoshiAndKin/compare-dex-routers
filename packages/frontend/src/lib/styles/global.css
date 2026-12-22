@@ -1304,32 +1304,6 @@ button:focus {
 .disclosure-summary:focus-visible {
   outline: 2px solid var(--accent);
 }
-.details-toggle {
-  width: auto;
-  text-align: left;
-  padding: 0.5rem 0;
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  background: var(--bg-muted);
-  border: 2px solid var(--border);
-  border-top: none;
-  cursor: pointer;
-}
-.details-toggle:hover {
-  background: var(--bg-hover);
-}
-.details-content {
-  display: none;
-  border: 2px solid var(--border);
-  border-top: none;
-  padding: 0.75rem;
-  background: var(--bg-muted);
-}
-.details-content.open {
-  display: block;
-}
 
 /* Field Display */
 .field {
