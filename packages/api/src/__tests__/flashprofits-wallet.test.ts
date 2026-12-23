@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   encodeAbiParameters,
   getCreate2Address,
+  hexToBytes,
   keccak256,
   toFunctionSelector,
   zeroHash,
@@ -9,7 +10,10 @@ import {
   type PublicClient,
 } from "viem";
 import { flashprofitsRouteSetups, flashprofitsWallet } from "../flashprofits-wallet.js";
-import { sharedContracts as guardedContracts } from "../flashprofits-guarded-factory.generated.js";
+import {
+  sharedContracts as guardedContracts,
+  walletFactory as guardedFactory,
+} from "../flashprofits-guarded-factory.generated.js";
 import {
   sharedContracts as sizedContracts,
   walletFactory as sizedFactory,
@@ -64,6 +68,27 @@ function fixture(factoryCode?: Hex, deployer: Hex = deployerCode, interpreter = 
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Flashprofits contract setup", () => {
+  it.each([guardedFactory, sizedFactory])(
+    "binds the seven-byte factory at $address to its interpreter",
+    (factory) => {
+      const salt = factory.deploymentData.slice(0, 66) as Hex;
+      expect(salt).not.toBe(zeroHash);
+      expect(factory.deploymentData.slice(-64).toLowerCase()).toBe(
+        factory.interpreter.slice(2).padStart(64, "0")
+      );
+      expect(
+        getCreate2Address({
+          from: factory.deployer,
+          salt,
+          bytecode: `0x${factory.deploymentData.slice(66)}`,
+        })
+      ).toBe(factory.address);
+      expect(
+        hexToBytes(factory.address).filter((byte) => byte === 0).length
+      ).toBeGreaterThanOrEqual(7);
+    }
+  );
+
   it("offers the interpreter before the factory on an empty deployment", async () => {
     expect(await flashprofitsWallet(fixture(undefined, deployerCode, false), wallet)).toEqual({
       kind: "setup",
@@ -206,19 +231,20 @@ describe("Flashprofits contract setup", () => {
     await expect(flashprofitsWallet(client, wallet)).rejects.toThrow("Unexpected code");
   });
 
-  it("offers the guarded V4 helper only when the route requests it", async () => {
-    const helper = guardedContracts.find(
-      (contract) => contract.label === "Uniswap v4 unlock helper"
-    );
-    if (!helper) throw new Error("Missing guarded V4 helper");
-    const client = fixture();
-    await expect(flashprofitsRouteSetups(client, [])).resolves.toEqual([]);
-    expect(client.getCode).not.toHaveBeenCalled();
-    await expect(flashprofitsRouteSetups(client, [helper.address])).resolves.toMatchObject([
-      { contract: { kind: "shared", address: helper.address }, data: helper.deploymentData },
-    ]);
-    expect(client.getCode).toHaveBeenCalledTimes(2);
-  });
+  it.each(["Uniswap v4 unlock helper", "swap callback contract"])(
+    "offers the current %s only when the route requests it",
+    async (label) => {
+      const helper = guardedContracts.find((contract) => contract.label === label);
+      if (!helper) throw new Error(`Missing ${label}`);
+      const client = fixture();
+      await expect(flashprofitsRouteSetups(client, [])).resolves.toEqual([]);
+      expect(client.getCode).not.toHaveBeenCalled();
+      await expect(flashprofitsRouteSetups(client, [helper.address])).resolves.toMatchObject([
+        { contract: { kind: "shared", address: helper.address }, data: helper.deploymentData },
+      ]);
+      expect(client.getCode).toHaveBeenCalledTimes(2);
+    }
+  );
 
   it("offers only missing, allowlisted contracts reported by the route", async () => {
     expect(

@@ -421,7 +421,7 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     if (refreshingDex) await dexPending.promise;
     const [electric, relay] = comparison.quotes;
     if (!electric || !relay) throw new Error("Missing fixture quotes");
-    electric.provider = "Flashprofits Electric";
+    electric.provider = "Flashprofits HiGHS";
     relay.provider = "relay";
     relay.output_amount = "100.13";
     relay.output_amount_raw = "100130000";
@@ -456,7 +456,7 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     await expect(dexStar).toBeVisible();
     await expect(coinbaseStar).toHaveCount(0);
     const rates = dex.getByRole("group", { name: "DEX average trade price" });
-    const summary = rates.getByText("relay has 0.18% more value vs Flashprofits Electric", {
+    const summary = rates.getByText("relay has 0.18% more value vs Flashprofits HiGHS", {
       exact: true,
     });
     await expect(summary).toBeVisible();

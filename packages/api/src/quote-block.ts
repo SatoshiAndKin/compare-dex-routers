@@ -21,7 +21,13 @@ async function readBlock(client: PublicClient, number?: bigint) {
 
     const timestamp = Number(block.timestamp);
     return Number.isSafeInteger(timestamp) && timestamp >= 0
-      ? { number: block.number, timestamp }
+      ? {
+          number: block.number,
+          timestamp,
+          hash: block.hash,
+          miner: block.miner,
+          baseFeePerGas: block.baseFeePerGas,
+        }
       : null;
   } catch {
     return null;

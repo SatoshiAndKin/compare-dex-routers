@@ -88,7 +88,7 @@ type TokenMetadata = {
 
 async function requestQuotes(
   params: QuoteParams,
-  metadata: TokenMetadata & { quoteBlock: ReturnType<typeof lookupQuoteBlocks>["quoteBlock"] },
+  metadata: TokenMetadata & ReturnType<typeof lookupQuoteBlocks>,
   blocklist: BlockedTokenlistSnapshot | undefined,
   tokenSafetyFilter: boolean,
   signal?: AbortSignal
@@ -110,25 +110,28 @@ async function requestQuotes(
   const minimumOutput = exactOutput ?? 1n;
   const preview = !params.sender;
   const compareWalletGas = params.chainId === 1 && !preview;
-  const comparison = compareWalletGas ? { rpcUrl: getRpcUrl(params.chainId), signal } : undefined;
+  const comparison = compareWalletGas
+    ? { rpcUrl: getRpcUrl(params.chainId), signal, reference: metadata.reference }
+    : undefined;
   const simulationReason = preview ? "Preview quote; wallet simulation not run." : null;
   const deadline = config.options.deadlineMs ?? 10_000;
   const flashprofitsUrl = swap.chainId === 1 ? process.env.FLASHPROFITS_BASE_URL : undefined;
   const requestedProvider = params.provider;
-  const flashprofitsProvider =
-    requestedProvider === "Flashprofits Electric" || requestedProvider === "Flashprofits Direct"
-      ? requestedProvider
-      : undefined;
+  const baseConfig = preview ? previewConfig : config;
+  const externalProvider =
+    requestedProvider === "0x" ||
+    requestedProvider === veloraProvider ||
+    baseConfig.aggregators.some((provider) => provider.name() === requestedProvider);
   const wants = (provider: string) => !requestedProvider || requestedProvider === provider;
   const flashprofits =
-    flashprofitsUrl && (!requestedProvider || flashprofitsProvider)
+    flashprofitsUrl && !externalProvider
       ? fetchFlashprofitsPrices(
           flashprofitsUrl,
           swap,
           signal,
           preview ? undefined : client,
           params.maxHops,
-          flashprofitsProvider,
+          requestedProvider,
           params.approvalSpender,
           comparison
         )
@@ -150,7 +153,6 @@ async function requestQuotes(
           comparison
         ).then(([quote]) => quote)
       : null;
-  const baseConfig = preview ? previewConfig : config;
   const tradeConfig = {
     ...baseConfig,
     aggregators: baseConfig.aggregators.filter((provider) => wants(provider.name())),
@@ -504,7 +506,7 @@ export async function quoteRoutes(
   const [{ results, failures, account }, usdPrices, gas] = await Promise.all([
     requestQuotes(
       params,
-      { inputDecimals, outputDecimals, fromSymbol, toSymbol, quoteBlock: blocks.quoteBlock },
+      { inputDecimals, outputDecimals, fromSymbol, toSymbol, ...blocks },
       blocklist,
       tokenSafetyFilter,
       signal

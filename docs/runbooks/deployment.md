@@ -82,15 +82,16 @@ keys are absent. Use a 0x key with Swap API access. Verify it from the API pod
 with a mainnet USDC-to-WETH indicative price before selecting the new Secret.
 Keep these credentials out of frontend configuration and logs.
 
-Set `FLASHPROFITS_BASE_URL` on the API to enable Flashprofits Electric and
-Direct for Ethereum. Production uses the private ClusterIP hostname. Verify
+Set `FLASHPROFITS_BASE_URL` on the API to enable Ethereum router quotes
+from Flashprofits. The Flashprofits quote response supplies the router names,
+including Flashprofits HiGHS and Flashprofits Direct. Production uses the private ClusterIP hostname. Verify
 Flashprofits `/ready`, a quote from the CDR API pod, and both provider results
 through CDR `/api/quote` before rollout acceptance. Release the Flashprofits
 quote API with `execution.requiredContracts` before the CDR update. Unset the
 URL to disable both providers.
 
 On Ethereum a connected wallet can start with empty Flashprofits contract
-addresses. Select Electric and use **Deploy and set up Flashprofits** in the
+addresses. Select Flashprofits HiGHS and use **Deploy and set up Flashprofits** in the
 trade action area. CDR offers one transaction at a time for the interpreter,
 the shared factory, the wallet executor, and any missing contracts the route
 requires. The wallet that confirms a transaction pays its gas. CDR checks
@@ -130,11 +131,22 @@ in a fresh browser session.
 
 When updating Flashprofits deployment data, use the pinned Flashprofits
 revision and run `forge build src --no-cache` in its `flashprofits-7702`
-project. From the CDR checkout, run
-`pnpm run generate:flashprofits-factory /path/to/contracts/flashprofits-7702`.
-The generator checks the shared contracts against the addresses, salts, and
-runtime hashes in Flashprofits' deployment manifest. Rehearse the wallet
-setup on a fork and check the factory runtime before publishing the update.
+project. From the CDR checkout, regenerate both current factories.
+
+```sh
+pnpm run generate:flashprofits-factory /path/to/contracts/flashprofits-7702 --guarded
+pnpm run generate:flashprofits-factory /path/to/contracts/flashprofits-7702 --sized
+pnpm run test:wallet-amount-flow
+```
+
+Each interpreter address is a factory constructor argument. If the address
+or factory bytecode changes, mine a new salt with Salty and update the
+Flashprofits deployment manifest first. The generator checks the CREATE2
+address, runtime hash and zero-byte count against the manifest. Both current
+factories require at least seven zero bytes anywhere in the address.
+Keep the original wallet factory pinned to its historical revision.
+Rehearse the wallet setup on a fork and check the factory runtime before
+publishing the update.
 
 Use the [private Tailscale origin](../../TAILSCALE.md) for deployment health
 checks. The public entry point is `https://swap.satoshiandkin.com/`.

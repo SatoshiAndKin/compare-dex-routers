@@ -12,6 +12,7 @@ import {
   type RpcStateOverride,
 } from "viem";
 import { simulateBlocks } from "viem/actions";
+import type { lookupQuoteBlocks } from "./quote-block.js";
 import type { QuoteResult } from "./quote-response.js";
 
 type Simulation = Extract<PublicRpcSchema[number], { Method: "eth_simulateV1" }>;
@@ -34,7 +35,11 @@ const NATIVE_BALANCE_SELECTOR = "0x4d2301cc";
 const ZERO_SLOT = `0x${"0".repeat(64)}` as Hex;
 const TIMEOUT_MS = 3_000;
 
-export type AccessListComparisonOptions = { rpcUrl: string; signal?: AbortSignal };
+export type AccessListComparisonOptions = {
+  rpcUrl: string;
+  signal?: AbortSignal;
+  reference?: ReturnType<typeof lookupQuoteBlocks>["reference"];
+};
 
 export function captureSwapSimulation(
   client: PublicClient,
@@ -118,6 +123,7 @@ function sameBlock(left: SimulatedBlock, right: SimulatedBlock) {
     left.number === right.number &&
     left.parentHash === right.parentHash &&
     left.timestamp === right.timestamp &&
+    left.miner === right.miner &&
     left.baseFeePerGas === right.baseFeePerGas &&
     left.calls.length === right.calls.length
   );
@@ -165,6 +171,27 @@ function sameSettlement(
       );
     return before.returnData === after.returnData;
   });
+}
+
+function discoveryContext(
+  swap: Call,
+  block: SimulatedBlock,
+  head: Awaited<AccessListComparisonOptions["reference"]>
+) {
+  // Discovery runs on the parent, which can have a different fee recipient
+  // and a higher base fee. Reuse the quote lookup only on an exact hash match.
+  const discoveryBlock = head?.hash === block.parentHash ? head : undefined;
+  const baseFee = discoveryBlock?.baseFeePerGas;
+  const discovery =
+    swap.gasPrice && baseFee != null && baseFee > BigInt(swap.gasPrice)
+      ? { ...swap, gasPrice: numberToHex(baseFee) }
+      : swap;
+  const warmed = new Set(
+    [swap.from, swap.to, block.miner, discoveryBlock?.miner].map((address) =>
+      address?.toLowerCase()
+    )
+  );
+  return { discovery, warmed };
 }
 
 async function compareAccessLists(
@@ -255,15 +282,14 @@ async function compareAccessLists(
     applyStateChanges(state, diff.pre, diff.post);
   }
 
+  const { discovery, warmed } = discoveryContext(swap, block, await options.reference);
   const created = await rpc<{ accessList: AccessList; error?: string }>("eth_createAccessList", [
-    swap,
+    discovery,
     pinned,
     state,
   ]);
   if (created.error || !created.accessList.length) return null;
-  const warmed = new Set(
-    [swap.from, swap.to, block.miner].map((address) => address?.toLowerCase())
-  );
+  // Even 12 first-touch writes only break even at 200 gas saved per key and 2,400 per address.
   const trimmed = created.accessList.filter(
     ({ address, storageKeys }) => !warmed.has(address.toLowerCase()) || storageKeys.length > 12
   );

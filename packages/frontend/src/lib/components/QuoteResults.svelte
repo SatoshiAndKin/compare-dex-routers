@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import QuoteWalletButton from "./QuoteWalletButton.svelte";
   import { isPreviewQuote } from "../quote-preview.js";
   import { comparisonStore } from "../stores/comparisonStore.svelte.js";
@@ -37,6 +38,12 @@
     return "";
   });
 
+  $effect(() => {
+    if (comparisonStore.isLoading || comparisonStore.isStale || transactionStore.busy) return;
+    const quotes = [...comparisonStore.quotes];
+    untrack(() => transactionStore.refreshRouteAllowances(quotes));
+  });
+
   function selectProvider(provider: string): void {
     if (transactionStore.busy || comparisonStore.isLoading) return;
     transactionStore.cancelSwap();
@@ -54,10 +61,10 @@
       stale={comparisonStore.venuePricesStale}
       dexRefreshing={comparisonStore.isLoading}
       quoteRequestedAt={(quote) => comparisonStore.quoteRequestedAt(quote)}
-      onReviewDex={(potentialElectric) => {
-        if (potentialElectric && !transactionStore.busy && !comparisonStore.isLoading) {
-          selectProvider("Flashprofits Electric");
-          comparisonStore.workflowProvider = "Flashprofits Electric";
+      onReviewDex={(setupProvider) => {
+        if (setupProvider && !transactionStore.busy && !comparisonStore.isLoading) {
+          selectProvider(setupProvider);
+          comparisonStore.workflowProvider = setupProvider;
           routeDetailsOpen = false;
           return true;
         }

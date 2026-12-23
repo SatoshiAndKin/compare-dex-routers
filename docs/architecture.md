@@ -214,8 +214,9 @@ and transaction data for general trading. CDR consumes that wallet quote service
 It simulates the wallet transaction, and the user signs it. Flashprofits runs
 its own arbitrage pipeline separately, with its own funding and settlement.
 
-Flashprofits returns Electric and Direct separately and supplies their execution
-plans. Direct describes the quote's route shape. The execution payload identifies
+The Flashprofits API returns the `electric` and `direct` fields separately.
+CDR displays them as Flashprofits HiGHS and Flashprofits Direct. The API
+supplies their execution plans. Direct describes the quote's route shape. The execution payload identifies
 how the wallet transaction runs.
 
 For wallet quotes, CDR requests execution
@@ -247,7 +248,7 @@ visible when every wallet simulation fails, and the response has no recommended 
    browser's results. It keeps the server's ranking order among the remaining quotes and still
    requires simulation for wallet recommendations. The browser saves the setting locally.
 7. A preview has no execution data. Connecting a wallet obtains a quote for that account.
-8. Approval and swap operations check the current quote, form, provider, account, chain, and allowance before sending through the wallet RPC. Context changes cancel confirmation. Swap refreshes the selected provider before confirmation. The main quote list shows the age of the comparison and offers a manual refresh.
+8. Approval and swap operations check the current quote, form, provider, account, chain, and allowance before sending through the wallet RPC. Context changes cancel confirmation. Swap refreshes routes that can use existing allowances and reviews the best eligible result. The main quote list shows the age of the comparison and offers a manual refresh.
 
 ## Deployment
 
@@ -320,11 +321,15 @@ and replace results together. Account and trade changes invalidate both balance
 and quote work, including requests without a sender. Balance eligibility changes
 can refresh prices without releasing the chosen approval/swap provider.
 
-Approval and swap retain the selected provider. Approval can use a matching wallet
+Approval retains the selected provider. Approval can use a matching wallet
 request that is already loading and refreshes the selected route after its receipt.
-Clicking Swap requests a new quote from the selected provider. Swap review opens
-immediately and enables confirmation when that quote passes verification. A preview
-or failed simulation cannot continue that workflow. After confirmation,
+When wallet quotes arrive, the browser checks the allowance for each spender.
+Clicking Swap refreshes all verified routes with sufficient allowances and all
+verified routes that need no approval. The browser rechecks allowances against
+each refreshed quote and ranks the eligible quotes after gas when it has
+comparable estimates.
+The dialog compares this quote with the amount shown when the user clicked Swap.
+It enables confirmation only after a route passes verification. After confirmation,
 the wallet store rechecks actual balances, allowances, account, network, and fresh
 fees and estimates gas for the exact transaction. It sets a limit 20% above the
 larger of that estimate and simulated gas usage, then rechecks context before
@@ -413,6 +418,10 @@ Approval and setup gas appear separately.
 
 The API replays the same swap and its approval and setup sequence against
 the same parent block. It checks status, balance probes, and transfer logs.
+It trims sender, destination and fee recipient entries with up to 12 keys.
+When the reference block hash matches the simulation parent, it also trims
+the parent fee recipient and uses the parent base fee as a floor for list
+discovery only. Each replay keeps the original swap gas price.
 It tests the generated list, a trimmed list, and an addresses-only list
 when the other lists fail to save gas. A cheaper list must also pass
 simulation at its wallet gas limit. The API ranks each route with its
