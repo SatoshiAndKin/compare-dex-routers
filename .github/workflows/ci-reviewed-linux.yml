@@ -65,7 +65,7 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run lint
       - run: pnpm run format:check
-      - run: pnpm test --bail=1
+      - run: pnpm test
       - name: Install pinned Foundry for wallet checks
         run: |
           set -euo pipefail
@@ -91,7 +91,7 @@ jobs:
       - name: Install browser test engines
         run: pnpm exec playwright install chromium webkit
       - name: Browser checks
-        run: pnpm run test:e2e --max-failures=1
+        run: pnpm run test:e2e
 
   validate-docs:
     runs-on:

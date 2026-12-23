@@ -7,6 +7,7 @@ export default defineConfig({
     conditions: ["browser"],
   },
   test: {
+    bail: process.env.CI ? 1 : 0,
     passWithNoTests: true,
     environment: "jsdom",
     globals: true,
