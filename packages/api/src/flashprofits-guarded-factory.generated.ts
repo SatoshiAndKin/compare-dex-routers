@@ -1,4 +1,4 @@
-// Generated from Flashprofits 7b660c817f381a857be6861f8353a936930801e8 by scripts/generate-flashprofits-wallet-factory.ts.
+// Generated from Flashprofits 32a824f0ec5a61a5b7f474c1cf30c9ab40e2e538 by scripts/generate-flashprofits-wallet-factory.ts.
 export const flashAccount = "0x0090532500000015262f00920024004ce075e704";
 export const flashAccountHash =
   "0x9e897afeef62579cdaa63e29285bfc368224486601d4e189c7a716ffdd3e8df5";

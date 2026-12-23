@@ -327,6 +327,10 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
       JSON.stringify({
         blockNumber: Number(head.number),
         blockHash: head.hash,
+        routers: [
+          { id: "electric", name: "Flashprofits HiGHS" },
+          { id: "direct", name: "Flashprofits Direct" },
+        ],
         electric: {
           status: "quoted",
           route: {

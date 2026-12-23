@@ -38,7 +38,7 @@
     dexRefresh?: Snippet<[number, number | null]>;
     dexStatus?: Snippet;
     dex?: Snippet<[string | null]>;
-    onReviewDex?: (potentialElectric: boolean) => boolean;
+    onReviewDex?: (setupProvider?: string) => boolean;
   } = $props();
   type ReadyEstimate = Extract<components["schemas"]["CoinbaseEstimate"], { status: "ready" }>;
   let estimate = $state<{ key: string; data: ReadyEstimate } | null>(null);
@@ -71,7 +71,7 @@
   async function reviewDex(event: MouseEvent): Promise<void> {
     event.preventDefault();
     const showActions = onReviewDex?.(
-      adjustedDexAmount === null && bestDex?.provider === "Flashprofits Electric"
+      adjustedDexAmount === null && bestDex?.wallet_setup ? bestDex.provider : undefined
     );
     await tick();
     const target =

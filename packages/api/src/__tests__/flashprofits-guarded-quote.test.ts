@@ -44,6 +44,11 @@ function mockQuote(overrides: Record<string, unknown> = {}, velora = false) {
     Response.json({
       blockNumber: 100,
       blockHash: `0x${"ab".repeat(32)}`,
+      routers: [
+        { id: "electric", name: "Flashprofits HiGHS" },
+        { id: "direct", name: "Flashprofits Direct" },
+        ...(velora ? [{ id: "velora", name: "velora" }] : []),
+      ],
       electric: velora ? unavailable : quoted,
       direct: unavailable,
       ...(velora && { velora: quoted }),
@@ -63,7 +68,7 @@ it("uses the common wallet quote endpoint for exact output", async () => {
   const [result] = await fetchFlashprofitsPrices("https://flashprofits.example", request);
   expect(result).toMatchObject({
     success: true,
-    provider: "Flashprofits Electric",
+    provider: "Flashprofits HiGHS",
     inputAmount: 200n,
     outputAmount: 101n,
     maxInputAmount: 201n,
@@ -82,7 +87,7 @@ it.each([{ outputAmount: "102" }, { maxInputAmount: "202" }, { deadlineBlock: un
   async (overrides) => {
     mockQuote(overrides);
     const [result] = await fetchFlashprofitsPrices("https://flashprofits.example", request);
-    expect(result).toMatchObject({ success: false, provider: "Flashprofits Electric" });
+    expect(result).toMatchObject({ success: false, provider: "Flashprofits HiGHS" });
   }
 );
 
@@ -356,7 +361,7 @@ it("binds and simulates alternatives from the refreshed staged quote", async () 
     undefined,
     directClient() as unknown as PublicClient,
     undefined,
-    "Flashprofits Electric"
+    "Flashprofits HiGHS"
   );
   expect(results).toEqual([
     expect.objectContaining({ pricingBlockNumber: 101n, walletSimulationError: expect.any(Error) }),
@@ -482,11 +487,11 @@ it("keeps a standard-approval alternative when the Permit2 swap reverts", async 
   expect(results).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
-        provider: "Flashprofits Electric",
+        provider: "Flashprofits HiGHS",
         walletSimulationError: expect.any(Error),
       }),
       expect.objectContaining({
-        provider: "Flashprofits Electric",
+        provider: "Flashprofits HiGHS",
         maxInputAmount: 204n,
         walletExecution: expect.objectContaining({ to: venue }),
       }),

@@ -25,7 +25,7 @@
   let metadataError = $state<string | null>(null);
 
   let walletMenuOpen = $state(false);
-  let watch = $state<{ address: Address } | null>(null);
+  let watch = $state<{ address: Address; name?: string } | null>(null);
   const watchAddress = $derived(watch?.address ?? null);
 
   $effect(() => {
@@ -193,7 +193,7 @@
     {#if metadataError}<p role="alert">{metadataError}. Select the token again to retry.</p>{/if}
     <CompareForm metadataFailed={metadataError !== null} watching={Boolean(watchAddress)}>
       {#snippet wallet()}
-        <WalletButton onConnectClick={openWalletMenu} {watchAddress} />
+        <WalletButton onConnectClick={openWalletMenu} {watchAddress} watchName={watch?.name} />
       {/snippet}
     </CompareForm>
     {#if !formStore.nativeConversion}<QuoteResults />{/if}
@@ -205,7 +205,8 @@
   isOpen={walletMenuOpen}
   onClose={closeWalletMenu}
   {watchAddress}
-  onWatchAddressChange={(address) => (watch = address ? { address } : null)}
+  watchName={watch?.name}
+  onWatchAddressChange={(address, name) => (watch = address ? { address, name } : null)}
 />
 
 <SwapConfirmationModal />

@@ -33,11 +33,17 @@ export type TxStatus = "idle" | "pending" | "confirmed" | "failed";
 export interface SwapConfirmationData {
   routerName: string;
   quote: Quote;
+  originalAmountRaw?: string;
   refreshing?: boolean;
 }
 interface Allowance {
   amount: bigint | null;
   status: TxStatus;
+}
+interface WalletCheck {
+  status: "checking" | "ready" | "approval" | "blocked";
+  message: string;
+  approvedAlternative?: boolean;
 }
 const MAX_UINT256 = "f".repeat(64);
 
@@ -231,13 +237,12 @@ class TransactionStore {
   swapConfirmation = $state<SwapConfirmationData | null>(null);
   busy = $state(false);
   tradeProgress = $state<{ action: "approve" | "swap"; message: string } | null>(null);
-  checks = $state<
-    Record<string, { status: "checking" | "ready" | "approval" | "blocked"; message: string }>
-  >({});
+  checks = $state<Record<string, WalletCheck>>({});
   private epoch = 0;
   private checksSequence = new Map<string, number>();
   private confirmationResolve: ((confirmed: boolean) => void) | null = null;
   private allowanceRequests = new Map<string, number>();
+  private quoteAllowanceReads = new WeakMap<Quote, Promise<bigint | null>>();
 
   matches(quote: Quote): boolean {
     return Boolean(
@@ -268,9 +273,15 @@ class TransactionStore {
   }
 
   private activeWallet(quote: Quote): boolean {
-    return Boolean(
+    return (
       !comparisonStore.routeChoiceRequired &&
       quote.provider === comparisonStore.activeProvider &&
+      this.walletMatchesTrade(quote)
+    );
+  }
+
+  private walletMatchesTrade(quote: Quote): boolean {
+    return Boolean(
       quote.sender &&
       walletStore.provider &&
       walletStore.chainId === quote.chainId &&
@@ -341,6 +352,57 @@ class TransactionStore {
     return BigInt(amount);
   }
 
+  private isWalletRoute(quote: Quote, provider: EIP1193Provider): boolean {
+    return Boolean(
+      quote.execution &&
+      !quote.wallet_setup &&
+      quote.simulation_status === "succeeded" &&
+      walletStore.provider === provider &&
+      this.walletMatchesTrade(quote)
+    );
+  }
+
+  private routeAllowance(
+    quote: Quote,
+    provider: EIP1193Provider,
+    key: string,
+    reads: Map<string, Promise<bigint | null>>
+  ): Promise<bigint | null> {
+    let read = reads.get(key);
+    if (!read) {
+      read = this.readAllowance(quote, provider).catch(() => null);
+      reads.set(key, read);
+    }
+    return read;
+  }
+
+  refreshRouteAllowances(quotes: Quote[]): void {
+    const provider = walletStore.provider;
+    if (!provider) return;
+    const reads = new Map<string, Promise<bigint | null>>();
+    for (const quote of quotes) {
+      const key = allowanceKey(quote);
+      if (key && this.isWalletRoute(quote, provider) && !this.quoteAllowanceReads.has(quote))
+        this.quoteAllowanceReads.set(quote, this.routeAllowance(quote, provider, key, reads));
+    }
+  }
+
+  private async hasSwapApproval(
+    quote: Quote,
+    provider: EIP1193Provider,
+    reads: Map<string, Promise<bigint | null>>,
+    refreshed = false
+  ): Promise<boolean> {
+    if (!this.isWalletRoute(quote, provider)) return false;
+    const key = allowanceKey(quote);
+    if (!key) return true;
+    const read =
+      (!refreshed && this.quoteAllowanceReads.get(quote)) ||
+      this.routeAllowance(quote, provider, key, reads);
+    const amount = await read;
+    return amount !== null && amount >= maximumSpend(quote);
+  }
+
   async refreshAllowance(quote: Quote): Promise<void> {
     const key = allowanceKey(quote);
     const provider = walletStore.provider;
@@ -362,6 +424,7 @@ class TransactionStore {
 
   invalidate(): void {
     this.epoch++;
+    this.quoteAllowanceReads = new WeakMap();
     this.finishConfirmation(false);
     comparisonStore.releaseWorkflow(true);
     this.checks = {};
@@ -424,7 +487,7 @@ class TransactionStore {
     this.tradeProgress = {
       action,
       message:
-        action === "approve" ? "Refreshing quote for approval…" : "Refreshing quote for swap…",
+        action === "approve" ? "Refreshing quote for approval…" : "Refreshing approved routes…",
     };
     return { pendingRefresh, progress: this.tradeProgress };
   }
@@ -492,10 +555,10 @@ class TransactionStore {
     return fresh;
   }
 
-  getCheck(quote: Quote) {
+  getCheck(quote: Quote): WalletCheck {
     return (
       this.checks[quoteKey(quote)] ?? {
-        status: "checking" as const,
+        status: "checking",
         message: "Checking wallet balances, allowance, and gas…",
       }
     );
@@ -509,10 +572,7 @@ class TransactionStore {
     const epoch = this.epoch;
     this.checksSequence.set(key, sequence);
     const isLatest = () => epoch === this.epoch && this.checksSequence.get(key) === sequence;
-    const apply = (value: {
-      status: "checking" | "ready" | "approval" | "blocked";
-      message: string;
-    }) => {
+    const apply = (value: WalletCheck) => {
       if (isLatest()) this.checks[key] = value;
     };
     apply({ status: "checking", message: "Checking wallet balances, allowance, and gas…" });
@@ -523,10 +583,13 @@ class TransactionStore {
       const simulated = BigInt(quote.gas_used ?? "0");
       if (simulated <= 0n)
         throw new Error("Gas check unavailable. Refresh quotes before continuing.");
+      const allowanceId = allowanceKey(quote);
+      const allowanceRead =
+        allowanceId && !isNativeToken(quote.from)
+          ? (this.quoteAllowanceReads.get(quote) ?? this.readAllowance(quote, provider))
+          : null;
       const [allowance, fees, native] = await Promise.all([
-        quote.execution.approval && !isNativeToken(quote.from)
-          ? this.readAllowance(quote, provider)
-          : null,
+        allowanceRead,
         transactionFees(
           provider,
           this.transaction(quote),
@@ -540,13 +603,20 @@ class TransactionStore {
       if (native < BigInt(quote.execution.value) + fees.reserve)
         throw new Error("Insufficient gas balance for this swap.");
       await this.assertContext(quote, provider);
+      if (allowanceRead && allowance === null) throw new Error("Cannot read token allowance");
       const approval = allowance !== null && allowance < maximumSpend(quote);
-      const allowanceId = allowanceKey(quote);
       if (allowanceId && !this.busy && isLatest())
         this.allowances[allowanceId] = { amount: allowance, status: "idle" };
+      const approvedAlternative =
+        approval && (await this.hasApprovedAlternative(quote, provider, allowanceId, allowance));
       apply({
         status: approval ? "approval" : "ready",
-        message: approval ? "Approval required before swapping." : "Wallet checks passed.",
+        approvedAlternative,
+        message: approvedAlternative
+          ? "Swap can use an approved route."
+          : approval
+            ? "Approval required before swapping."
+            : "Wallet checks passed.",
       });
     } catch (error) {
       apply({
@@ -555,6 +625,23 @@ class TransactionStore {
           error instanceof Error ? error.message : "Wallet checks unavailable. Refresh to retry.",
       });
     }
+  }
+
+  private async hasApprovedAlternative(
+    quote: Quote,
+    provider: EIP1193Provider,
+    key: string | null,
+    allowance: bigint | null
+  ): Promise<boolean> {
+    const reads = new Map<string, Promise<bigint | null>>();
+    if (key) reads.set(key, Promise.resolve(allowance));
+    const alternatives = comparisonStore.quotes.filter(
+      (candidate) => candidate !== quote && comparisonStore.isCurrent(candidate)
+    );
+    const approved = await Promise.all(
+      alternatives.map((candidate) => this.hasSwapApproval(candidate, provider, reads))
+    );
+    return this.matches(quote) && approved.some(Boolean);
   }
 
   async approve(_routerName: string, quote: Quote): Promise<void> {
@@ -572,8 +659,7 @@ class TransactionStore {
       trade.progress.message = "Checking allowance, balance, and gas…";
       const approval = quote.execution?.approval;
       if (!key || !approval) return;
-      if (quote.provider.startsWith("Flashprofits") && quote.execution?.wallet_simulation)
-        comparisonStore.lockApproval(quote, approval.spender);
+      if (quote.execution?.wallet_simulation) comparisonStore.lockApproval(quote, approval.spender);
       // Supersede a display-only allowance read that may still be in flight.
       this.allowanceRequests.set(key, (this.allowanceRequests.get(key) ?? 0) + 1);
       const amount = await this.readAllowance(quote, provider);
@@ -587,6 +673,7 @@ class TransactionStore {
         : MAX_UINT256;
       const amounts =
         quote.execution?.approval_reset && amount > 0n ? ["0".repeat(64), cap] : [cap];
+      this.quoteAllowanceReads = new WeakMap();
       for (const approved of amounts) {
         const tx: WalletTransaction = {
           from: sender(quote),
@@ -818,12 +905,12 @@ class TransactionStore {
     }
   }
 
-  private async requireSwapAllowance(quote: Quote, provider: EIP1193Provider, message: string) {
+  private async requireSwapAllowance(quote: Quote, provider: EIP1193Provider) {
     if (
       quote.execution?.approval &&
       (await this.readAllowance(quote, provider)) < maximumSpend(quote)
     )
-      throw new Error(message);
+      throw new Error("Token allowance changed. Refresh approved routes.");
   }
 
   async swap(routerName: string, quote: Quote): Promise<void> {
@@ -834,6 +921,9 @@ class TransactionStore {
     }
     const trade = this.startTrade("swap", quote);
     if (!trade) return;
+    const originalProvider = quote.provider;
+    const originalAmountRaw =
+      quote.mode === "exactOut" ? quote.input_amount_raw : quote.output_amount_raw;
     const confirmation = new Promise<boolean>((resolve) => {
       this.confirmationResolve = resolve;
       this.swapConfirmation = { routerName, quote, refreshing: true };
@@ -841,19 +931,31 @@ class TransactionStore {
     let preparing = true;
     let key = quoteKey(quote);
     try {
-      quote = await this.refreshQuote(quote, provider, null, true);
+      comparisonStore.workflowProvider = quote.provider;
+      const initialAllowances = new Map<string, Promise<bigint | null>>();
+      const refreshedAllowances = new Map<string, Promise<bigint | null>>();
+      quote = await comparisonStore.refreshApprovedRoutes(quote, (candidate, refreshed) =>
+        this.hasSwapApproval(
+          candidate,
+          provider,
+          refreshed ? refreshedAllowances : initialAllowances,
+          refreshed
+        )
+      );
+      if (!this.swapConfirmation) return;
+      await this.assertContext(quote, provider);
       if (!this.swapConfirmation) return;
       key = quoteKey(quote);
       preparing = false;
       trade.progress.message = "Review the verified quote.";
-      this.swapConfirmation = { routerName, quote };
+      this.swapConfirmation = { routerName: quote.provider, quote, originalAmountRaw };
       if (!(await confirmation)) return;
       trade.progress.message = "Checking allowance, balance, and gas…";
       await this.assertContext(quote, provider);
       const execution = quote.execution;
       if (!execution) throw new Error("Quote has no execution data. Refresh quotes.");
       await Promise.all([
-        this.requireSwapAllowance(quote, provider, "Approve token spending before this swap."),
+        this.requireSwapAllowance(quote, provider),
         this.requireTokenBalance(quote, provider),
       ]);
       const transaction = this.transaction(quote);
@@ -873,7 +975,7 @@ class TransactionStore {
       // Fee and gas reads can take time. Recheck spendability and identity immediately before sending.
       await Promise.all([
         this.requireTokenBalance(quote, provider),
-        this.requireSwapAllowance(quote, provider, "Approval required. Token allowance changed."),
+        this.requireSwapAllowance(quote, provider),
       ]);
       await this.assertContext(quote, provider);
       if (execution.deadline_timestamp !== undefined || execution.deadline_block !== undefined) {
@@ -895,6 +997,7 @@ class TransactionStore {
       }
       trade.progress.message = "Confirm swap in your wallet.";
       this.swapStatus[key] = "pending";
+      this.quoteAllowanceReads = new WeakMap();
       const hash = await provider.request({
         method: "eth_sendTransaction",
         params: [{ ...transaction, gas: hex(gas), gasPrice: hex(gasPrice) }],
@@ -906,11 +1009,12 @@ class TransactionStore {
       walletStore.setMessage("Swap submitted", false, reference);
       await this.receipt(provider, hash, () => this.assertContext(quote, provider));
       this.swapStatus[key] = "confirmed";
-      comparisonStore.releaseWorkflow();
+      comparisonStore.releaseWorkflow(quote.provider !== originalProvider);
       walletStore.setMessage("Swap confirmed", false, reference);
       balanceStore.clearCache();
     } catch (error) {
       if (preparing && !this.swapConfirmation) return;
+      this.quoteAllowanceReads = new WeakMap();
       if (rejected(error)) comparisonStore.releaseWorkflow();
       this.swapStatus[key] = rejected(error) ? "idle" : "failed";
       walletStore.setMessage(
