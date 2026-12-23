@@ -333,4 +333,24 @@ describe("SwapConfirmationModal", () => {
     const { getByText } = render(SwapConfirmationModal);
     expect(getByText("You sell")).toBeTruthy();
   });
+
+  it.each([
+    ["100000000", "97500000", "Spend 2.5% less than original quote"],
+    ["100000000", "102500000", "Spend 2.5% more than original quote"],
+    ["100000000", "100001000", "Spend <0.01% more than original quote"],
+    ["100000000", "100000000", "0% change from original quote"],
+    ["0", "100000000", "Change from original quote unavailable"],
+  ])(
+    "compares refreshed exact-output spend with original amount %s",
+    (original, fresh, message) => {
+      transactionStore.swapConfirmation = {
+        routerName: "spandex",
+        quote: makeQuote({ mode: "exactOut", input_amount_raw: fresh }),
+        originalAmountRaw: original,
+      };
+
+      const { getByRole } = render(SwapConfirmationModal);
+      expect(getByRole("status")).toHaveTextContent(message);
+    }
+  );
 });

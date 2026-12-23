@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatUnits } from "viem";
   import { dialogFocus } from "../dialog-focus.js";
   /**
    * SwapConfirmationModal — shown before executing a swap.
@@ -28,6 +29,21 @@
 
   const blockedTokens = $derived(data?.quote.blocked_tokens ?? []);
   const hasWarning = $derived(blockedTokens.length > 0 || priceWarning !== null);
+
+  function quoteChange(quote: Quote, originalRaw: string): string {
+    const exactOut = quote.mode === "exactOut";
+    const original = BigInt(originalRaw);
+    if (original === 0n) return "Change from original quote unavailable";
+
+    const refreshed = BigInt(exactOut ? quote.input_amount_raw : quote.output_amount_raw);
+    if (refreshed === original) return "0% change from original quote";
+
+    const increased = refreshed > original;
+    const difference = increased ? refreshed - original : original - refreshed;
+    const basisPoints = (difference * 10_000n + original / 2n) / original;
+    const percent = basisPoints === 0n ? "<0.01%" : `${formatUnits(basisPoints, 2)}%`;
+    return `${exactOut ? "Spend" : "Receive"} ${percent} ${increased ? "more" : "less"} than original quote`;
+  }
 
   function getQuoteDetails(quote: Quote) {
     const isTargetOut = quote.mode === "exactOut";
@@ -184,10 +200,14 @@
         </div>
       </div>
 
+      <p class="quote-progress" role="status">
+        {#if data.refreshing}
+          Refreshing quote…
+        {:else if data.originalAmountRaw !== undefined}
+          {quoteChange(data.quote, data.originalAmountRaw)}
+        {/if}
+      </p>
       <div class="modal-footer">
-        <span class="quote-progress" role="status">
-          {data.refreshing ? "Refreshing quote…" : ""}
-        </span>
         <button type="button" class="btn-cancel" onclick={handleCancel}> Cancel </button>
         <button
           type="button"
@@ -350,8 +370,11 @@
   }
 
   .quote-progress {
-    margin-inline-end: auto;
+    min-height: 1.25rem;
+    margin: 0 0 0.5rem;
     font-size: 0.875rem;
+    text-align: end;
+    overflow-wrap: anywhere;
   }
 
   .btn-confirm:disabled {

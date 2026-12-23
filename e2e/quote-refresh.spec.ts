@@ -233,7 +233,14 @@ for (const action of ["Approve", "Swap"] as const) {
       : "can start approval while a manual wallet quote is refreshing";
   test(testName, async ({ page }) => {
     await page.clock.install();
-    await fixture(page);
+    let swapRefresh = false;
+    await fixture(page, (comparison) => {
+      if (!swapRefresh) return;
+      const selected = comparison.quotes.find((entry) => entry.provider === "curve");
+      if (!selected) throw new Error("Curve quote missing from the fixture");
+      selected.output_amount = "98.73025";
+      selected.output_amount_raw = "98730250";
+    });
     const quote = deferred<boolean>();
     const wallet = deferred<boolean>();
     let promptRequested = false;
@@ -277,6 +284,7 @@ for (const action of ["Approve", "Swap"] as const) {
       await requested;
       await expect(actionButton).toBeEnabled();
     }
+    swapRefresh = isSwap;
     await actionButton.click();
     await requested;
     expect(promptRequested).toBe(false);
@@ -284,10 +292,15 @@ for (const action of ["Approve", "Swap"] as const) {
     if (action === "Swap") {
       const dialog = page.getByRole("dialog", { name: "Confirm Swap" });
       const confirm = dialog.getByRole("button", { name: "Confirm Swap" });
-      await expect(dialog.getByRole("status")).toHaveText("Refreshing quote…");
+      const status = dialog.getByRole("status");
+      await expect(status).toHaveText("Refreshing quote…");
       await expect(confirm).toBeDisabled();
+      const position = await confirm.boundingBox();
       quote.resolve(true);
       await expect(confirm).toBeEnabled();
+      await expect(status).toHaveText("Receive 1.25% less than original quote");
+      await expect(dialog.getByText("98.73025 USDT")).toBeVisible();
+      expect(await confirm.boundingBox()).toEqual(position);
       await confirm.click();
     } else {
       const preparing = page.getByRole("button", { name: "Preparing…" });

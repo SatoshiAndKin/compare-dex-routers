@@ -33,6 +33,7 @@ export type TxStatus = "idle" | "pending" | "confirmed" | "failed";
 export interface SwapConfirmationData {
   routerName: string;
   quote: Quote;
+  originalAmountRaw?: string;
   refreshing?: boolean;
 }
 interface Allowance {
@@ -833,6 +834,8 @@ class TransactionStore {
     }
     const trade = this.startTrade("swap", quote);
     if (!trade) return;
+    const originalAmountRaw =
+      quote.mode === "exactOut" ? quote.input_amount_raw : quote.output_amount_raw;
     const confirmation = new Promise<boolean>((resolve) => {
       this.confirmationResolve = resolve;
       this.swapConfirmation = { routerName, quote, refreshing: true };
@@ -845,7 +848,7 @@ class TransactionStore {
       key = quoteKey(quote);
       preparing = false;
       trade.progress.message = "Review the verified quote.";
-      this.swapConfirmation = { routerName, quote };
+      this.swapConfirmation = { routerName, quote, originalAmountRaw };
       if (!(await confirmation)) return;
       trade.progress.message = "Checking allowance, balance, and gas…";
       await this.assertContext(quote, provider);
