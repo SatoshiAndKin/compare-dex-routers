@@ -1,5 +1,5 @@
-import { createClient, http, isAddress } from "viem";
-import { getEnsName, getEnsText } from "viem/actions";
+import { createClient, http, isAddress, type Address } from "viem";
+import { getEnsAddress, getEnsName, getEnsText } from "viem/actions";
 import { mainnet } from "viem/chains";
 import { normalize, parseAvatarRecord } from "viem/ens";
 
@@ -12,6 +12,10 @@ const client = createClient({
     fetchOptions: { referrerPolicy: "no-referrer" },
   }),
 });
+
+export function lookupEnsAddress(name: string): Promise<Address | null> {
+  return getEnsAddress(client, { name });
+}
 
 export async function lookupEnsName(address: string): Promise<string | null> {
   if (!isAddress(address, { strict: false })) return null;

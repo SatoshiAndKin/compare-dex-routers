@@ -1,6 +1,15 @@
 import { test, expect } from "@playwright/test";
-import { toHex, zeroAddress } from "viem";
+import {
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeFunctionResult,
+  parseAbi,
+  toHex,
+  zeroAddress,
+  type Address,
+} from "viem";
 import { mainnet } from "viem/chains";
+import { packetToBytes } from "viem/ens";
 import { NATIVE_TOKEN } from "../packages/frontend/src/lib/native.js";
 import { expectAccordion, expectJoinedContent } from "./accordion.js";
 import { fixture } from "./fixtures.js";
@@ -10,6 +19,97 @@ import { deferred, FROM, TO, SENDER } from "../packages/frontend/src/__tests__/q
 const watched = "0x1234567890123456789012345678901234567890";
 const replacement = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd";
 const wrapped = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
+
+test("resolves an ENS name and watches its full address without connecting", async ({ page }) => {
+  await fixture(page);
+  const releaseLookup = deferred<undefined>();
+  const releaseCanceledLookup = deferred<undefined>();
+  const resolver = mainnet.contracts.ensUniversalResolver.address;
+  const resolverAbi = parseAbi([
+    "function resolveWithGateways(bytes name, bytes data, string[] gateways) view returns (bytes result, address resolver)",
+  ]);
+  const queries: string[] = [];
+  await page.route(mainnet.rpcUrls.default.http[0], async (route) => {
+    const { id, method, params } = route.request().postDataJSON();
+    if (method !== "eth_call") return route.fallback();
+    const { to, data } = params[0];
+    if (to.toLowerCase() === resolver.toLowerCase()) {
+      const { args } = decodeFunctionData({ abi: resolverAbi, data });
+      queries.push(args[0]);
+      let address: Address = zeroAddress;
+      if (args[0] === toHex(packetToBytes("wallet.eth"))) {
+        await releaseLookup.promise;
+        address = watched;
+      } else if (args[0] === toHex(packetToBytes("late.eth"))) {
+        await releaseCanceledLookup.promise;
+        address = replacement;
+      }
+      const result = encodeFunctionResult({
+        abi: resolverAbi,
+        result: [encodeAbiParameters([{ type: "address" }], [address]), resolver],
+      });
+      return route.fulfill({ json: { jsonrpc: "2.0", id, result } });
+    }
+    expect(data).toMatch(/^0x70a08231/);
+    expect(data.slice(-40)).toBe(watched.slice(2));
+    return route.fulfill({
+      json: { jsonrpc: "2.0", id, result: toHex(12_500_000n, { size: 32 }) },
+    });
+  });
+
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=1`);
+  const connect = page.getByRole("button", { name: "Connect wallet", exact: true }).first();
+  await connect.click();
+  const dialog = page.getByRole("dialog", { name: "Select wallet provider" });
+  await dialog.getByRole("button", { name: "Watch an address", exact: true }).click();
+  const address = dialog.getByRole("textbox", { name: /wallet address/i });
+  const submit = dialog.getByRole("button", { name: "Watch address", exact: true });
+  await address.fill("missing.eth");
+  await submit.click();
+  await expect(dialog.getByRole("alert")).toContainText("no Ethereum address");
+
+  await address.fill(" Wallet.ETH ");
+  const before = await submit.boundingBox();
+  await address.press("Enter");
+  await expect(dialog.getByRole("status")).toHaveText("Resolving ENS name…");
+  await expect(submit).toBeDisabled();
+  expect(await submit.boundingBox()).toEqual(before);
+  await expect
+    .poll(() => queries)
+    .toEqual(["missing.eth", "wallet.eth"].map((name) => toHex(packetToBytes(name))));
+  releaseLookup.resolve(undefined);
+
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("wallet.eth", { exact: true })).toBeVisible();
+  await expect(page.getByText(watched, { exact: true })).toBeVisible();
+  await expect(page.getByLabel("From token balance")).toContainText("Balance: 12.5 USDC");
+  const request = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === "/api/quote"
+  );
+  await page.getByRole("button", { name: "Compare Quotes" }).click();
+  expect(new URL((await request).url()).searchParams.has("sender")).toBe(false);
+  await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);
+
+  await connect.click();
+  const manage = dialog.getByRole("button", { name: "Manage watched address" });
+  await manage.click();
+  await expect(address).toHaveValue("wallet.eth");
+  await address.fill("late.eth");
+  await submit.click();
+  await expect.poll(() => queries.at(-1)).toBe(toHex(packetToBytes("late.eth")));
+  await address.press("Escape");
+  await connect.click();
+  await manage.click();
+  const delayed = page.waitForResponse((response) => {
+    if (response.url() !== mainnet.rpcUrls.default.http[0]) return false;
+    const { method, params } = response.request().postDataJSON();
+    return method === "eth_call" && params[0].to.toLowerCase() === resolver.toLowerCase();
+  });
+  releaseCanceledLookup.resolve(undefined);
+  await (await delayed).finished();
+  await expect(address).toHaveValue("wallet.eth");
+  await expect(page.getByText(replacement, { exact: true })).toHaveCount(0);
+});
 
 test("watches a full address without using it as a quote sender or wallet", async ({ page }) => {
   await fixture(page);
@@ -56,11 +156,11 @@ test("watches a full address without using it as a quote sender or wallet", asyn
   await watch.press("Enter");
   await expectJoinedContent(dialog.locator(".watch-section"));
   await expect(watch).toHaveAttribute("aria-expanded", "true");
-  const address = dialog.getByRole("textbox", { name: "Wallet address" });
+  const address = dialog.getByRole("textbox", { name: "Wallet address or ENS name" });
   await expect(address).toBeFocused();
   await address.fill("0x123");
   await dialog.getByRole("button", { name: "Watch address", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toContainText("complete 0x wallet address");
+  await expect(dialog.getByRole("alert")).toContainText("full 0x address or ENS name");
   expect(reads).toEqual([]);
   await address.fill(` ${watched} `);
   await address.press("Enter");
@@ -145,7 +245,7 @@ test("reads native and wrapped balances while keeping wrap and unwrap disabled",
   await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Select wallet provider" });
   await dialog.getByRole("button", { name: "Watch an address", exact: true }).click();
-  await dialog.getByRole("textbox", { name: "Wallet address" }).fill(watched);
+  await dialog.getByRole("textbox", { name: "Wallet address or ENS name" }).fill(watched);
   await dialog.getByRole("button", { name: "Watch address", exact: true }).click();
   await expect(page.getByLabel("From token balance")).toContainText("Balance: 2 ETH");
   await expect(page.getByLabel("To token balance")).toContainText("Balance: 0 WETH");

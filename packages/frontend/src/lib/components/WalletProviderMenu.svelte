@@ -1,8 +1,10 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { isAddress, type Address } from "viem";
+  import { normalize } from "viem/ens";
   import DisclosureChevron from "./DisclosureChevron.svelte";
   import { dialogFocus } from "../dialog-focus.js";
+  import { lookupEnsAddress } from "../ens-profile.js";
   /**
    * WalletProviderMenu — modal for selecting a wallet provider.
    *
@@ -19,47 +21,93 @@
     /** Called when the menu should close */
     onClose: () => void;
     watchAddress: Address | null;
-    onWatchAddressChange: (address: Address | null) => void;
+    watchName?: string;
+    onWatchAddressChange: (address: Address | null, name?: string) => void;
   }
 
-  const { projectId, isOpen, onClose, watchAddress, onWatchAddressChange }: Props = $props();
+  const { projectId, isOpen, onClose, watchAddress, watchName, onWatchAddressChange }: Props =
+    $props();
   const watchId = $props.id();
   let watchExpanded = $state(false);
   let watchInput = $state<HTMLInputElement>();
   let draft = $state("");
-  let invalid = $state(false);
+  let watchError = $state("");
+  let lookup = $state<symbol>();
+
+  function resetLookup(): void {
+    lookup = undefined;
+    watchError = "";
+  }
+
+  function closeMenu(): void {
+    resetLookup();
+    onClose();
+  }
 
   async function toggleWatch(): Promise<void> {
+    resetLookup();
     watchExpanded = !watchExpanded;
     if (!watchExpanded) return;
-    draft = watchAddress ?? "";
-    invalid = false;
+    draft = watchName ?? watchAddress ?? "";
     await tick();
     watchInput?.focus();
     watchInput?.select();
   }
 
-  function submitWatch(event: SubmitEvent): void {
+  function showWatchError(message: string): void {
+    watchError = message;
+    watchInput?.focus();
+  }
+
+  async function submitWatch(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    const address = draft.trim();
-    if (!isAddress(address, { strict: false })) {
-      invalid = true;
-      watchInput?.focus();
+    if (lookup) return;
+    const input = draft.trim();
+    if (isAddress(input, { strict: false })) {
+      onWatchAddressChange(input);
+      closeMenu();
       return;
     }
-    onWatchAddressChange(address);
-    onClose();
+
+    let name: string;
+    try {
+      name = normalize(input);
+    } catch {
+      name = "";
+    }
+    if (!name.includes(".")) {
+      showWatchError("Enter a full 0x address or ENS name.");
+      return;
+    }
+
+    const request = (lookup = Symbol());
+    watchError = "";
+    try {
+      const address = await lookupEnsAddress(name);
+      if (lookup !== request || !isOpen) return;
+      if (!address) {
+        showWatchError("This ENS name has no Ethereum address.");
+        return;
+      }
+      onWatchAddressChange(address, name);
+      closeMenu();
+    } catch {
+      if (lookup === request && isOpen) showWatchError("ENS lookup failed. Try again.");
+    } finally {
+      if (lookup === request) lookup = undefined;
+    }
   }
 
   function stopWatching(): void {
     onWatchAddressChange(null);
-    onClose();
+    closeMenu();
   }
 
   // Re-request providers each time menu opens (in case new wallets were installed)
   $effect(() => {
     if (isOpen && typeof window !== "undefined") {
       window.dispatchEvent(new Event("eip6963:requestProvider"));
+      return resetLookup;
     } else {
       watchExpanded = false;
     }
@@ -70,12 +118,12 @@
   // ---------------------------------------------------------------------------
 
   async function handleConnectInjected(detail: EIP6963ProviderDetail): Promise<void> {
-    onClose();
+    closeMenu();
     await walletStore.connect(detail);
   }
 
   async function handleConnectWalletConnect(): Promise<void> {
-    onClose();
+    closeMenu();
     await walletStore.connectWalletConnect(projectId);
   }
 
@@ -85,7 +133,7 @@
 
   function handleBackdropClick(e: MouseEvent): void {
     if (e.target === e.currentTarget) {
-      onClose();
+      closeMenu();
     }
   }
 
@@ -109,12 +157,12 @@
       role="dialog"
       aria-modal="true"
       aria-label="Select wallet provider"
-      use:dialogFocus={onClose}
+      use:dialogFocus={closeMenu}
       tabindex="-1"
     >
       <div class="modal-header">
         <h2 class="modal-title">Connect Wallet</h2>
-        <button type="button" class="close-btn" onclick={onClose} aria-label="Close wallet menu">
+        <button type="button" class="close-btn" onclick={closeMenu} aria-label="Close wallet menu">
           ×
         </button>
       </div>
@@ -177,30 +225,34 @@
           {#if watchExpanded}
             <form class="watch-form" onsubmit={submitWatch}>
               <p>View token balances on the selected network. Connect a wallet to trade.</p>
-              <label for="{watchId}-address">Wallet address</label>
+              <label for="{watchId}-address">Wallet address or ENS name</label>
               <input
                 bind:this={watchInput}
                 bind:value={draft}
                 id="{watchId}-address"
                 type="text"
-                placeholder="0x…"
+                placeholder="0x… or example.eth"
                 autocomplete="off"
                 autocapitalize="none"
                 spellcheck="false"
-                aria-invalid={invalid || undefined}
-                aria-describedby={invalid ? watchId + "-error" : undefined}
-                oninput={() => (invalid = false)}
+                aria-invalid={Boolean(watchError) || undefined}
+                aria-describedby="{watchId}-status"
+                oninput={resetLookup}
               />
-              {#if invalid}
-                <p id="{watchId}-error" class="watch-error" role="alert">
-                  Enter a complete 0x wallet address.
-                </p>
-              {/if}
+              <div id="{watchId}-status" class="watch-feedback">
+                {#if watchError}
+                  <p class="watch-error" role="alert">{watchError}</p>
+                {:else}
+                  <p role="status">{lookup ? "Resolving ENS name…" : ""}</p>
+                {/if}
+              </div>
               <div class="watch-actions">
                 {#if watchAddress}
                   <button type="button" onclick={stopWatching}>Stop watching</button>
                 {/if}
-                <button type="submit" class="watch-submit">Watch address</button>
+                <button type="submit" class="watch-submit" disabled={Boolean(lookup)}>
+                  Watch address
+                </button>
               </div>
             </form>
           {/if}
@@ -345,6 +397,10 @@
     color: var(--error);
   }
 
+  .watch-feedback {
+    min-height: 2lh;
+  }
+
   .watch-actions {
     display: flex;
     flex-wrap: wrap;
@@ -365,6 +421,11 @@
     border-color: var(--accent);
     background: var(--accent);
     color: var(--text-inverse);
+  }
+
+  .watch-submit:disabled {
+    cursor: wait;
+    opacity: 0.65;
   }
 
   .no-wallet-msg {

@@ -9,9 +9,10 @@
     /** Called when the connect button is clicked (to open provider menu) */
     onConnectClick?: () => void;
     watchAddress?: Address | null;
+    watchName?: string;
   }
 
-  const { onConnectClick, watchAddress }: Props = $props();
+  const { onConnectClick, watchAddress, watchName }: Props = $props();
 
   const explorer = $derived.by(() => {
     const { address, chainId } = walletStore;
@@ -87,7 +88,9 @@
   </button>
   {#if watchAddress}
     <div class="watched-address" role="status">
-      <span>Watching</span> <code>{watchAddress}</code>
+      <span>Watching</span>
+      {#if watchName}<span>{watchName}</span>{/if}
+      <code>{watchAddress}</code>
     </div>
   {/if}
 {/if}
