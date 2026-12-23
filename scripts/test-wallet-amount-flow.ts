@@ -292,6 +292,8 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
     return wallet.account;
   };
   const guardedAccount = await setupExecutor(true);
+  const standard = await flashprofitsWallet(client, owner);
+  assert(standard.kind === "executor" && standard.account === guardedAccount);
   const account = await setupExecutor(false);
   assert.notEqual(account, guardedAccount);
   await mint(input, owner, funding + 1n);

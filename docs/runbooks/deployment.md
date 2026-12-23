@@ -106,8 +106,8 @@ configured bytecode.
 Release the Flashprofits quote API with wallet execution classification before
 updating CDR. Verify Exact Input and Exact Output at `/api/v2/swap-quote`.
 CDR sends qualified single-call routes to the venue and requests a guarded
-AmountFlow plan for composite Exact Output. The guarded factory uses a separate
-interpreter and immutable wallet proxies. CDR offers missing contracts through
+AmountFlow plan for composite Exact Output. Standard and guarded plans use the same
+interpreter and factory. Sized wallets use their own pair. CDR offers missing contracts through
 the wallet setup flow.
 
 In a disposable fork, verify a direct quote and an AmountFlow trade. Check the
@@ -144,7 +144,7 @@ or factory bytecode changes, mine a new salt with Salty and update the
 Flashprofits deployment manifest first. The generator checks the CREATE2
 address, runtime hash and zero-byte count against the manifest. Both current
 factories require at least seven zero bytes anywhere in the address.
-Keep the original wallet factory pinned to its historical revision.
+Use the guarded module for both standard and guarded plans, including V4 setup.
 Rehearse the wallet setup on a fork and check the factory runtime before
 publishing the update.
 

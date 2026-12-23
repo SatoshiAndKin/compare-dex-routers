@@ -16,14 +16,13 @@ import type { QuoteResult } from "./quote-response.js";
 import {
   flashAccount,
   flashAccountHash,
-  sharedContracts as guardedContracts,
-  walletFactory as guardedFactory,
+  sharedContracts,
+  walletFactory,
 } from "./flashprofits-guarded-factory.generated.js";
 import {
   sharedContracts as sizedContracts,
   walletFactory as sizedFactory,
 } from "./flashprofits-sized-factory.generated.js";
-import { sharedContracts, walletFactory } from "./flashprofits-wallet-factory.generated.js";
 
 // Mainnet deployment identities from Flashprofits contracts/flashprofits-7702/deployments.toml.
 const amountFlow = walletFactory.interpreter;
@@ -46,7 +45,7 @@ const amountFlowAbi = parseAbi(["function execute(bytes plan) payable returns (u
 type WalletSetup = NonNullable<QuoteResult["wallet_setup"]>;
 type SharedContract = { address: Address; codeHash: Hex; deploymentData: Hex; label: string };
 const sharedByAddress = new Map<string, SharedContract>(
-  [...sharedContracts, ...guardedContracts, ...sizedContracts].map((contract) => [
+  [...sharedContracts, ...sizedContracts].map((contract) => [
     contract.address.toLowerCase(),
     contract,
   ])
@@ -127,11 +126,7 @@ export async function flashprofitsWallet(
   const sized =
     process.env.FLASHPROFITS_SIZED_WALLET === "true" &&
     (await walletCode)?.toLowerCase() !== delegationCode;
-  const interpreter = sized
-    ? sizedFactory.interpreter
-    : guarded
-      ? guardedFactory.interpreter
-      : amountFlow;
+  const interpreter = sized ? sizedFactory.interpreter : amountFlow;
   const interpreterSpec = sharedByAddress.get(interpreter);
   if (!interpreterSpec)
     throw new FlashprofitsSetupError("The AmountFlow interpreter is not configured.");
@@ -159,9 +154,7 @@ export async function flashprofitsWallet(
   const override = Boolean(factoryAddress || factoryCodeHash);
   let factory: SharedContract = sized
     ? { ...sizedFactory, label: "sized wallet factory" }
-    : guarded
-      ? { ...guardedFactory, label: factorySpec.label }
-      : factorySpec;
+    : factorySpec;
   if (override) {
     if (
       !factoryAddress ||

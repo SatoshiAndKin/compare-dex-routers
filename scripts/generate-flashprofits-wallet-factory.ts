@@ -164,14 +164,24 @@ const filepath = fileURLToPath(
 );
 let delegation = "";
 if (guarded) {
-  const account = deployment(
-    "FlashAccount.sol",
-    "FlashAccount",
-    manifestHex(deployments, "flash_account_salt")
-  );
+  const salt = manifestHex(deployments, "flash_account_salt");
+  const account = deployment("FlashAccount.sol", "FlashAccount", salt);
   verifyDeployment("flash_account", account);
-  delegation = `export const flashAccount = "${account.address.toLowerCase()}";
-export const flashAccountHash = "${account.codeHash}";
+
+  // The predicted address can be recorded before the new implementation goes live.
+  const activeKey = /^deployed_flash_account\s*=/m.test(deployments)
+    ? "deployed_flash_account"
+    : "flash_account";
+  const activeAddress = manifestHex(deployments, activeKey);
+  const activeHash = manifestHex(deployments, `${activeKey}_runtime_code_hash`);
+  const prediction = {
+    address: account.address.toLowerCase(),
+    salt,
+    codeHash: account.codeHash,
+  };
+  delegation = `export const flashAccount = "${activeAddress}";
+export const flashAccountHash = "${activeHash}";
+export const flashAccountDeployment = ${JSON.stringify(prediction, null, 2)} as const;
 `;
 }
 const source = `// Generated from Flashprofits ${revision} by scripts/generate-flashprofits-wallet-factory.ts.
