@@ -117,20 +117,21 @@ async function requestQuotes(
   const deadline = config.options.deadlineMs ?? 10_000;
   const flashprofitsUrl = swap.chainId === 1 ? process.env.FLASHPROFITS_BASE_URL : undefined;
   const requestedProvider = params.provider;
-  const flashprofitsProvider =
-    requestedProvider === "Flashprofits Electric" || requestedProvider === "Flashprofits Direct"
-      ? requestedProvider
-      : undefined;
+  const baseConfig = preview ? previewConfig : config;
+  const externalProvider =
+    requestedProvider === "0x" ||
+    requestedProvider === veloraProvider ||
+    baseConfig.aggregators.some((provider) => provider.name() === requestedProvider);
   const wants = (provider: string) => !requestedProvider || requestedProvider === provider;
   const flashprofits =
-    flashprofitsUrl && (!requestedProvider || flashprofitsProvider)
+    flashprofitsUrl && !externalProvider
       ? fetchFlashprofitsPrices(
           flashprofitsUrl,
           swap,
           signal,
           preview ? undefined : client,
           params.maxHops,
-          flashprofitsProvider,
+          requestedProvider,
           params.approvalSpender,
           comparison
         )
@@ -152,7 +153,6 @@ async function requestQuotes(
           comparison
         ).then(([quote]) => quote)
       : null;
-  const baseConfig = preview ? previewConfig : config;
   const tradeConfig = {
     ...baseConfig,
     aggregators: baseConfig.aggregators.filter((provider) => wants(provider.name())),

@@ -572,8 +572,7 @@ class TransactionStore {
       trade.progress.message = "Checking allowance, balance, and gas…";
       const approval = quote.execution?.approval;
       if (!key || !approval) return;
-      if (quote.provider.startsWith("Flashprofits") && quote.execution?.wallet_simulation)
-        comparisonStore.lockApproval(quote, approval.spender);
+      if (quote.execution?.wallet_simulation) comparisonStore.lockApproval(quote, approval.spender);
       // Supersede a display-only allowance read that may still be in flight.
       this.allowanceRequests.set(key, (this.allowanceRequests.get(key) ?? 0) + 1);
       const amount = await this.readAllowance(quote, provider);
