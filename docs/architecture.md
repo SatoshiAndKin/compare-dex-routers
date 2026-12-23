@@ -413,6 +413,10 @@ Approval and setup gas appear separately.
 
 The API replays the same swap and its approval and setup sequence against
 the same parent block. It checks status, balance probes, and transfer logs.
+It trims sender, destination and fee recipient entries with up to 12 keys.
+When the reference block hash matches the simulation parent, it also trims
+the parent fee recipient and uses the parent base fee as a floor for list
+discovery only. Each replay keeps the original swap gas price.
 It tests the generated list, a trimmed list, and an addresses-only list
 when the other lists fail to save gas. A cheaper list must also pass
 simulation at its wallet gas limit. The API ranks each route with its

@@ -1,32 +1,42 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createPublicClient, custom, numberToHex, type Hex } from "viem";
+import { createPublicClient, custom, numberToHex, type AccessList, type Hex } from "viem";
 import { captureSwapSimulation } from "../access-list-comparison.js";
 
 const sender = "0x1111111111111111111111111111111111111111";
 const router = "0x2222222222222222222222222222222222222222";
 const token = "0x3333333333333333333333333333333333333333";
-const parentHash = `0x${"a".repeat(64)}`;
-const slot = `0x${"b".repeat(64)}`;
-const word = `0x${"0".repeat(63)}1`;
+const parentHash = `0x${"a".repeat(64)}` as const;
+const miner = "0x4444444444444444444444444444444444444444";
+const childMiner = "0x5555555555555555555555555555555555555555";
+const slot = `0x${"b".repeat(64)}` as const;
+const word = `0x${"0".repeat(63)}1` as const;
 const approval = { from: sender, to: token, data: "0x095ea7b3" } as const;
 const swap = { from: sender, to: router, data: "0xe21fd0e9", gasPrice: "0x2" } as const;
 const balance = { from: sender, to: token, data: "0x70a08231" } as const;
 
-function fixture(gas: bigint, changedBalance = false, minimumGasLimit = 0n) {
+function fixture(
+  gas: bigint,
+  changedBalance = false,
+  minimumGasLimit = 0n,
+  generated: AccessList = [{ address: token, storageKeys: [slot] }],
+  referenceHash: Hex = parentHash,
+  listedMiner = childMiner
+) {
   const call = (gasUsed: Hex, returnData: Hex = "0x") => ({
     status: "0x1",
     gasUsed,
     returnData,
     logs: [],
   });
-  const makeBlock = (listed: boolean, gasLimit?: Hex) => ({
+  const makeBlock = (listed: boolean, gasLimit?: Hex, measured = gas) => ({
+    miner: listed ? listedMiner : childMiner,
     number: "0x11",
     timestamp: "0x22",
     parentHash,
     calls: [
       call("0x7530"),
       {
-        ...call(listed ? numberToHex(gas) : "0x186a0", listed ? "0x02" : "0x01"),
+        ...call(listed ? numberToHex(measured) : "0x186a0", listed ? "0x02" : "0x01"),
         status: gasLimit && BigInt(gasLimit) < minimumGasLimit ? "0x0" : "0x1",
       },
       call("0x5208", listed && changedBalance ? "0x0a" : "0x0b"),
@@ -35,7 +45,18 @@ function fixture(gas: bigint, changedBalance = false, minimumGasLimit = 0n) {
   const client = createPublicClient({
     transport: custom({ request: async () => [makeBlock(false)] }),
   });
-  const captured = captureSwapSimulation(client, swap, { rpcUrl: "https://rpc.example" });
+  const captured = captureSwapSimulation(client, swap, {
+    rpcUrl: "https://rpc.example",
+    reference: Promise.resolve({
+      number: 16n,
+      timestamp: 22,
+      hash: referenceHash,
+      miner,
+      baseFeePerGas: 3n,
+    }),
+  });
+  const discovered: unknown[] = [];
+  const measured: AccessList[] = [];
   const fetch = vi.fn(async (_url, init: RequestInit) => {
     const { method, params } = JSON.parse(String(init.body));
     if (method === "debug_traceCall") {
@@ -47,7 +68,8 @@ function fixture(gas: bigint, changedBalance = false, minimumGasLimit = 0n) {
     }
     if (method === "eth_createAccessList") {
       expect(params[2]).toEqual({ [token]: { stateDiff: { [slot]: word } } });
-      return Response.json({ result: { accessList: [{ address: token, storageKeys: [slot] }] } });
+      discovered.push(params[0]);
+      return Response.json({ result: { accessList: generated } });
     }
     expect(method).toBe("eth_simulateV1");
     expect(params[1]).toBe("0x10");
@@ -64,13 +86,17 @@ function fixture(gas: bigint, changedBalance = false, minimumGasLimit = 0n) {
       },
       balance,
     ]);
+    const list = calls[1].accessList;
+    if (list) measured.push(list);
     return Response.json({
-      result: [makeBlock(Boolean(calls[1].accessList), calls[1].gas)],
+      result: [makeBlock(Boolean(list), calls[1].gas, list?.length > 2 ? 104_600n : gas)],
     });
   });
   vi.stubGlobal("fetch", fetch);
   return {
     captured,
+    discovered,
+    measured,
     baseline: () =>
       captured.client.request({
         method: "eth_simulateV1",
@@ -134,5 +160,45 @@ it("does not invalidate a wallet quote when the comparison RPC is unsupported", 
     vi.fn(async () => Response.json({ error: { code: -32601 } }))
   );
   await expect(baseline()).resolves.toHaveLength(1);
+  expect(await captured.compare(100_000n)).toBeNull();
+});
+
+it("trims the pinned parent and child recipients and only warm entries through 12 keys", async () => {
+  const keys = Array.from({ length: 13 }, (_, i) => numberToHex(i, { size: 32 }));
+  const keep: AccessList = [
+    { address: sender, storageKeys: keys },
+    { address: token, storageKeys: [] },
+  ];
+  const generated: AccessList = [
+    { address: router, storageKeys: keys.slice(0, 12) },
+    { address: miner, storageKeys: [] },
+    { address: childMiner, storageKeys: [] },
+    ...keep,
+  ];
+  const { captured, baseline, discovered, measured } = fixture(99_900n, false, 0n, generated);
+  await baseline();
+  const result = await captured.compare(100_000n);
+  expect(discovered).toEqual([{ ...swap, gasPrice: "0x3" }]);
+  expect(measured).toEqual([generated, keep, keep]);
+  expect(result?.comparison).toMatchObject({
+    variant: "trimmed",
+    generated_access_list_gas: "104600",
+    with_access_list_gas: "99900",
+  });
+  expect(result?.selected?.entries).toEqual(keep);
+});
+
+it("ignores fee and miner metadata for a different parent hash", async () => {
+  const generated: AccessList = [{ address: miner, storageKeys: [] }];
+  const { captured, baseline, discovered } = fixture(99_900n, false, 0n, generated, word);
+  await baseline();
+  const result = await captured.compare(100_000n);
+  expect(discovered).toEqual([swap]);
+  expect(result?.selected?.entries).toEqual(generated);
+});
+
+it("rejects access list replays with a different block fee recipient", async () => {
+  const { captured, baseline } = fixture(99_900n, false, 0n, undefined, parentHash, miner);
+  await baseline();
   expect(await captured.compare(100_000n)).toBeNull();
 });
