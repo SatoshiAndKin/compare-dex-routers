@@ -1,3 +1,4 @@
+import { parseUnits } from "viem";
 import type { components } from "../../generated/api-types.js";
 import { canQuoteWallet, mergePreview } from "../quote-preview.js";
 import { preferencesStore } from "./preferencesStore.svelte.js";
@@ -18,6 +19,41 @@ export interface CompareParams {
   sender?: string;
   provider?: string;
   approvalSpender?: string;
+}
+
+type RefreshedRoute = {
+  previous: Quote;
+  quote: Quote;
+  requestedAt: number;
+  rate: QuoteResponse["gas_adjusted_rate"];
+  approved: boolean;
+};
+
+function bestRefreshedRoute(
+  routes: RefreshedRoute[],
+  exactOut: boolean
+): RefreshedRoute | undefined {
+  const rate = routes.every(({ quote, rate }) => rate && quote.gas_cost_native !== null)
+    ? routes[0]?.rate
+    : undefined;
+  // A shared conversion rate makes estimates from separate provider requests comparable.
+  const nativePerToken = BigInt(rate?.native_raw_per_token ?? "1");
+  const tokenUnit = 10n ** BigInt(rate?.token_decimals ?? 0);
+  const amount = (quote: Quote) => {
+    const value =
+      BigInt(exactOut ? quote.input_amount_raw : quote.output_amount_raw) * nativePerToken;
+    const gas =
+      rate && quote.gas_cost_native !== null
+        ? parseUnits(quote.gas_cost_native, rate.native_decimals) * tokenUnit
+        : 0n;
+    return exactOut ? value + gas : value - gas;
+  };
+  return routes.reduce<{ route: RefreshedRoute; amount: bigint } | undefined>((best, route) => {
+    const value = amount(route.quote);
+    return !best || (exactOut ? value < best.amount : value > best.amount)
+      ? { route, amount: value }
+      : best;
+  }, undefined)?.route;
 }
 
 function providerAllowed(provider: string): boolean {
@@ -211,7 +247,10 @@ class ComparisonStore {
     this.abortController?.abort();
   }
 
-  async refreshProvider(quote: Quote): Promise<Quote> {
+  private async withProviderRefresh<T>(
+    quote: Quote,
+    refresh: (params: CompareParams, signal: AbortSignal, assertCurrent: () => void) => Promise<T>
+  ): Promise<T> {
     const params = this.params;
     if (!params?.sender || !(this.isCurrent(quote) || this.hasMatchingRefresh(quote)))
       throw new Error("Wallet or quote changed. Refresh quotes.");
@@ -223,13 +262,7 @@ class ComparisonStore {
     const controller = new AbortController();
     this.abortController = controller;
     const tokenSafetyFilter = preferencesStore.tokenSafetyFilter;
-    try {
-      const approvalSpender = this.approvalSpender(params, quote.provider);
-      const requestedAt = Date.now();
-      const data = await requestQuotes(
-        { ...params, provider: quote.provider, approvalSpender },
-        controller.signal
-      );
+    const assertCurrent = () => {
       if (
         controller.signal.aborted ||
         this.params !== params ||
@@ -237,6 +270,31 @@ class ComparisonStore {
         !this.isCurrent(quote)
       )
         throw new Error("Wallet or quote changed. Refresh quotes.");
+    };
+    try {
+      return await refresh(params, controller.signal, assertCurrent);
+    } finally {
+      if (this.abortController === controller) this.abortController = null;
+    }
+  }
+
+  private replaceQuote(previous: Quote, fresh: Quote, requestedAt: number): Quote {
+    const index = this.quotes.indexOf(previous);
+    this.quotes[index] = fresh;
+    const stored = this.quotes[index] ?? fresh;
+    this.quoteRequestTimes.set(stored, requestedAt);
+    return stored;
+  }
+
+  refreshProvider(quote: Quote): Promise<Quote> {
+    return this.withProviderRefresh(quote, async (params, signal, assertCurrent) => {
+      const approvalSpender = this.approvalSpender(params, quote.provider);
+      const requestedAt = Date.now();
+      const data = await requestQuotes(
+        { ...params, provider: quote.provider, approvalSpender },
+        signal
+      );
+      assertCurrent();
       const fresh = data.quotes.find((candidate) => candidate.provider === quote.provider);
       if (
         !fresh ||
@@ -245,14 +303,79 @@ class ComparisonStore {
         throw new Error(
           `${quote.provider} is unavailable after refreshing. Select and review another route.`
         );
-      const index = this.quotes.indexOf(quote);
-      this.quotes[index] = fresh;
-      const stored = this.quotes[index] ?? fresh;
-      this.quoteRequestTimes.set(stored, requestedAt);
-      return stored;
-    } finally {
-      if (this.abortController === controller) this.abortController = null;
-    }
+      return this.replaceQuote(quote, fresh, requestedAt);
+    });
+  }
+
+  refreshApprovedRoutes(
+    anchor: Quote,
+    hasApproval: (quote: Quote, refreshed: boolean) => Promise<boolean>
+  ): Promise<Quote> {
+    return this.withProviderRefresh(anchor, async (params, signal, assertCurrent) => {
+      const attempts = await Promise.allSettled(
+        this.quotes
+          .filter((quote) => this.isCurrent(quote))
+          .map(async (previous): Promise<RefreshedRoute | null> => {
+            if (!(await hasApproval(previous, false))) return null;
+            assertCurrent();
+            const approvalSpender =
+              this.approvalSpender(params, previous.provider) ??
+              (previous.execution?.wallet_simulation
+                ? previous.execution.approval?.spender
+                : undefined);
+            const requestedAt = Date.now();
+            const data = await requestQuotes(
+              { ...params, provider: previous.provider, approvalSpender },
+              signal
+            );
+            const quote = data.quotes.find((candidate) => candidate.provider === previous.provider);
+            if (
+              !quote ||
+              (approvalSpender &&
+                quote.execution?.approval?.spender.toLowerCase() !== approvalSpender.toLowerCase())
+            )
+              return null;
+            assertCurrent();
+            return {
+              previous,
+              quote,
+              requestedAt,
+              rate:
+                data.recommendation_basis === "gas_adjusted" ? data.gas_adjusted_rate : undefined,
+              approved: await hasApproval(quote, true),
+            };
+          })
+      );
+      assertCurrent();
+      const refreshed = attempts.flatMap((attempt) =>
+        attempt.status === "fulfilled" && attempt.value ? [attempt.value] : []
+      );
+      const winner = bestRefreshedRoute(
+        refreshed.filter(({ approved }) => approved),
+        anchor.mode === "exactOut"
+      );
+      let selected: Quote | undefined;
+      for (const route of refreshed) {
+        if (route.approved || route.quote.simulation_status !== "succeeded") {
+          const stored = this.replaceQuote(route.previous, route.quote, route.requestedAt);
+          if (route === winner) selected = stored;
+        }
+      }
+      if (!selected) {
+        if (
+          attempts.some(
+            (attempt) =>
+              attempt.status === "rejected" &&
+              attempt.reason instanceof Error &&
+              attempt.reason.message === RATE_LIMIT_MESSAGE
+          )
+        )
+          throw new Error(RATE_LIMIT_MESSAGE);
+        throw new Error("No refreshed route can swap with your existing approvals.");
+      }
+      this.workflowProvider = selected.provider;
+      return selected;
+    });
   }
 
   compare(

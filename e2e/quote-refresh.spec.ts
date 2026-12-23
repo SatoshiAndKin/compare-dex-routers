@@ -229,26 +229,59 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
 for (const action of ["Approve", "Swap"] as const) {
   const testName =
     action === "Swap"
-      ? "refreshes only the selected route before swap confirmation"
+      ? "refreshes all three approved routes and reviews the best route before swap confirmation"
       : "can start approval while a manual wallet quote is refreshing";
   test(testName, async ({ page }) => {
     await page.clock.install();
-    await fixture(page);
+    const isSwap = action === "Swap";
+    const unapprovedSpender = "0x3333333333333333333333333333333333333333";
+    let swapRefresh = false;
+    await fixture(page, (comparison) => {
+      if (!isSwap) return;
+      const [zeroX, curve] = comparison.quotes;
+      if (!zeroX?.execution?.approval || !curve?.execution?.approval) return;
+      curve.execution.approval.spender = unapprovedSpender;
+      for (const [provider, spender, amount, raw] of [
+        ["kyberswap", "0x4444444444444444444444444444444444444444", "98.73025", "98730250"],
+        ["lifi", "0x5555555555555555555555555555555555555555", "97", "97000000"],
+      ]) {
+        comparison.quotes.push({
+          ...zeroX,
+          provider,
+          output_amount: swapRefresh ? amount : zeroX.output_amount,
+          output_amount_raw: swapRefresh ? raw : zeroX.output_amount_raw,
+          execution: {
+            ...zeroX.execution,
+            data: provider === "kyberswap" ? "0x1234" : "0x5678",
+            approval: { ...zeroX.execution.approval, spender },
+          },
+        });
+      }
+      if (swapRefresh) {
+        zeroX.output_amount = "96";
+        zeroX.output_amount_raw = "96000000";
+      }
+    });
     const quote = deferred<boolean>();
     const wallet = deferred<boolean>();
     let promptRequested = false;
     const requests: (string | null)[] = [];
+    const checkedSpenders = new Set<string>();
     await installWallet(page, 1, SENDER, async (method, params) => {
-      if (method === "eth_call")
-        return (params[0] as { data: string }).data.startsWith("0x70a08231")
+      if (method === "eth_call") {
+        const { data } = params[0] as { data: string };
+        if (data.startsWith("0xdd62ed3e")) checkedSpenders.add(data.slice(-40));
+        return data.startsWith("0x70a08231")
           ? "0x5f5e100"
-          : action === "Approve"
+          : !isSwap || data.endsWith(unapprovedSpender.slice(2))
             ? "0x0"
             : `0x${"f".repeat(64)}`;
+      }
       if (method === "eth_getBalance") return "0x8ac7230489e80000";
       if (method === "eth_gasPrice") return "0x4a817c800";
       if (method === "eth_estimateGas") return "0x1d4c0";
       if (method === "eth_sendTransaction") {
+        if (isSwap) expect(params[0]).toMatchObject({ data: "0x1234" });
         promptRequested = true;
         await wallet.promise;
         throw Object.assign(new Error("Mock wallet canceled"), { code: 4001 });
@@ -262,10 +295,11 @@ for (const action of ["Approve", "Swap"] as const) {
       name: action === "Approve" ? "Approve token spending" : "Execute swap",
     });
     await expect(actionButton).toBeEnabled();
-    const isSwap = action === "Swap";
+    if (isSwap) await expect.poll(() => checkedSpenders.size).toBe(4);
     await page.locator("details.provider-list summary").click();
     await page.getByRole("button", { name: "Select curve" }).click();
     await expect(actionButton).toBeEnabled();
+    checkedSpenders.clear();
     await page.route("**/api/quote?**", async (route) => {
       requests.push(new URL(route.request().url()).searchParams.get("provider"));
       await quote.promise;
@@ -277,6 +311,7 @@ for (const action of ["Approve", "Swap"] as const) {
       await requested;
       await expect(actionButton).toBeEnabled();
     }
+    swapRefresh = isSwap;
     await actionButton.click();
     await requested;
     expect(promptRequested).toBe(false);
@@ -284,10 +319,17 @@ for (const action of ["Approve", "Swap"] as const) {
     if (action === "Swap") {
       const dialog = page.getByRole("dialog", { name: "Confirm Swap" });
       const confirm = dialog.getByRole("button", { name: "Confirm Swap" });
-      await expect(dialog.getByRole("status")).toHaveText("Refreshing quote…");
+      const status = dialog.getByRole("status");
+      await expect(status).toHaveText("Refreshing approved routes…");
       await expect(confirm).toBeDisabled();
+      expect(checkedSpenders.size).toBe(0);
+      const position = await confirm.boundingBox();
       quote.resolve(true);
       await expect(confirm).toBeEnabled();
+      await expect(status).toHaveText("Receive 1.25% less than original quote");
+      await expect(dialog.getByText("98.73025 USDT")).toBeVisible();
+      await expect(dialog.getByText("kyberswap", { exact: true })).toBeVisible();
+      expect(await confirm.boundingBox()).toEqual(position);
       await confirm.click();
     } else {
       const preparing = page.getByRole("button", { name: "Preparing…" });
@@ -299,11 +341,12 @@ for (const action of ["Approve", "Swap"] as const) {
       `Confirm ${action === "Approve" ? "approval" : "swap"} in your wallet.`
     );
     await expect.poll(() => promptRequested).toBe(true);
-    expect(requests).toEqual([isSwap ? "curve" : null]);
+    const expectedRequests = isSwap ? ["0x", "kyberswap", "lifi"] : [null];
+    expect(requests.toSorted()).toEqual(expectedRequests);
     wallet.resolve(true);
     await expect(page.locator(".wallet-check")).not.toContainText("in your wallet");
     await page.clock.runFor(16_000);
-    expect(requests).toEqual([isSwap ? "curve" : null]);
+    expect(requests.toSorted()).toEqual(expectedRequests);
   });
 }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import QuoteWalletButton from "./QuoteWalletButton.svelte";
   import { isPreviewQuote } from "../quote-preview.js";
   import { comparisonStore } from "../stores/comparisonStore.svelte.js";
@@ -35,6 +36,12 @@
         ? "Ranking by raw input amount (lowest first). Comparable gas costs are unavailable."
         : "Ranking by raw output amount (highest first). Comparable gas costs are unavailable.";
     return "";
+  });
+
+  $effect(() => {
+    if (comparisonStore.isLoading || comparisonStore.isStale || transactionStore.busy) return;
+    const quotes = [...comparisonStore.quotes];
+    untrack(() => transactionStore.refreshRouteAllowances(quotes));
   });
 
   function selectProvider(provider: string): void {
