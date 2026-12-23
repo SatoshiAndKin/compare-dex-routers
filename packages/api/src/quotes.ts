@@ -118,7 +118,7 @@ async function requestQuotes(
   const flashprofitsUrl = swap.chainId === 1 ? process.env.FLASHPROFITS_BASE_URL : undefined;
   const requestedProvider = params.provider;
   const flashprofitsProvider =
-    requestedProvider === "Flashprofits Electric" || requestedProvider === "Flashprofits Direct"
+    requestedProvider === "Flashprofits HiGHS" || requestedProvider === "Flashprofits Direct"
       ? requestedProvider
       : undefined;
   const wants = (provider: string) => !requestedProvider || requestedProvider === provider;

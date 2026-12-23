@@ -9,7 +9,7 @@ const executor = "0x3333333333333333333333333333333333333333";
 const code = "0xabcd";
 const hash = `0x${"a".repeat(64)}`;
 
-test("reviews the better Electric quote and resumes deployment in the trade action area", async ({
+test("reviews the better Flashprofits HiGHS quote and resumes deployment in the trade action area", async ({
   page,
 }) => {
   let step = 0;
@@ -20,7 +20,7 @@ test("reviews the better Electric quote and resumes deployment in the trade acti
     const nordstern = { ...alternatives, provider: "nordstern" };
     const electric = {
       ...alternatives,
-      provider: "Flashprofits Electric",
+      provider: "Flashprofits HiGHS",
       output_amount: "100.25",
       output_amount_raw: "100250000",
       gas_cost_native: null,
@@ -96,11 +96,11 @@ test("reviews the better Electric quote and resumes deployment in the trade acti
   ).toBeVisible();
   const dex = page.getByRole("region", { name: "DEX router quotes" });
   await expect(
-    dex.getByText("Flashprofits Electric has 0.3% more value vs nordstern")
+    dex.getByText("Flashprofits HiGHS has 0.3% more value vs nordstern")
   ).toBeVisible();
   await review.click();
   await expect(
-    region.getByRole("group", { name: "Quote from Flashprofits Electric", exact: true })
+    region.getByRole("group", { name: "Quote from Flashprofits HiGHS", exact: true })
   ).toBeVisible();
   await expect(region.locator("#selected-dex-actions")).toBeFocused();
   await expect(region.getByText(/Next: deploy the AmountFlow interpreter/)).toContainText(

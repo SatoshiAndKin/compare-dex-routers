@@ -214,8 +214,9 @@ and transaction data for general trading. CDR consumes that wallet quote service
 It simulates the wallet transaction, and the user signs it. Flashprofits runs
 its own arbitrage pipeline separately, with its own funding and settlement.
 
-Flashprofits returns Electric and Direct separately and supplies their execution
-plans. Direct describes the quote's route shape. The execution payload identifies
+The Flashprofits API returns the `electric` and `direct` fields separately.
+CDR displays them as Flashprofits HiGHS and Flashprofits Direct. The API
+supplies their execution plans. Direct describes the quote's route shape. The execution payload identifies
 how the wallet transaction runs.
 
 For wallet quotes, CDR requests execution

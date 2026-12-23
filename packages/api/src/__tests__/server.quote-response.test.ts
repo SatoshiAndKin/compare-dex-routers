@@ -316,54 +316,63 @@ describe("unified quote contract", () => {
     );
   });
 
-  it.each([undefined, 3, 5, 8])("ranks Flashprofits preview with maxHops=%s", async (maxHops) => {
-    const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
-    vi.stubEnv("FLASHPROFITS_BASE_URL", base);
-    const remote = vi.fn((url: URL) => {
-      expect(url.searchParams.toString()).toBe(
-        `inputToken=${FROM}&outputToken=${TO}&inputAmount=1000000` +
-          (maxHops === undefined ? "" : `&maxHops=${maxHops}`)
+  it.each([
+    [undefined, undefined],
+    [3, undefined],
+    [5, undefined],
+    [8, undefined],
+    [3, "Flashprofits HiGHS"],
+  ] as const)(
+    "ranks Flashprofits preview with maxHops=%s and provider=%s",
+    async (maxHops, provider) => {
+      const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
+      vi.stubEnv("FLASHPROFITS_BASE_URL", base);
+      const remote = vi.fn((url: URL) => {
+        expect(url.searchParams.toString()).toBe(
+          `inputToken=${FROM}&outputToken=${TO}&inputAmount=1000000` +
+            (maxHops === undefined ? "" : `&maxHops=${maxHops}`)
+        );
+        const quoted = (outputAmount: string, source: string) => ({
+          status: "quoted",
+          route: {
+            inputAmount: "1000000",
+            outputAmount,
+            nodes: [{ token: FROM }, { token: TO }],
+            legs: [{ inputToken: FROM, outputToken: TO, inputAmount: "1000000", source }],
+          },
+        });
+        return Response.json({
+          blockNumber: 100,
+          blockHash: `0x${"a".repeat(64)}`,
+          direct: quoted("1100000000000000000", "direct pool"),
+          electric: quoted("1200000000000000000", "split pool"),
+        });
+      });
+      const original = globalThis.fetch;
+      vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+        String(input).startsWith(`${base}/api/v2/swap-quote?`)
+          ? Promise.resolve(remote(new URL(String(input))))
+          : original(input, init)
       );
-      const quoted = (outputAmount: string, source: string) => ({
-        status: "quoted",
-        route: {
-          inputAmount: "1000000",
-          outputAmount,
-          nodes: [{ token: FROM }, { token: TO }],
-          legs: [{ inputToken: FROM, outputToken: TO, inputAmount: "1000000", source }],
-        },
+      const { body } = await call({
+        sender: "",
+        to: TO,
+        ...(provider === undefined ? {} : { provider }),
+        ...(maxHops === undefined ? {} : { maxHops }),
       });
-      return Response.json({
-        blockNumber: 100,
-        blockHash: `0x${"a".repeat(64)}`,
-        direct: quoted("1100000000000000000", "direct pool"),
-        electric: quoted("1200000000000000000", "split pool"),
+      const result = QuoteResponseSchema.parse(body);
+      expect(remote).toHaveBeenCalledTimes(1);
+      const { getMetrics } = await import("../metrics.js");
+      expect(getMetrics()).toContain('flashprofits_upstream_requests_total{outcome="200"} 1\n');
+      const names = result.quotes.map((quote) => quote.provider);
+      if (provider) expect(names).toEqual([provider]);
+      else expect(names.slice(0, 2)).toEqual(["Flashprofits HiGHS", "Flashprofits Direct"]);
+      expect(result.quotes[0]).toMatchObject({
+        execution: null,
+        route: { edges: [{ source: FROM, target: TO, key: "split pool" }] },
       });
-    });
-    const original = globalThis.fetch;
-    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
-      String(input).startsWith(`${base}/api/v2/swap-quote?`)
-        ? Promise.resolve(remote(new URL(String(input))))
-        : original(input, init)
-    );
-    const { body } = await call({
-      sender: "",
-      to: TO,
-      ...(maxHops === undefined ? {} : { maxHops }),
-    });
-    const result = QuoteResponseSchema.parse(body);
-    expect(remote).toHaveBeenCalledTimes(1);
-    const { getMetrics } = await import("../metrics.js");
-    expect(getMetrics()).toContain('flashprofits_upstream_requests_total{outcome="200"} 1\n');
-    expect(result.quotes.slice(0, 2).map(({ provider }) => provider)).toEqual([
-      "Flashprofits Electric",
-      "Flashprofits Direct",
-    ]);
-    expect(result.quotes[0]).toMatchObject({
-      execution: null,
-      route: { edges: [{ source: FROM, target: TO, key: "split pool" }] },
-    });
-  });
+    }
+  );
 
   it.each(["0", "9", "3.5", "3junk"])("rejects invalid maxHops=%s", async (maxHops) => {
     const { response } = await call({ maxHops });
@@ -393,7 +402,7 @@ describe("unified quote contract", () => {
     expect(remote).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(200);
     expect(QuoteResponseSchema.parse(body).failures).toMatchObject([
-      { provider: "Flashprofits Electric", error: { message: "no route" } },
+      { provider: "Flashprofits HiGHS", error: { message: "no route" } },
       { provider: "Flashprofits Direct", error: { message: "No single-hop route" } },
     ]);
   });
@@ -499,7 +508,7 @@ describe("unified quote contract", () => {
       });
       if (electricFails) {
         expect(
-          result.quotes.find(({ provider }) => provider === "Flashprofits Electric")
+          result.quotes.find(({ provider }) => provider === "Flashprofits HiGHS")
         ).toMatchObject({
           simulation_status: "failed",
           execution: null,
@@ -571,12 +580,10 @@ describe("unified quote contract", () => {
       })
     );
     expect(result).toMatchObject({
-      recommendation: "Flashprofits Electric",
+      recommendation: "Flashprofits HiGHS",
       recommendation_basis: "gas_adjusted",
     });
-    expect(
-      result.quotes.find(({ provider }) => provider === "Flashprofits Electric")
-    ).toMatchObject({
+    expect(result.quotes.find(({ provider }) => provider === "Flashprofits HiGHS")).toMatchObject({
       execution: null,
       wallet_setup: setup,
       simulation_status: "succeeded",
@@ -661,7 +668,7 @@ describe("unified quote contract", () => {
     const result = QuoteResponseSchema.parse(body);
     expect(result.quotes.map(({ provider }) => provider)).toContain("kyberswap");
     expect(result.failures.map(({ provider }) => provider)).toEqual([
-      "Flashprofits Electric",
+      "Flashprofits HiGHS",
       "Flashprofits Direct",
     ]);
     const { getMetrics } = await import("../metrics.js");
@@ -694,7 +701,7 @@ describe("unified quote contract", () => {
     );
     controller.abort();
     expect(await request).toMatchObject([
-      { success: false, provider: "Flashprofits Electric" },
+      { success: false, provider: "Flashprofits HiGHS" },
       { success: false, provider: "Flashprofits Direct" },
     ]);
     expect(remote).toHaveBeenCalledTimes(1);

@@ -31,7 +31,7 @@ import { recordFlashprofitsRequest } from "./metrics.js";
 export const veloraProvider = "velora";
 
 const providers = {
-  electric: "Flashprofits Electric",
+  electric: "Flashprofits HiGHS",
   direct: "Flashprofits Direct",
   velora: veloraProvider,
 } as const;

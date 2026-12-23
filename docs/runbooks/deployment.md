@@ -82,7 +82,7 @@ keys are absent. Use a 0x key with Swap API access. Verify it from the API pod
 with a mainnet USDC-to-WETH indicative price before selecting the new Secret.
 Keep these credentials out of frontend configuration and logs.
 
-Set `FLASHPROFITS_BASE_URL` on the API to enable Flashprofits Electric and
+Set `FLASHPROFITS_BASE_URL` on the API to enable Flashprofits HiGHS and
 Direct for Ethereum. Production uses the private ClusterIP hostname. Verify
 Flashprofits `/ready`, a quote from the CDR API pod, and both provider results
 through CDR `/api/quote` before rollout acceptance. Release the Flashprofits
@@ -90,7 +90,7 @@ quote API with `execution.requiredContracts` before the CDR update. Unset the
 URL to disable both providers.
 
 On Ethereum a connected wallet can start with empty Flashprofits contract
-addresses. Select Electric and use **Deploy and set up Flashprofits** in the
+addresses. Select Flashprofits HiGHS and use **Deploy and set up Flashprofits** in the
 trade action area. CDR offers one transaction at a time for the interpreter,
 the shared factory, the wallet executor, and any missing contracts the route
 requires. The wallet that confirms a transaction pays its gas. CDR checks
