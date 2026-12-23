@@ -28,6 +28,8 @@ allowBuilds:
   es5-ext: true
   esbuild: true
   "@spandex/core@https://codeload.github.com/SatoshiAndKin/spandex/tar.gz/780257ac915ca379330f3f648bf19d0d63093d7b#path:/packages/core": true
+  # The Swagger browser fixture only needs packaged assets.
+  "@scarf/scarf": false
 
 # The OpenAPI generator pins 4.3.1; 4.3.2 fixes GHSA-2883-xcg3-v3hh.
 overrides:
