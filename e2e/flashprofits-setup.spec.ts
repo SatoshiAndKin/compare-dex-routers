@@ -95,9 +95,7 @@ test("reviews the better Flashprofits HiGHS quote and resumes deployment in the 
     region.getByRole("group", { name: "Quote from nordstern", exact: true })
   ).toBeVisible();
   const dex = page.getByRole("region", { name: "DEX router quotes" });
-  await expect(
-    dex.getByText("Flashprofits HiGHS has 0.3% more value vs nordstern")
-  ).toBeVisible();
+  await expect(dex.getByText("Flashprofits HiGHS has 0.3% more value vs nordstern")).toBeVisible();
   await review.click();
   await expect(
     region.getByRole("group", { name: "Quote from Flashprofits HiGHS", exact: true })
