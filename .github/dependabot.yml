@@ -9,6 +9,10 @@ updates:
     directory: /
     cooldown:
       default-days: 3
+    # The OpenAPI generator requires TypeScript 5.
+    ignore:
+      - dependency-name: typescript
+        versions: [">=6.0.0"]
     patterns:
       - '*'
     multi-ecosystem-group: weekly-dependencies
