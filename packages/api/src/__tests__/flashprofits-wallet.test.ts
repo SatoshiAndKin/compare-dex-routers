@@ -11,14 +11,10 @@ import {
 } from "viem";
 import { flashprofitsRouteSetups, flashprofitsWallet } from "../flashprofits-wallet.js";
 import {
-  sharedContracts as guardedContracts,
-  walletFactory as guardedFactory,
-} from "../flashprofits-guarded-factory.generated.js";
-import {
   sharedContracts as sizedContracts,
   walletFactory as sizedFactory,
 } from "../flashprofits-sized-factory.generated.js";
-import { sharedContracts, walletFactory } from "../flashprofits-wallet-factory.generated.js";
+import { sharedContracts, walletFactory } from "../flashprofits-guarded-factory.generated.js";
 
 const wallet = "0x1111111111111111111111111111111111111111";
 const deployerCode =
@@ -68,7 +64,7 @@ function fixture(factoryCode?: Hex, deployer: Hex = deployerCode, interpreter = 
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Flashprofits contract setup", () => {
-  it.each([guardedFactory, sizedFactory])(
+  it.each([walletFactory, sizedFactory])(
     "binds the seven-byte factory at $address to its interpreter",
     (factory) => {
       const salt = factory.deploymentData.slice(0, 66) as Hex;
@@ -89,22 +85,27 @@ describe("Flashprofits contract setup", () => {
     }
   );
 
-  it("offers the interpreter before the factory on an empty deployment", async () => {
-    expect(await flashprofitsWallet(fixture(undefined, deployerCode, false), wallet)).toEqual({
-      kind: "setup",
-      action: {
-        to: walletFactory.deployer,
-        data: interpreter.deploymentData,
-        contract: {
-          kind: "shared",
-          address: interpreter.address,
-          label: interpreter.label,
-          code_hash: interpreter.codeHash,
-          deployer_code_hash: walletFactory.deployerCodeHash,
+  it.each([false, true])(
+    "offers the current interpreter first with guarded=%s",
+    async (guarded) => {
+      expect(
+        await flashprofitsWallet(fixture(undefined, deployerCode, false), wallet, guarded)
+      ).toEqual({
+        kind: "setup",
+        action: {
+          to: walletFactory.deployer,
+          data: interpreter.deploymentData,
+          contract: {
+            kind: "shared",
+            address: interpreter.address,
+            label: interpreter.label,
+            code_hash: interpreter.codeHash,
+            deployer_code_hash: walletFactory.deployerCodeHash,
+          },
         },
-      },
-    });
-  });
+      });
+    }
+  );
 
   it("offers the canonical CREATE2 deployment when the factory is empty", async () => {
     const setup = await flashprofitsWallet(fixture(), wallet);
@@ -121,7 +122,7 @@ describe("Flashprofits contract setup", () => {
       },
     });
     const salt = walletFactory.deploymentData.slice(0, 66) as Hex;
-    expect(salt).toBe(zeroHash);
+    expect(salt).not.toBe(zeroHash);
     expect(
       getCreate2Address({
         from: walletFactory.deployer,
@@ -234,7 +235,7 @@ describe("Flashprofits contract setup", () => {
   it.each(["Uniswap v4 unlock helper", "swap callback contract"])(
     "offers the current %s only when the route requests it",
     async (label) => {
-      const helper = guardedContracts.find((contract) => contract.label === label);
+      const helper = sharedContracts.find((contract) => contract.label === label);
       if (!helper) throw new Error(`Missing ${label}`);
       const client = fixture();
       await expect(flashprofitsRouteSetups(client, [])).resolves.toEqual([]);
