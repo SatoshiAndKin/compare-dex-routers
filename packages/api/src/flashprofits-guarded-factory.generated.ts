@@ -1,7 +1,12 @@
-// Generated from Flashprofits 7b660c817f381a857be6861f8353a936930801e8 by scripts/generate-flashprofits-wallet-factory.ts.
+// Generated from Flashprofits 8ea997e3efd104e91df624c706bea7b0ad2f59ec by scripts/generate-flashprofits-wallet-factory.ts.
 export const flashAccount = "0x0090532500000015262f00920024004ce075e704";
 export const flashAccountHash =
   "0x9e897afeef62579cdaa63e29285bfc368224486601d4e189c7a716ffdd3e8df5";
+export const flashAccountDeployment = {
+  address: "0xe22100cad9002900f000a500e9110e0000c9df55",
+  salt: "0x0000000000000000000000000000000000000000e9c9f9b520463f01b65108d0",
+  codeHash: "0x65d6a6d5bfa11989b588ec4fbec4be6ef078d91516cf5769b1c06df039ae2742",
+} as const;
 export const walletFactory = {
   interpreter: "0x1b00f4003dee001b4100cd193e00005d00352789",
   deployer: "0x4e59b44847b379578588920cA78FbF26c0B4956C",
