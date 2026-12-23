@@ -54,10 +54,10 @@
       stale={comparisonStore.venuePricesStale}
       dexRefreshing={comparisonStore.isLoading}
       quoteRequestedAt={(quote) => comparisonStore.quoteRequestedAt(quote)}
-      onReviewDex={(potentialHighs) => {
-        if (potentialHighs && !transactionStore.busy && !comparisonStore.isLoading) {
-          selectProvider("Flashprofits HiGHS");
-          comparisonStore.workflowProvider = "Flashprofits HiGHS";
+      onReviewDex={(setupProvider) => {
+        if (setupProvider && !transactionStore.busy && !comparisonStore.isLoading) {
+          selectProvider(setupProvider);
+          comparisonStore.workflowProvider = setupProvider;
           routeDetailsOpen = false;
           return true;
         }

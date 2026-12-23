@@ -30,13 +30,6 @@ import { recordFlashprofitsRequest } from "./metrics.js";
 
 export const veloraProvider = "velora";
 
-const providers = {
-  electric: "Flashprofits HiGHS",
-  direct: "Flashprofits Direct",
-  velora: veloraProvider,
-} as const;
-type Strategy = keyof typeof providers;
-type Provider = (typeof providers)[Strategy];
 type WalletSetup = NonNullable<QuoteResult["wallet_setup"]>;
 function executionWallet(wallet?: WalletBinding | null): ExecutionWallet | undefined {
   if (wallet?.kind === "executor" || wallet?.kind === "delegation") return wallet;
@@ -101,17 +94,30 @@ const routeResult = z.discriminatedUnion("status", [
     route: candidateRoute.extend({ alternatives: z.array(candidateRoute).max(2).optional() }),
   }),
 ]);
-const responseSchema = z.object({
-  blockNumber: z.number().int().positive(),
-  blockHash: routeHash,
-  electric: routeResult,
-  direct: routeResult,
-  velora: routeResult.optional(),
-});
+const responseSchema = z
+  .looseObject({
+    blockNumber: z.number().int().positive(),
+    blockHash: routeHash,
+    routers: z.array(z.object({ id: z.string().min(1), name: z.string().min(1) })).min(1),
+  })
+  .transform(({ blockNumber, blockHash, routers, ...results }, context) => {
+    const quotes = new Map<string, { name: string; result: z.infer<typeof routeResult> }>();
+    const names = new Set<string>();
+    for (const { id, name } of routers) {
+      const result = routeResult.safeParse(results[id]);
+      if (quotes.has(id) || names.has(name) || !result.success) {
+        context.issues.push({ code: "custom", message: "Invalid router descriptor", input: id });
+        return z.NEVER;
+      }
+      names.add(name);
+      quotes.set(id, { name, result: result.data });
+    }
+    return { blockNumber, blockHash, quotes };
+  });
 
-export type FlashprofitsPrice<QuoteProvider extends string = Provider> = {
+export type FlashprofitsPrice = {
   success: true;
-  provider: QuoteProvider;
+  provider: string;
   inputAmount: bigint;
   outputAmount: bigint;
   maxInputAmount?: bigint;
@@ -130,10 +136,10 @@ export type FlashprofitsPrice<QuoteProvider extends string = Provider> = {
     inputAmount?: bigint;
   };
 };
-export type FlashprofitsFailure = { success: false; provider: Provider; error: Error };
+export type FlashprofitsFailure = { success: false; provider: string; error: Error };
 
 async function price(
-  provider: Provider,
+  provider: string,
   result: z.infer<typeof routeResult>,
   swap: SwapParams,
   client: PublicClient | undefined,
@@ -142,11 +148,7 @@ async function price(
   comparison?: AccessListComparisonOptions
 ): Promise<FlashprofitsPrice | FlashprofitsFailure> {
   if (result.status === "unavailable") {
-    const reason =
-      provider === providers.direct && result.reason.toLowerCase() === "no route"
-        ? "No single-hop route"
-        : result.reason;
-    return { success: false, provider, error: new Error(reason) };
+    return { success: false, provider, error: new Error(result.reason) };
   }
   const { nodes, legs } = result.route;
   const inputAmount = BigInt(result.route.inputAmount);
@@ -467,7 +469,7 @@ export async function fetchFlashprofitsPrices(
   signal?: AbortSignal,
   client?: PublicClient,
   maxHops?: number,
-  onlyProvider?: Provider,
+  onlyProvider?: string,
   approvalSpender?: string,
   comparison?: AccessListComparisonOptions
 ): Promise<Array<FlashprofitsPrice | FlashprofitsFailure>> {
@@ -490,9 +492,7 @@ export async function fetchFlashprofitsPrices(
       return binding;
     };
     const walletLookup =
-      client && (approvalSpender || !onlyProvider || onlyProvider === providers.electric)
-        ? resolveInitialWallet()
-        : undefined;
+      client && onlyProvider !== veloraProvider ? resolveInitialWallet() : undefined;
     let accountWait: ReturnType<typeof setTimeout> | undefined;
     const wallet =
       walletLookup &&
@@ -522,7 +522,7 @@ export async function fetchFlashprofitsPrices(
     } else {
       url.searchParams.set("inputAmount", String(swap.inputAmount));
     }
-    if (onlyProvider === providers.velora) url.searchParams.set("provider", "velora");
+    if (onlyProvider === veloraProvider) url.searchParams.set("provider", "velora");
     if (maxHops !== undefined) url.searchParams.set("maxHops", String(maxHops));
     if (quotedAccount) url.searchParams.set("executionAccount", quotedAccount.account);
     if (client) {
@@ -554,16 +554,12 @@ export async function fetchFlashprofitsPrices(
       }
       return estimate;
     };
-    const strategies =
-      onlyProvider === providers.velora
-        ? (["velora"] as const)
-        : (["electric", "direct"] as const).filter(
-            (strategy) => !onlyProvider || providers[strategy] === onlyProvider
-          );
+    const quotes = [...result.quotes].filter(
+      ([, { name }]) => !onlyProvider || name === onlyProvider
+    );
     const flowWallet = client ? (wallet ?? walletLookup) : undefined;
     const evaluated = await Promise.all(
-      strategies.map(async (strategy) => {
-        const initial = result[strategy] ?? { status: "unavailable" as const, reason: "No route" };
+      quotes.map(async ([routerId, { name, result: initial }]) => {
         const evaluate = async (
           candidate: z.infer<typeof routeResult>,
           source: z.infer<typeof responseSchema>,
@@ -611,7 +607,7 @@ export async function fetchFlashprofitsPrices(
                 staged.searchParams.set("quoteBlockHash", blockHash);
                 staged.searchParams.set("executeRoute", candidate.walletExecution.routeId);
                 const next = await requestFlashprofitsQuote(staged, candidateSignal);
-                const selected = next[strategy];
+                const selected = next.quotes.get(routerId)?.result;
                 const plan = selected?.status === "quoted" ? selected.route.execution : undefined;
                 if (!plan || next.blockHash !== blockHash) return undefined;
                 const expectsGuarded =
@@ -635,7 +631,7 @@ export async function fetchFlashprofitsPrices(
                 if (!selected && allowRefresh) {
                   candidateSignal?.throwIfAborted();
                   const fresh = await requestFlashprofitsQuote(request, candidateSignal);
-                  const candidate = fresh[strategy];
+                  const candidate = fresh.quotes.get(routerId)?.result;
                   if (candidate?.status === "quoted") {
                     startAlternatives(fresh, candidate);
                     selected = candidate;
@@ -653,23 +649,12 @@ export async function fetchFlashprofitsPrices(
                 if (selected) route = selected;
                 else binding = undefined;
               } catch (error) {
-                logger.debug(
-                  { provider: providers[strategy], error },
-                  "Flashprofits plan handoff failed"
-                );
+                logger.debug({ provider: name, error }, "Flashprofits plan handoff failed");
                 binding = undefined;
               }
             }
           }
-          const priced = await price(
-            providers[strategy],
-            route,
-            swap,
-            client,
-            binding,
-            estimateSetup,
-            comparison
-          );
+          const priced = await price(name, route, swap, client, binding, estimateSetup, comparison);
           if (
             approvalSpender &&
             priced.success &&
@@ -678,7 +663,7 @@ export async function fetchFlashprofitsPrices(
           ) {
             return {
               success: false,
-              provider: providers[strategy],
+              provider: name,
               error: new Error("The approved spender has no executable quote."),
             };
           }
@@ -743,7 +728,6 @@ export async function fetchFlashprofitsPrices(
     return evaluated.flat();
   } catch (failure) {
     const error = failure instanceof Error ? failure : new Error(String(failure));
-    const failed = onlyProvider ? [onlyProvider] : [providers.electric, providers.direct];
-    return failed.map((provider) => ({ success: false, provider, error }));
+    return [{ success: false, provider: onlyProvider ?? "Flashprofits", error }];
   }
 }

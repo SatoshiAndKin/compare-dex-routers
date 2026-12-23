@@ -44,6 +44,11 @@ function mockQuote(overrides: Record<string, unknown> = {}, velora = false) {
     Response.json({
       blockNumber: 100,
       blockHash: `0x${"ab".repeat(32)}`,
+      routers: [
+        { id: "electric", name: "Flashprofits HiGHS" },
+        { id: "direct", name: "Flashprofits Direct" },
+        ...(velora ? [{ id: "velora", name: "velora" }] : []),
+      ],
       electric: velora ? unavailable : quoted,
       direct: unavailable,
       ...(velora && { velora: quoted }),

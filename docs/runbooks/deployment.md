@@ -82,8 +82,9 @@ keys are absent. Use a 0x key with Swap API access. Verify it from the API pod
 with a mainnet USDC-to-WETH indicative price before selecting the new Secret.
 Keep these credentials out of frontend configuration and logs.
 
-Set `FLASHPROFITS_BASE_URL` on the API to enable Flashprofits HiGHS and
-Direct for Ethereum. Production uses the private ClusterIP hostname. Verify
+Set `FLASHPROFITS_BASE_URL` on the API to enable Ethereum router quotes
+from Flashprofits. The Flashprofits quote response supplies the router names,
+including Flashprofits HiGHS and Flashprofits Direct. Production uses the private ClusterIP hostname. Verify
 Flashprofits `/ready`, a quote from the CDR API pod, and both provider results
 through CDR `/api/quote` before rollout acceptance. Release the Flashprofits
 quote API with `execution.requiredContracts` before the CDR update. Unset the

@@ -139,6 +139,11 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+const flashprofitsRouters = [
+  { id: "electric", name: "Flashprofits HiGHS" },
+  { id: "direct", name: "Flashprofits Direct" },
+];
+
 describe("unified quote contract", () => {
   it("returns pricing and reference block timestamps for the same comparison", async () => {
     mocks.block.mockImplementation(async ({ blockNumber }: { blockNumber?: bigint }) =>
@@ -322,6 +327,7 @@ describe("unified quote contract", () => {
     [5, undefined],
     [8, undefined],
     [3, "Flashprofits HiGHS"],
+    [3, "Future Routing"],
   ] as const)(
     "ranks Flashprofits preview with maxHops=%s and provider=%s",
     async (maxHops, provider) => {
@@ -343,9 +349,11 @@ describe("unified quote contract", () => {
         });
         return Response.json({
           blockNumber: 100,
+          routers: [...flashprofitsRouters, { id: "future", name: "Future Routing" }],
           blockHash: `0x${"a".repeat(64)}`,
           direct: quoted("1100000000000000000", "direct pool"),
           electric: quoted("1200000000000000000", "split pool"),
+          future: quoted("1000000000000000000", "split pool"),
         });
       });
       const original = globalThis.fetch;
@@ -366,7 +374,10 @@ describe("unified quote contract", () => {
       expect(getMetrics()).toContain('flashprofits_upstream_requests_total{outcome="200"} 1\n');
       const names = result.quotes.map((quote) => quote.provider);
       if (provider) expect(names).toEqual([provider]);
-      else expect(names.slice(0, 2)).toEqual(["Flashprofits HiGHS", "Flashprofits Direct"]);
+      else {
+        expect(names.slice(0, 2)).toEqual(["Flashprofits HiGHS", "Flashprofits Direct"]);
+        expect(names).toContain("Future Routing");
+      }
       expect(result.quotes[0]).toMatchObject({
         execution: null,
         route: { edges: [{ source: FROM, target: TO, key: "split pool" }] },
@@ -387,8 +398,9 @@ describe("unified quote contract", () => {
       const noRoute = { status: "unavailable", reason: "no route" };
       return Response.json({
         blockNumber: 100,
+        routers: flashprofitsRouters,
         blockHash: `0x${"a".repeat(64)}`,
-        direct: noRoute,
+        direct: { status: "unavailable", reason: "No single-hop route" },
         electric: noRoute,
       });
     });
@@ -478,6 +490,7 @@ describe("unified quote contract", () => {
         return Promise.resolve(
           Response.json({
             blockNumber: 100,
+            routers: flashprofitsRouters,
             blockHash,
             electric: {
               status: "quoted",
@@ -550,6 +563,7 @@ describe("unified quote contract", () => {
       expect(followUp).toBe(false);
       return Response.json({
         blockNumber: 100,
+        routers: flashprofitsRouters,
         blockHash: `0x${"a".repeat(64)}`,
         electric: {
           status: "quoted",
@@ -629,6 +643,7 @@ describe("unified quote contract", () => {
         ? Promise.resolve(
             Response.json({
               blockNumber: 100,
+              routers: flashprofitsRouters,
               blockHash: `0x${"a".repeat(64)}`,
               electric: route,
               direct: route,
@@ -667,15 +682,12 @@ describe("unified quote contract", () => {
     const { body } = await call({ to: TO });
     const result = QuoteResponseSchema.parse(body);
     expect(result.quotes.map(({ provider }) => provider)).toContain("kyberswap");
-    expect(result.failures.map(({ provider }) => provider)).toEqual([
-      "Flashprofits HiGHS",
-      "Flashprofits Direct",
-    ]);
+    expect(result.failures.map(({ provider }) => provider)).toEqual(["Flashprofits"]);
     const { getMetrics } = await import("../metrics.js");
     expect(getMetrics()).toContain('flashprofits_upstream_requests_total{outcome="503"} 1\n');
   });
 
-  it("counts an aborted Flashprofits fetch once for both failed routes", async () => {
+  it("counts an aborted Flashprofits fetch without inventing unavailable router names", async () => {
     const controller = new AbortController();
     const remote = vi.spyOn(globalThis, "fetch");
     remote.mockImplementation((_input, init) => {
@@ -700,10 +712,7 @@ describe("unified quote contract", () => {
       controller.signal
     );
     controller.abort();
-    expect(await request).toMatchObject([
-      { success: false, provider: "Flashprofits HiGHS" },
-      { success: false, provider: "Flashprofits Direct" },
-    ]);
+    expect(await request).toMatchObject([{ success: false, provider: "Flashprofits" }]);
     expect(remote).toHaveBeenCalledTimes(1);
     expect(getMetrics()).toContain('flashprofits_upstream_requests_total{outcome="cancelled"} 1\n');
   });
@@ -1194,6 +1203,7 @@ describe("unified quote contract", () => {
       expect(url.searchParams.has("executionAccount")).toBe(false);
       return Response.json({
         blockNumber: 100,
+        routers: flashprofitsRouters,
         blockHash: `0x${"a".repeat(64)}`,
         electric: { status: "unavailable", reason: "No route" },
         direct: {
