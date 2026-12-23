@@ -374,9 +374,11 @@ describe("quote-bound wallet actions", () => {
   );
   it("rechecks context after an allowance read before opening the wallet", async () => {
     const quote = current();
+    allowance = 100000000n;
+    let confirmed = false;
     const base = request.getMockImplementation()!;
     request.mockImplementation(async (args) => {
-      if (args.method === "eth_call") {
+      if (confirmed && args.method === "eth_call") {
         actualChain = "0x2105";
         return "0xffffffffffff";
       }
@@ -384,20 +386,99 @@ describe("quote-bound wallet actions", () => {
     });
     const pending = transactions.swap("spandex", quote);
     await confirmation();
+    confirmed = true;
     transactions.confirmSwap();
     await pending;
     expect(sent()).toEqual([]);
   });
-  it("blocks a swap if allowance fell below the quote input", async () => {
+  it("does not refresh or send a route that has no existing allowance", async () => {
     const quote = current();
-    const pending = transactions.swap("spandex", quote);
+    await transactions.swap("spandex", quote);
+    expect(get).not.toHaveBeenCalled();
+    expect(sent()).toEqual([]);
+    expect(transactions.swapConfirmation).toBeNull();
+    expect(walletStore.message).toContain("existing approvals");
+  });
+
+  it.each(["spender", "maximum spend"])(
+    "uses another approved route when the best refresh changes its %s",
+    async (changed) => {
+      allowance = 100000000n;
+      formStore.mode = "exactOut";
+      formStore.receiveAmount = "100";
+      const selected = current({
+        mode: "exactOut",
+        input_amount_raw: "98000000",
+        max_input_amount_raw: "100000000",
+      });
+      const alternate = makeQuote({
+        ...selected,
+        provider: "curve",
+        input_amount_raw: "99000000",
+      });
+      comparisonStore.quotes.push(alternate);
+      const base = request.getMockImplementation()!;
+      request.mockImplementation((args) => {
+        const call = (args.params as { data?: string }[] | undefined)?.[0];
+        if (args.method === "eth_call" && call?.data?.endsWith(TO.slice(2).toLowerCase()))
+          return Promise.resolve("0x0");
+        return base(args);
+      });
+      const fresh = makeQuote({
+        ...selected,
+        max_input_amount_raw: changed === "maximum spend" ? "101000000" : "100000000",
+        execution: {
+          ...selected.execution!,
+          approval: { token: FROM, spender: changed === "spender" ? TO : ROUTER },
+        },
+      });
+      get.mockResolvedValue({ data: makeComparison({ quotes: [fresh, alternate] }) });
+      transactions.refreshRouteAllowances(comparisonStore.quotes);
+      const pending = transactions.swap("0x", selected);
+      await confirmation();
+      expect(transactions.swapConfirmation?.quote.provider).toBe("curve");
+      expect(sent()).toEqual([]);
+      transactions.cancelSwap();
+      await pending;
+    }
+  );
+
+  it("ranks approved routes after gas even when another approved provider fails", async () => {
+    allowance = 100000000n;
+    const selected = current();
+    const curve = makeQuote({
+      provider: "curve",
+      output_amount_raw: "99000000",
+      gas_cost_native: "0.001",
+    });
+    comparisonStore.quotes.push(curve, makeQuote({ provider: "lifi" }));
+    const data = makeComparison({
+      quotes: [{ ...selected, gas_cost_native: "0.01" }, curve],
+      gas_adjusted_rate: {
+        native_raw_per_token: "1000000000000000",
+        native_decimals: 18,
+        token_decimals: 6,
+      },
+    });
+    get.mockImplementation(async (_path, options) => {
+      if (options.params.query.provider === "lifi") throw new Error("Provider unavailable");
+      return { data };
+    });
+    const pending = transactions.swap("0x", selected);
     await confirmation();
+    expect(transactions.swapConfirmation?.quote.provider).toBe("curve");
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(sent()).toEqual([]);
     transactions.confirmSwap();
     await pending;
-    expect(sent()).toEqual([]);
-    expect(walletStore.message).toContain("Approve token spending");
+    expect(sent()).toHaveLength(1);
+    const used = comparisonStore.activeQuote!;
+    expect(used.provider).toBe("curve");
+    expect(transactions.getSwapStatus(used)).toBe("confirmed");
   });
+
   it("cannot confirm early and can cancel while the quote is refreshing", async () => {
+    allowance = 100000000n;
     const response = deferred<{ data: ReturnType<typeof makeComparison>; response: Response }>();
     get.mockReturnValueOnce(response.promise);
     const quote = current();
@@ -405,6 +486,7 @@ describe("quote-bound wallet actions", () => {
     expect(transactions.swapConfirmation?.refreshing).toBe(true);
     transactions.confirmSwap();
     expect(transactions.swapConfirmation?.refreshing).toBe(true);
+    await vi.waitFor(() => expect(get).toHaveBeenCalledOnce());
     transactions.cancelSwap();
     expect(get.mock.calls[0]?.[1].signal.aborted).toBe(true);
     response.resolve({ data: makeComparison(), response: new Response() });
@@ -415,6 +497,7 @@ describe("quote-bound wallet actions", () => {
   });
 
   it("replaces a matching preview with a wallet quote when starting a swap", async () => {
+    allowance = 100000000n;
     const preview = deferred<{ data: ReturnType<typeof makeComparison>; response: Response }>();
     get.mockReturnValueOnce(preview.promise);
     const quote = current();
@@ -435,7 +518,7 @@ describe("quote-bound wallet actions", () => {
     const pending = transactions.swap("0x", quote);
     expect(get.mock.calls[0]?.[1].params.query.sender).toBeUndefined();
     expect(get.mock.calls[0]?.[1].signal.aborted).toBe(true);
-    expect(get.mock.calls[1]?.[1].params.query.sender).toBe(SENDER);
+    await vi.waitFor(() => expect(get.mock.calls[1]?.[1].params.query.sender).toBe(SENDER));
 
     preview.resolve({ data: makeComparison(), response: new Response() });
     await refreshing;
@@ -446,6 +529,7 @@ describe("quote-bound wallet actions", () => {
   });
 
   it("cancels without a wallet prompt", async () => {
+    allowance = 100000000n;
     const pending = transactions.swap("spandex", current());
     await confirmation();
     transactions.cancelSwap();
@@ -493,6 +577,7 @@ describe("quote-bound wallet actions", () => {
     expect(transactions.getApproveStatus(comparisonStore.quotes[0]!)).toBe("failed");
   });
   it("does not run concurrent wallet actions", async () => {
+    allowance = 100000000n;
     const quote = current();
     const pending = transactions.swap("spandex", quote);
     await confirmation();
@@ -559,10 +644,12 @@ describe("quote-bound wallet actions", () => {
     expect(comparisonStore.activeQuote?.provider).toBe("0x");
   });
   it("keeps the selected quote usable after canceling its pending refresh", async () => {
+    allowance = 100000000n;
     const quote = current({ provider: "curve" });
     const refresh = deferred<unknown>();
     get.mockReturnValueOnce(refresh.promise);
     const pending = transactions.swap("curve", quote);
+    await vi.waitFor(() => expect(get).toHaveBeenCalledOnce());
     transactions.cancelSwap();
     expect(get.mock.calls[0]?.[1]?.signal.aborted).toBe(true);
     refresh.resolve({ data: makeComparison(), response: new Response() });
@@ -576,7 +663,7 @@ describe("quote-bound wallet actions", () => {
     await retry;
     expect(sent()).toEqual([]);
   });
-  it("confirms refreshed calldata and never substitutes another provider", async () => {
+  it("confirms refreshed calldata and rejects a provider that was not requested", async () => {
     allowance = 100000000n;
     get.mockResolvedValue({
       data: makeComparison({
@@ -601,7 +688,7 @@ describe("quote-bound wallet actions", () => {
     const selected = current();
     await transactions.swap("0x", selected);
     expect(sent()).toEqual([]);
-    expect(walletStore.message).toContain("0x is unavailable");
+    expect(walletStore.message).toContain("existing approvals");
     expect(comparisonStore.workflowProvider).toBe("0x");
   });
   it.each(["tokens", "gas", "unknown"])(
@@ -644,6 +731,7 @@ describe("quote-bound wallet actions", () => {
 });
 
 it("retains the selected provider and blocks a swap when its refreshed quote fails simulation", async () => {
+  allowance = 100000000n;
   const quote = current({ provider: "curve" });
   get.mockResolvedValue({
     data: makeComparison({

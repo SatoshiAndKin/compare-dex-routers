@@ -202,7 +202,7 @@
 
       <p class="quote-progress" role="status">
         {#if data.refreshing}
-          Refreshing quote…
+          Refreshing approved routes…
         {:else if data.originalAmountRaw !== undefined}
           {quoteChange(data.quote, data.originalAmountRaw)}
         {/if}

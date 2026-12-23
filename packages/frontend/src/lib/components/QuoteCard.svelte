@@ -77,6 +77,10 @@
   const approvePending = $derived(approveStatus === "pending");
   const swapPending = $derived(swapStatus === "pending");
   const approveConfirmed = $derived(approveStatus === "confirmed");
+  const swapReady = $derived(
+    (walletCheck?.status === "ready" && (!needsApproval || approveConfirmed)) ||
+      walletCheck?.approvedAlternative === true
+  );
   const approving = $derived(transactionStore.tradeProgress?.action === "approve");
   const swapping = $derived(transactionStore.tradeProgress?.action === "swap");
   const waitingForQuote = $derived(refreshing && !validContext);
@@ -241,11 +245,7 @@
                   type="button"
                   class="tx-btn swap-btn"
                   class:blocked-token={hasBlockedSelectedToken}
-                  disabled={transactionStore.busy ||
-                    !validContext ||
-                    walletCheck?.status !== "ready" ||
-                    (needsApproval && !approveConfirmed) ||
-                    swapPending}
+                  disabled={transactionStore.busy || !validContext || !swapReady || swapPending}
                   aria-label={swapping || hasBlockedSelectedToken ? undefined : "Execute swap"}
                   aria-busy={swapping || waitingForQuote}
                   onclick={handleSwap}
