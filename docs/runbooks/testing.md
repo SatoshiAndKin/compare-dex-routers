@@ -30,7 +30,11 @@ Run `pnpm run test:e2e`. The command builds the frontend, starts isolated API an
 preview listeners at ports 3120 and 5180, and tests desktop Chromium and mobile WebKit.
 It checks both themes, settings and keyboard focus, wallet selection, wallet
 rejection, account/chain changes, failed receipts, Swagger base paths, and actual
-browser rejection of altered CDN JavaScript. Screenshots and traces go to
+browser rejection of altered CDN JavaScript. The Swagger browser tests serve
+assets from the locked npm package and block other external browser requests.
+Update the test dependency when you update the Swagger version and hashes in
+`packages/api/src/docs-assets.ts`. Use `pnpm run verify:cdn` to verify the live
+CDN files. Screenshots and traces go to
 `test-results/`; the HTML report goes to `playwright-report/`.
 
 ## AmountFlow wallet checks on Anvil
