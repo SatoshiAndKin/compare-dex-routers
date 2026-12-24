@@ -98,17 +98,12 @@ requires. The wallet that confirms a transaction pays its gas. CDR checks
 deployed code and refreshes the quote after each step. A successful wallet
 simulation is required before approval or swap.
 
-Set both `FLASHPROFITS_WALLET_FACTORY` and
-`FLASHPROFITS_WALLET_FACTORY_CODE_HASH` to use an existing verified factory in
-place of the default. Custom factory addresses must already contain the
-configured bytecode.
-
 Release the Flashprofits quote API with wallet execution classification before
 updating CDR. Verify Exact Input and Exact Output at `/api/v2/swap-quote`.
 CDR sends qualified single-call routes to the venue and requests a guarded
-AmountFlow plan for composite Exact Output. Standard and guarded plans use the same
-interpreter and factory. Sized wallets use their own pair. CDR offers missing contracts through
-the wallet setup flow.
+AmountFlow plan for composite Exact Output. All wallet plans use the same interpreter. CDR verifies the existing FlashAccount
+delegation or the factory and the owner’s proxy. A new interpreter requires a new
+factory and proxy. Confirm the approval spender after each quote refresh.
 
 In a disposable fork, verify a direct quote and an AmountFlow trade. Check the
 recipient balance, input cap, unused funding, and setup gas. Confirm that a
@@ -131,20 +126,18 @@ in a fresh browser session.
 
 When updating Flashprofits deployment data, use the pinned Flashprofits
 revision and run `forge build src --no-cache` in its `flashprofits-7702`
-project. From the CDR checkout, regenerate both current factories.
+project. From the CDR checkout, regenerate the shared factory.
 
 ```sh
-pnpm run generate:flashprofits-factory /path/to/contracts/flashprofits-7702 --guarded
-pnpm run generate:flashprofits-factory /path/to/contracts/flashprofits-7702 --sized
+pnpm run generate:flashprofits-factory /path/to/contracts/flashprofits-7702
 pnpm run test:wallet-amount-flow
 ```
 
 Each interpreter address is a factory constructor argument. If the address
 or factory bytecode changes, mine a new salt with Salty and update the
 Flashprofits deployment manifest first. The generator checks the CREATE2
-address, runtime hash and zero-byte count against the manifest. Both current
-factories require at least seven zero bytes anywhere in the address.
-Use the guarded module for both standard and guarded plans, including V4 setup.
+address, runtime hash and zero-byte count against the manifest. The factory
+requires at least seven zero bytes anywhere in the address.
 Rehearse the wallet setup on a fork and check the factory runtime before
 publishing the update.
 

@@ -1,10 +1,7 @@
 import {
   decodeFunctionResult,
   encodeFunctionData,
-  getAddress,
-  isAddress,
   keccak256,
-  maxUint256,
   parseAbi,
   zeroAddress,
   type Address,
@@ -19,11 +16,6 @@ import {
   sharedContracts,
   walletFactory,
 } from "./flashprofits-guarded-factory.generated.js";
-import {
-  sharedContracts as sizedContracts,
-  walletFactory as sizedFactory,
-} from "./flashprofits-sized-factory.generated.js";
-
 // Mainnet deployment identities from Flashprofits contracts/flashprofits-7702/deployments.toml.
 const amountFlow = walletFactory.interpreter;
 
@@ -45,17 +37,14 @@ const amountFlowAbi = parseAbi(["function execute(bytes plan) payable returns (u
 type WalletSetup = NonNullable<QuoteResult["wallet_setup"]>;
 type SharedContract = { address: Address; codeHash: Hex; deploymentData: Hex; label: string };
 const sharedByAddress = new Map<string, SharedContract>(
-  [...sharedContracts, ...sizedContracts].map((contract) => [
-    contract.address.toLowerCase(),
-    contract,
-  ])
+  sharedContracts.map((contract) => [contract.address.toLowerCase(), contract])
 );
 const factorySpec = { ...walletFactory, label: "shared wallet factory" };
 
 export type ExecutionWallet = {
   kind: "delegation" | "executor";
   account: Address;
-  interpreter?: Address;
+  interpreter: Address;
 };
 
 export type WalletBinding =
@@ -118,15 +107,11 @@ export async function flashprofitsRouteSetups(
 
 export async function flashprofitsWallet(
   client: PublicClient,
-  wallet: Address,
-  guarded = false
+  wallet: Address
 ): Promise<WalletBinding> {
   const delegationCode = `0xef0100${flashAccount.slice(2)}`;
   const walletCode = client.getCode({ address: wallet });
-  const sized =
-    process.env.FLASHPROFITS_SIZED_WALLET === "true" &&
-    (await walletCode)?.toLowerCase() !== delegationCode;
-  const interpreter = sized ? sizedFactory.interpreter : amountFlow;
+  const interpreter = amountFlow;
   const interpreterSpec = sharedByAddress.get(interpreter);
   if (!interpreterSpec)
     throw new FlashprofitsSetupError("The AmountFlow interpreter is not configured.");
@@ -142,51 +127,14 @@ export async function flashprofitsWallet(
       : undefined;
   if (delegatedCode && keccak256(delegatedCode) === flashAccountHash) {
     const steps = missingShared.length ? await deploySharedContracts(client, missingShared) : [];
-    return withSetup(
-      { kind: "delegation", account: wallet, ...(guarded && { interpreter }) },
-      steps
-    );
+    return withSetup({ kind: "delegation", account: wallet, interpreter }, steps);
   }
 
-  const factoryAddress = guarded || sized ? undefined : process.env.FLASHPROFITS_WALLET_FACTORY;
-  const factoryCodeHash =
-    guarded || sized ? undefined : process.env.FLASHPROFITS_WALLET_FACTORY_CODE_HASH?.toLowerCase();
-  const override = Boolean(factoryAddress || factoryCodeHash);
-  let factory: SharedContract = sized
-    ? { ...sizedFactory, label: "sized wallet factory" }
-    : factorySpec;
-  if (override) {
-    if (
-      !factoryAddress ||
-      !isAddress(factoryAddress) ||
-      !factoryCodeHash ||
-      !/^0x[0-9a-f]{64}$/.test(factoryCodeHash)
-    )
-      throw new FlashprofitsSetupError("The Flashprofits factory override is invalid.");
-    factory = {
-      ...factorySpec,
-      address: getAddress(factoryAddress),
-      codeHash: factoryCodeHash as Hex,
-    };
-  }
+  const factory = factorySpec;
   const hasFactory = await contractExists(client, factory);
-  if (!hasFactory) {
-    if (override)
-      throw new FlashprofitsSetupError("The configured Flashprofits factory has no deployed code.");
-    missingShared.push(factory);
-  }
+  if (!hasFactory) missingShared.push(factory);
   const steps = missingShared.length ? await deploySharedContracts(client, missingShared) : [];
-  // Flashprofits verifies the sized proxy and its interpreter at the quote block.
-  if (sized && steps[0]) return { kind: "setup", action: steps[0] };
-  if (hasFactory)
-    return walletExecutor(
-      client,
-      factory.address,
-      wallet,
-      steps,
-      guarded || sized ? interpreter : undefined,
-      sized
-    );
+  if (hasFactory) return walletExecutor(client, factory.address, wallet, steps);
 
   const first = steps[0];
   if (!first) throw new FlashprofitsSetupError("Flashprofits factory deployment is unavailable.");
@@ -197,7 +145,7 @@ export async function flashprofitsWallet(
   );
   if (!account) return { kind: "setup", action: first };
   steps.push(createExecutor(factory.address, account, interpreter));
-  return withSetup({ kind: "executor", account, ...(guarded && { interpreter }) }, steps);
+  return withSetup({ kind: "executor", account, interpreter }, steps);
 }
 
 function withSetup(wallet: ExecutionWallet, steps: WalletSetup[]): WalletBinding {
@@ -265,9 +213,7 @@ async function walletExecutor(
   client: PublicClient,
   factory: Address,
   wallet: Address,
-  steps: WalletSetup[],
-  guardedInterpreter?: Address,
-  requiresDeployedProxy = false
+  steps: WalletSetup[]
 ): Promise<WalletBinding> {
   const [interpreter, account] = await Promise.all([
     client.readContract({ address: factory, abi: factoryAbi, functionName: "interpreter" }),
@@ -278,18 +224,17 @@ async function walletExecutor(
       args: [wallet],
     }),
   ]);
-  const expectedInterpreter = guardedInterpreter ?? amountFlow;
+  const expectedInterpreter = amountFlow;
   if (interpreter.toLowerCase() !== expectedInterpreter)
     throw new FlashprofitsSetupError("The Flashprofits factory uses a different interpreter.");
   const execution: ExecutionWallet = {
     kind: "executor",
     account,
-    ...(guardedInterpreter && { interpreter: guardedInterpreter }),
+    interpreter: expectedInterpreter,
   };
   const executorCode = await client.getCode({ address: account });
   if (!executorCode || executorCode === "0x") {
     const create = createExecutor(factory, account, expectedInterpreter);
-    if (requiresDeployedProxy) return { kind: "setup", action: steps[0] ?? create };
     return withSetup(execution, [...steps, create]);
   }
   const [owner, executorInterpreter] = await Promise.all([
@@ -310,7 +255,7 @@ export function flashprofitsTransaction(
   inputAmount: bigint,
   nativeExecutionCost: bigint,
   plan: Hex,
-  deadlineBlock?: bigint
+  deadlineBlock: bigint
 ) {
   if (wallet.kind === "delegation")
     return {
@@ -320,8 +265,8 @@ export function flashprofitsTransaction(
         functionName: "transientExecute",
         args: [
           0n,
-          deadlineBlock ?? maxUint256,
-          wallet.interpreter ?? amountFlow,
+          deadlineBlock,
+          wallet.interpreter,
           encodeFunctionData({ abi: amountFlowAbi, functionName: "execute", args: [plan] }),
         ],
       }),

@@ -16,10 +16,7 @@ import {
   type Hex,
 } from "viem";
 
-const [project, mode] = process.argv.slice(2);
-const guarded = mode === "--guarded";
-const sized = mode === "--sized";
-if (!guarded && !sized) throw new Error("Choose --guarded or --sized");
+const [project] = process.argv.slice(2);
 if (!project) throw new Error("Pass the path to a built Flashprofits flashprofits-7702 project");
 
 const revision = execFileSync("git", ["rev-parse", "HEAD"], {
@@ -70,10 +67,7 @@ function deployment(
   constructorArgs: Address[] = [],
   immutables: Record<string, Address | ((address: Address) => Address)> = {}
 ) {
-  const artifactPath =
-    name === "SizedWalletAmountFlowExecutor"
-      ? join(project, "..", "..", "flashprofits-rs", "abi", `${name}.json`)
-      : join(project, "out", source, `${name}.json`);
+  const artifactPath = join(project, "out", source, `${name}.json`);
   const artifact = JSON.parse(readFileSync(artifactPath, "utf8")) as Artifact;
   const inputs = artifact.abi.find((entry) => entry.type === "constructor")?.inputs ?? [];
   if (inputs.length !== constructorArgs.length || inputs.some((input) => input.type !== "address"))
@@ -90,10 +84,7 @@ function deployment(
       ?.nodes?.filter((node) => node.mutability === "immutable") ?? [];
   for (const [id, refs] of Object.entries(artifact.deployedBytecode.immutableReferences ?? {})) {
     const declaration = declarations.find((node) => String(node.id) === id)?.name;
-    const binding =
-      declaration === "ORIGINAL" || declaration === "SIZED_ORIGINAL"
-        ? address
-        : declaration && immutables[declaration];
+    const binding = declaration === "ORIGINAL" ? address : declaration && immutables[declaration];
     const value = typeof binding === "function" ? binding(address) : binding;
     if (!value) throw new Error(`Unknown ${name} immutable declaration ${id}`);
     for (const { start, length } of refs) {
@@ -115,21 +106,13 @@ function deployment(
 }
 
 // Guarded wallet quotes may request the new V4 helper on demand.
-const specs = sized
-  ? ([
-      [
-        "sized_wallet_amount_flow_executor",
-        "SizedWalletAmountFlowExecutor",
-        "sized AmountFlow interpreter",
-      ],
-    ] as const)
-  : ([
-      ["guarded_amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
-      ["callback_swap_borrower", "CallbackSwapBorrower", "swap callback contract"],
-      ["guarded_uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
-    ] as const);
+const specs = [
+  ["guarded_amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
+  ["callback_swap_borrower", "CallbackSwapBorrower", "swap callback contract"],
+  ["guarded_uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
+] as const;
 const sharedContracts = specs.map(([key, name, label]) => {
-  const source = sized ? "AmountFlowExecutor.sol" : `${name}.sol`;
+  const source = `${name}.sol`;
   const spec = deployment(source, name, manifestHex(deployments, `${key}_salt`));
   verifyDeployment(key, spec);
   return { ...spec, label };
@@ -137,9 +120,7 @@ const sharedContracts = specs.map(([key, name, label]) => {
 const [interpreterSpec] = sharedContracts;
 if (!interpreterSpec) throw new Error("AmountFlow interpreter artifact is missing");
 const interpreter = getAddress(interpreterSpec.address);
-const factoryKey = sized
-  ? "sized_wallet_amount_flow_factory"
-  : "guarded_wallet_amount_flow_factory";
+const factoryKey = "guarded_wallet_amount_flow_factory";
 const factorySalt = manifestHex(deployments, `${factoryKey}_salt`);
 const factory = {
   interpreter: interpreter.toLowerCase(),
@@ -155,35 +136,27 @@ const factory = {
 verifyDeployment(factoryKey, factory);
 
 const filepath = fileURLToPath(
-  new URL(
-    sized
-      ? "../packages/api/src/flashprofits-sized-factory.generated.ts"
-      : "../packages/api/src/flashprofits-guarded-factory.generated.ts",
-    import.meta.url
-  )
+  new URL("../packages/api/src/flashprofits-guarded-factory.generated.ts", import.meta.url)
 );
-let delegation = "";
-if (guarded) {
-  const salt = manifestHex(deployments, "flash_account_salt");
-  const account = deployment("FlashAccount.sol", "FlashAccount", salt);
-  verifyDeployment("flash_account", account);
+const salt = manifestHex(deployments, "flash_account_salt");
+const account = deployment("FlashAccount.sol", "FlashAccount", salt);
+verifyDeployment("flash_account", account);
 
-  // The predicted address can be recorded before the new implementation goes live.
-  const activeKey = /^deployed_flash_account\s*=/m.test(deployments)
-    ? "deployed_flash_account"
-    : "flash_account";
-  const activeAddress = manifestHex(deployments, activeKey);
-  const activeHash = manifestHex(deployments, `${activeKey}_runtime_code_hash`);
-  const prediction = {
-    address: account.address.toLowerCase(),
-    salt,
-    codeHash: account.codeHash,
-  };
-  delegation = `export const flashAccount = "${activeAddress}";
+// The predicted address can be recorded before the new implementation goes live.
+const activeKey = /^deployed_flash_account\s*=/m.test(deployments)
+  ? "deployed_flash_account"
+  : "flash_account";
+const activeAddress = manifestHex(deployments, activeKey);
+const activeHash = manifestHex(deployments, `${activeKey}_runtime_code_hash`);
+const prediction = {
+  address: account.address.toLowerCase(),
+  salt,
+  codeHash: account.codeHash,
+};
+const delegation = `export const flashAccount = "${activeAddress}";
 export const flashAccountHash = "${activeHash}";
 export const flashAccountDeployment = ${JSON.stringify(prediction, null, 2)} as const;
 `;
-}
 const source = `// Generated from Flashprofits ${revision} by scripts/generate-flashprofits-wallet-factory.ts.
 ${delegation}export const walletFactory = ${JSON.stringify(factory, null, 2)} as const;
 export const sharedContracts = ${JSON.stringify(sharedContracts, null, 2)} as const;

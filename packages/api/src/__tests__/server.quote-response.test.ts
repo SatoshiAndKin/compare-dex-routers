@@ -431,6 +431,7 @@ describe("unified quote contract", () => {
         interpreter: TO,
       });
       const simulation = await import("../flashprofits-simulation.js");
+      vi.spyOn(wallet, "flashprofitsRouteSetups").mockResolvedValue([]);
       vi.spyOn(simulation, "simulateFlashprofitsTrade").mockImplementation(
         async ({ inputAmount }) => {
           if (electricFails && inputAmount === 1_005_000n)
@@ -500,6 +501,7 @@ describe("unified quote contract", () => {
                   execution: {
                     account: ROUTER,
                     plan: "0x04",
+                    requiredContracts: [TO],
                     nativeExecutionCost: "0",
                     approvals: [],
                   },
@@ -535,6 +537,7 @@ describe("unified quote contract", () => {
     vi.stubEnv("FLASHPROFITS_BASE_URL", base);
     const wallet = await import("../flashprofits-wallet.js");
     const simulation = await import("../flashprofits-simulation.js");
+    vi.spyOn(wallet, "flashprofitsRouteSetups").mockResolvedValue([]);
     const setup = {
       to: TO,
       data: "0x1234",
@@ -543,7 +546,7 @@ describe("unified quote contract", () => {
     vi.spyOn(wallet, "flashprofitsWallet").mockResolvedValue({
       kind: "setup",
       action: setup,
-      planned: { wallet: { kind: "executor", account: ROUTER }, steps: [setup] },
+      planned: { wallet: { kind: "executor", account: ROUTER, interpreter: TO }, steps: [setup] },
     });
     const simulate = vi.spyOn(simulation, "simulateFlashprofitsTrade").mockResolvedValue({
       effects: `0x${"a".repeat(64)}`,
@@ -573,7 +576,14 @@ describe("unified quote contract", () => {
             nodes: [{ token: FROM }, { token: WETH }],
             legs: [{ inputToken: FROM, outputToken: WETH, inputAmount: "1000000", source: "pool" }],
             walletExecution: { kind: "amountFlow", routeId },
-            execution: { account: ROUTER, plan: "0x12", nativeExecutionCost: "0", approvals: [] },
+            deadlineBlock: 103,
+            execution: {
+              account: ROUTER,
+              plan: "0x04",
+              nativeExecutionCost: "0",
+              approvals: [],
+              requiredContracts: [TO],
+            },
           },
         },
         direct: { status: "unavailable", reason: "No route" },
