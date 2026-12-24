@@ -151,10 +151,15 @@ test("both token dropdowns filter immediately from the selected label", async ({
     await page.keyboard.type(query);
     await expect(input).toHaveValue(query);
     await expect(list.getByRole("option")).toHaveCount(1);
+    await expect(
+      list.locator(".autocomplete-identity > .autocomplete-symbol:first-child")
+    ).toHaveText(symbol);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await expect(input).toHaveValue(symbol);
     await expect(list).toBeHidden();
+    const field = page.locator(".token-input-field").filter({ has: input });
+    await expect(field.locator(".token-name:first-child")).toBeVisible();
   }
 
   const input = page.getByRole("combobox", { name: "To token" });

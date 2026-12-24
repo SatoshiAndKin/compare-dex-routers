@@ -10,6 +10,7 @@
   import { blockedTokenMessage, tokenListStore } from "../stores/tokenListStore.svelte.js";
   import UnrecognizedTokenModal from "./UnrecognizedTokenModal.svelte";
   import InfoPopover from "./InfoPopover.svelte";
+  import TokenLogo from "./TokenLogo.svelte";
   import DisclosureChevron from "./DisclosureChevron.svelte";
   import DropdownPanel from "./DropdownPanel.svelte";
   import { flushSync, onMount } from "svelte";
@@ -378,18 +379,7 @@
 
 <div class="token-input-wrapper" bind:this={containerEl}>
   <label class="token-input-field">
-    {#if currentToken?.logoURI}
-      <img
-        class="token-icon-selected"
-        src={currentToken.logoURI}
-        alt=""
-        onerror={(e) => {
-          (e.currentTarget as HTMLImageElement).style.visibility = "hidden";
-        }}
-      />
-    {:else}
-      <span class="token-icon-selected" aria-hidden="true">{currentToken?.symbol?.[0] ?? ""}</span>
-    {/if}
+    <TokenLogo src={currentToken?.logoURI} />
     <div class="token-name">
       <input
         bind:this={inputEl}
@@ -506,19 +496,7 @@
         <div class="autocomplete-meta">
           <div class="autocomplete-title" use:fitTokenTitle={hasName}>
             <span class="autocomplete-identity">
-              {#if token.logoURI}
-                <img
-                  class="autocomplete-logo"
-                  src={token.logoURI}
-                  alt=""
-                  loading="lazy"
-                  onerror={(e) => {
-                    (e.target as HTMLImageElement).style.visibility = "hidden";
-                  }}
-                />
-              {:else}
-                <span class="autocomplete-logo autocomplete-logo-placeholder"></span>
-              {/if}
+              <TokenLogo src={token.logoURI} lazy />
               <span class="autocomplete-symbol">{token.symbol}</span>
             </span>
             {#if hasName}
@@ -624,6 +602,7 @@
 
   .token-input-field {
     display: flex;
+    gap: var(--control-gap);
     align-items: center;
     min-width: 0;
     margin: 0;
@@ -637,21 +616,6 @@
     text-transform: none;
   }
 
-  .token-icon-selected {
-    width: 1rem;
-    height: 1rem;
-    border-radius: 50%;
-    object-fit: cover;
-    flex-shrink: 0;
-  }
-  span.token-icon-selected {
-    display: grid;
-    place-items: center;
-    background: var(--icon-bg);
-    color: var(--text-muted);
-    font-size: 0.625rem;
-    font-weight: 700;
-  }
   .token-name {
     display: grid;
     flex: 1;
@@ -667,7 +631,6 @@
     -webkit-line-clamp: 2;
     line-clamp: 2;
     align-self: center;
-    padding-inline-start: 0.25rem;
     overflow: hidden;
     overflow-wrap: anywhere;
     pointer-events: none;
@@ -687,7 +650,7 @@
     visibility: hidden;
   }
   .token-input-field .token-input {
-    padding: 0.25rem 0 0.25rem 0.25rem;
+    padding: 0.25rem 0;
     border: none;
     background: transparent;
     color: var(--text, #000);
@@ -739,19 +702,6 @@
     outline-offset: -2px;
   }
 
-  .autocomplete-logo {
-    align-self: center;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    object-fit: cover;
-    flex-shrink: 0;
-  }
-
-  .autocomplete-logo-placeholder {
-    background: var(--icon-bg, #e0e0e0);
-  }
-
   .autocomplete-meta {
     min-width: 0;
     flex: 1;
@@ -783,6 +733,7 @@
   }
 
   .autocomplete-identity {
+    --token-icon-size: 20px;
     display: inline-flex;
     align-items: baseline;
     gap: 0.375rem;

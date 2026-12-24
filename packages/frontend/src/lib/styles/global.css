@@ -1043,54 +1043,6 @@ button:focus {
   margin-top: 0.25rem;
   padding-left: 0.25rem;
 }
-.autocomplete-logo {
-  width: 18px;
-  height: 18px;
-  object-fit: cover;
-  background: var(--icon-bg);
-  flex-shrink: 0;
-}
-
-/* Token Input Wrapper - for icon display */
-.token-input-wrapper {
-  position: relative;
-  width: 100%;
-}
-.token-input-wrapper input {
-  width: 100%;
-  padding-left: calc(1em + 0.875rem); /* Make room for 1em icon + margin */
-}
-.token-input-wrapper.no-icon input {
-  padding-left: 0.5rem; /* Standard padding when no icon */
-}
-.token-input-icon {
-  position: absolute;
-  left: 0.5rem;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 1em;
-  height: 1em;
-  object-fit: cover;
-  background: var(--icon-bg);
-  border-radius: 50%;
-  pointer-events: none; /* Don't interfere with input clicks */
-}
-.token-input-wrapper.no-icon .token-input-icon {
-  display: none;
-}
-
-/* Result Token Icon - small icon next to token symbols in results */
-.result-token-icon {
-  width: 1em;
-  height: 1em;
-  object-fit: cover;
-  background: var(--icon-bg);
-  border-radius: 50%;
-  vertical-align: middle;
-  margin-right: 0.25rem;
-  flex-shrink: 0;
-}
-
 /* Results Section - Inline below form */
 #result {
   display: none;

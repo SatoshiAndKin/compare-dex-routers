@@ -359,6 +359,21 @@ test("keeps token logos and removes the gap when an image fails", async ({ page 
   await expectCompactSymbol(amounts);
   await page.getByRole("button", { name: "Exact Output" }).click();
   await expect(amounts.locator("img")).toBeVisible();
+
+  await page.getByRole("combobox", { name: "From token" }).click();
+  const usdc = page.getByRole("option", { name: /USDC/ });
+  await expect(usdc.locator("img")).toBeVisible();
+  await usdc.click();
+  await expect(page.locator(".token-input-field").first().locator("img")).toBeVisible();
+
+  await page.getByRole("combobox", { name: "To token" }).click();
+  const usdt = page.getByRole("option", { name: /USDT/ });
+  await expect(usdt.locator("img")).toHaveAttribute("hidden", "");
+  await usdt.click();
+  await expect(page.locator(".token-input-field").last().locator("img")).toHaveAttribute(
+    "hidden",
+    ""
+  );
 });
 
 async function expectVenuePrices(venue: Locator) {
