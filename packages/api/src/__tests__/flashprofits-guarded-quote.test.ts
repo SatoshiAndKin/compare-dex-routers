@@ -47,13 +47,13 @@ function mockQuote(overrides: Record<string, unknown> = {}, velora = false) {
       blockNumber: 100,
       blockHash: `0x${"ab".repeat(32)}`,
       routers: [
-        { id: "electric", name: "Flashprofits HiGHS" },
-        { id: "direct", name: "Flashprofits Direct" },
-        ...(velora ? [{ id: "velora", name: "velora" }] : []),
+        { id: "amount-flow-highs", name: "Flashprofits HiGHS" },
+        { id: "single-hop-direct", name: "Flashprofits Direct" },
+        ...(velora ? [{ id: "velora-buy", name: "velora" }] : []),
       ],
-      electric: velora ? unavailable : quoted,
-      direct: unavailable,
-      ...(velora && { velora: quoted }),
+      "amount-flow-highs": velora ? unavailable : quoted,
+      "single-hop-direct": unavailable,
+      ...(velora && { "velora-buy": quoted }),
     })
   );
   vi.stubGlobal("fetch", fetch);
@@ -222,14 +222,14 @@ it.each([
       expect(url.searchParams.get("executeRoute")).toBe(routeId);
       const first = await initialFetch(value);
       const response = await first.json();
-      response.electric.route.execution = {
+      response["amount-flow-highs"].route.execution = {
         account: proxy,
         plan: "0x04",
         nativeExecutionCost: "0",
         approvals: [],
         requiredContracts: [mismatched ? output : venue],
       };
-      response.electric.route.deadlineBlock = 103;
+      response["amount-flow-highs"].route.deadlineBlock = 103;
       return Response.json(response);
     });
     vi.stubGlobal("fetch", fetch);
@@ -276,9 +276,9 @@ it.each(["retiredHead", "stagedRouteUnavailable"])(
       if (fetch.mock.calls.length === 1) return response;
       const fresh = await response.json();
       fresh.blockHash = `0x${"cd".repeat(32)}`;
-      fresh.electric.route.inputAmount = "202";
-      fresh.electric.route.maxInputAmount = "204";
-      fresh.electric.route.execution = {
+      fresh["amount-flow-highs"].route.inputAmount = "202";
+      fresh["amount-flow-highs"].route.maxInputAmount = "204";
+      fresh["amount-flow-highs"].route.execution = {
         account: proxy,
         plan: "0x04",
         nativeExecutionCost: "0",
@@ -332,7 +332,7 @@ it("binds and simulates alternatives from the refreshed staged quote", async () 
     const fresh = await response.json();
     fresh.blockNumber = 101;
     fresh.blockHash = freshHead;
-    const route = fresh.electric.route;
+    const route = fresh["amount-flow-highs"].route;
     const alternative = {
       ...route,
       inputAmount: "202",
@@ -343,7 +343,7 @@ it("binds and simulates alternatives from the refreshed staged quote", async () 
       expect(stagedHead).toBe(freshHead);
       const stagedRoute = url.searchParams.get("executeRoute");
       expect([routeId, alternativeId]).toContain(stagedRoute);
-      fresh.electric.route = {
+      fresh["amount-flow-highs"].route = {
         ...(stagedRoute === alternativeId ? alternative : route),
         execution,
       };
@@ -580,8 +580,8 @@ it.each(["0x04", "0x03"])(
       expect(url.searchParams.get("quoteBlockHash")).toBe(oldHead);
       expect(url.searchParams.get("executionAccount")).toBe(proxy);
       const bound = await response.json();
-      delete bound.electric.route.walletExecution;
-      bound.electric.route.execution = {
+      delete bound["amount-flow-highs"].route.walletExecution;
+      bound["amount-flow-highs"].route.execution = {
         account: proxy,
         plan,
         nativeExecutionCost: "0",

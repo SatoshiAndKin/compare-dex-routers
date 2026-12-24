@@ -140,8 +140,8 @@ afterEach(async () => {
 });
 
 const flashprofitsRouters = [
-  { id: "electric", name: "Flashprofits HiGHS" },
-  { id: "direct", name: "Flashprofits Direct" },
+  { id: "amount-flow-highs", name: "Flashprofits HiGHS" },
+  { id: "single-hop-direct", name: "Flashprofits Direct" },
 ];
 
 describe("unified quote contract", () => {
@@ -327,6 +327,7 @@ describe("unified quote contract", () => {
     [5, undefined],
     [8, undefined],
     [3, "Flashprofits HiGHS"],
+    [3, "Flashprofits Direct"],
     [3, "Future Routing"],
   ] as const)(
     "ranks Flashprofits preview with maxHops=%s and provider=%s",
@@ -349,11 +350,11 @@ describe("unified quote contract", () => {
         });
         return Response.json({
           blockNumber: 100,
-          routers: [...flashprofitsRouters, { id: "future", name: "Future Routing" }],
+          routers: [...flashprofitsRouters, { id: "future-routing", name: "Future Routing" }],
           blockHash: `0x${"a".repeat(64)}`,
-          direct: quoted("1100000000000000000", "direct pool"),
-          electric: quoted("1200000000000000000", "split pool"),
-          future: quoted("1000000000000000000", "split pool"),
+          "single-hop-direct": quoted("1100000000000000000", "direct pool"),
+          "amount-flow-highs": quoted("1200000000000000000", "split pool"),
+          "future-routing": quoted("1000000000000000000", "split pool"),
         });
       });
       const original = globalThis.fetch;
@@ -380,7 +381,15 @@ describe("unified quote contract", () => {
       }
       expect(result.quotes[0]).toMatchObject({
         execution: null,
-        route: { edges: [{ source: FROM, target: TO, key: "split pool" }] },
+        route: {
+          edges: [
+            {
+              source: FROM,
+              target: TO,
+              key: provider === "Flashprofits Direct" ? "direct pool" : "split pool",
+            },
+          ],
+        },
       });
     }
   );
@@ -400,8 +409,8 @@ describe("unified quote contract", () => {
         blockNumber: 100,
         routers: flashprofitsRouters,
         blockHash: `0x${"a".repeat(64)}`,
-        direct: { status: "unavailable", reason: "No single-hop route" },
-        electric: noRoute,
+        "single-hop-direct": { status: "unavailable", reason: "No single-hop route" },
+        "amount-flow-highs": noRoute,
       });
     });
     const original = globalThis.fetch;
@@ -420,8 +429,8 @@ describe("unified quote contract", () => {
   });
 
   it.each([false, true])(
-    "ranks Exact Output by verified debit and retains the cap when the Electric simulation fails: %s",
-    async (electricFails) => {
+    "ranks Exact Output by verified debit and retains the cap when the HiGHS simulation fails: %s",
+    async (highsFails) => {
       const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
       vi.stubEnv("FLASHPROFITS_BASE_URL", base);
       const wallet = await import("../flashprofits-wallet.js");
@@ -434,8 +443,7 @@ describe("unified quote contract", () => {
       vi.spyOn(wallet, "flashprofitsRouteSetups").mockResolvedValue([]);
       vi.spyOn(simulation, "simulateFlashprofitsTrade").mockImplementation(
         async ({ inputAmount }) => {
-          if (electricFails && inputAmount === 1_005_000n)
-            throw new Error("Electric swap reverted");
+          if (highsFails && inputAmount === 1_005_000n) throw new Error("HiGHS swap reverted");
           return {
             effects: "0x",
             gas: 60_000n,
@@ -459,7 +467,7 @@ describe("unified quote contract", () => {
         nodes: [{ token: FROM }, { token: WETH }],
         legs: [{ inputToken: FROM, outputToken: WETH, inputAmount, source: "pool" }],
       });
-      const electric = {
+      const highs = {
         ...route("1000000", "1005000"),
         walletExecution: { kind: "amountFlow", routeId },
       };
@@ -493,10 +501,10 @@ describe("unified quote contract", () => {
             blockNumber: 100,
             routers: flashprofitsRouters,
             blockHash,
-            electric: {
+            "amount-flow-highs": {
               status: "quoted",
               route: {
-                ...electric,
+                ...highs,
                 ...(followUp && {
                   execution: {
                     account: ROUTER,
@@ -508,8 +516,7 @@ describe("unified quote contract", () => {
                 }),
               },
             },
-            direct: { status: "quoted", route: direct },
-            velora: { status: "unavailable", reason: "No route" },
+            "single-hop-direct": { status: "quoted", route: direct },
           })
         );
       });
@@ -521,7 +528,7 @@ describe("unified quote contract", () => {
         input_amount_raw: "1002000",
         max_input_amount_raw: "1006005",
       });
-      if (electricFails) {
+      if (highsFails) {
         expect(
           result.quotes.find(({ provider }) => provider === "Flashprofits HiGHS")
         ).toMatchObject({
@@ -568,7 +575,7 @@ describe("unified quote contract", () => {
         blockNumber: 100,
         routers: flashprofitsRouters,
         blockHash: `0x${"a".repeat(64)}`,
-        electric: {
+        "amount-flow-highs": {
           status: "quoted",
           route: {
             inputAmount: "1000000",
@@ -586,7 +593,7 @@ describe("unified quote contract", () => {
             },
           },
         },
-        direct: { status: "unavailable", reason: "No route" },
+        "single-hop-direct": { status: "unavailable", reason: "No route" },
       });
     });
     const original = globalThis.fetch;
@@ -655,8 +662,8 @@ describe("unified quote contract", () => {
               blockNumber: 100,
               routers: flashprofitsRouters,
               blockHash: `0x${"a".repeat(64)}`,
-              electric: route,
-              direct: route,
+              "amount-flow-highs": route,
+              "single-hop-direct": route,
             })
           )
         : original(input, init)
@@ -1215,8 +1222,8 @@ describe("unified quote contract", () => {
         blockNumber: 100,
         routers: flashprofitsRouters,
         blockHash: `0x${"a".repeat(64)}`,
-        electric: { status: "unavailable", reason: "No route" },
-        direct: {
+        "amount-flow-highs": { status: "unavailable", reason: "No route" },
+        "single-hop-direct": {
           status: "quoted",
           route: {
             inputAmount: "1000001",

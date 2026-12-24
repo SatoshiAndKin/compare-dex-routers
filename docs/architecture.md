@@ -214,10 +214,16 @@ and transaction data for general trading. CDR consumes that wallet quote service
 It simulates the wallet transaction, and the user signs it. Flashprofits runs
 its own arbitrage pipeline separately, with its own funding and settlement.
 
-The Flashprofits API returns the `electric` and `direct` fields separately.
-CDR displays them as Flashprofits HiGHS and Flashprofits Direct. The API
-supplies their execution plans. Direct describes the quote's route shape. The execution payload identifies
-how the wallet transaction runs.
+Flashprofits lists router IDs and display names in `routers`. CDR reads
+each result by its ID and uses its display name for provider selection.
+The router ID identifies the search. The route's `walletExecution.kind`
+determines how the wallet executes the trade.
+
+| Flashprofits result field | CDR provider | Search |
+| --- | --- | --- |
+| `amount-flow-highs` | Flashprofits HiGHS | Routes within the requested hop limit |
+| `single-hop-direct` | Flashprofits Direct | One hop |
+| `velora-buy` | velora | Exact output with `provider=velora` |
 
 For wallet quotes, CDR requests execution
 classification before resolving any proxy. A venue-direct response is
