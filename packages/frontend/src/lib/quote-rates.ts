@@ -40,3 +40,14 @@ export function formatQuoteRates(
       ]
     : null;
 }
+
+/** Compare against a nonzero baseline, without rounding token amounts first. */
+export function formatPriceDifference(amount: bigint, baseline: bigint): string {
+  const deviation = amount > baseline ? amount - baseline : baseline - amount;
+  const divisor = baseline < 0n ? -baseline : baseline;
+  if (deviation === 0n) return "0%";
+  const scaled = deviation * 10_000n;
+  if (scaled < divisor) return "<0.01%";
+  const basisPoints = (scaled + divisor / 2n) / divisor;
+  return `${formatUnits(basisPoints, 2)}%`;
+}

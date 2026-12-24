@@ -2,8 +2,16 @@
   import type { Quote, QuoteResponse } from "../stores/comparisonStore.svelte.js";
   import { quoteCostFields } from "../quote-costs.js";
   import { walletStore } from "../stores/walletStore.svelte.js";
-  let { quote, basis }: { quote: Quote; basis: QuoteResponse["recommendation_basis"] } = $props();
-  const fields = $derived(quoteCostFields(quote, basis, walletStore.isConnected));
+  let {
+    quote,
+    basis,
+    providerCard = false,
+  }: {
+    quote: Quote;
+    basis: QuoteResponse["recommendation_basis"];
+    providerCard?: boolean;
+  } = $props();
+  const fields = $derived(quoteCostFields(quote, basis, walletStore.isConnected, providerCard));
 </script>
 
 {#if fields.length}

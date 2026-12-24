@@ -8,7 +8,7 @@
   import { preferencesStore } from "../stores/preferencesStore.svelte.js";
   import { walletStore } from "../stores/walletStore.svelte.js";
   import { settingsStore } from "../stores/settingsStore.svelte.js";
-  import { formatQuoteRates } from "../quote-rates.js";
+  import { formatPriceDifference, formatQuoteRates } from "../quote-rates.js";
   import QuoteWalletButton from "./QuoteWalletButton.svelte";
   import QuoteRefresh from "./QuoteRefresh.svelte";
   import InfoPopover from "./InfoPopover.svelte";
@@ -236,12 +236,6 @@
         )
       : null
   );
-
-  function formatPriceDifference(amount: bigint, baseline: bigint): string {
-    const deviation = amount > baseline ? amount - baseline : baseline - amount;
-    const basisPoints = (deviation * 10_000n + baseline / 2n) / baseline;
-    return basisPoints === 0n ? "<0.01%" : `${formatUnits(basisPoints, 2)}%`;
-  }
 
   const comparison = $derived.by(() => {
     const [dex, nextDex] = stale ? [] : rankedDex;

@@ -1,4 +1,5 @@
 import { test, expect, type Locator } from "@playwright/test";
+import { formatUnits, parseUnits } from "viem";
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
 import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
@@ -69,6 +70,57 @@ test("explains and skips positive-slippage routers using the saved browser prefe
   await expect(page.getByRole("group", { name: "Quote from nordstern" })).toBeVisible();
 });
 
+test("shows compact provider headings, stars and price gaps", async ({ page, isMobile }, info) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await fixture(page, ({ quotes }) => {
+    const [best, second] = quotes;
+    if (!best || !second) throw new Error("Expected two provider quotes");
+    best.output_amount = "6.530953608172680278";
+    best.output_amount_raw = "6530953608172680278";
+    second.output_amount = "6.530597679170389473";
+    second.output_amount_raw = "6530597679170389473";
+    second.provider = "Flashprofits HiGHS";
+    for (const quote of quotes) {
+      quote.trade_value_usd = quote.output_amount;
+      quote.approval_gas_used = null;
+      quote.approval_gas_cost_native = null;
+    }
+  });
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  await page.getByText(/Provider results and failures/).click();
+  const best = page.getByRole("article", { name: "0x" });
+  const second = page.getByRole("article", { name: "Flashprofits HiGHS" });
+  const heading = best.getByRole("heading", { name: "0x" });
+  const warning = best.getByRole("button", { name: "0x: may keep positive slippage" });
+  await expect(heading).toBeVisible();
+  const [nameBounds, warningBounds] = await Promise.all([
+    heading.boundingBox(),
+    warning.boundingBox(),
+  ]);
+  if (!nameBounds || !warningBounds) throw new Error("Expected the router heading and warning");
+  const warningGap = warningBounds.x - (nameBounds.x + nameBounds.width);
+  expect(warningGap).toBeGreaterThanOrEqual(0);
+  expect(warningGap).toBeLessThan(10);
+  expect(warningBounds.width).toBe(44);
+  await expect(best.getByRole("img", { name: "Best quoted price" })).toBeVisible();
+  await expect(best).toContainText("<0.01% (<$0.01) ahead of Flashprofits HiGHS");
+  await expect(second).toContainText("<0.01% (<$0.01) behind 0x");
+  await expect(second).toContainText("Gas cost: Requires simulation");
+  await expect(second).toContainText("6.530597679170389473 USDT");
+  for (const card of [best, second]) {
+    expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  }
+  await page
+    .locator("details.provider-list")
+    .screenshot({ path: info.outputPath("providers.png") });
+  await second.getByRole("button", { name: "Select Flashprofits HiGHS" }).click();
+  await expect(second.getByRole("button")).toHaveAttribute("aria-pressed", "true");
+  await warning.click();
+  await expect(warning).toHaveAttribute("aria-expanded", "true");
+  await expect(second.getByRole("button")).toHaveAttribute("aria-pressed", "true");
+});
+
 test("offers one wallet action per preview section without changing the selected route", async ({
   page,
   isMobile,
@@ -121,12 +173,32 @@ test("offers one wallet action per preview section without changing the selected
 });
 
 for (const wallet of ["preview", "approved", "needs approval"]) {
-  test(`keeps ${wallet} quotes in place while refreshing`, async ({ page }) => {
+  test(`keeps ${wallet} quotes in place while refreshing`, async ({ page }, info) => {
     const connected = wallet !== "preview";
     const approved = wallet === "approved";
     const approve = page.locator(".approve-btn");
     const swap = page.getByRole("button", { name: "Execute swap" });
-    await fixture(page);
+    await fixture(page, (comparison) => {
+      if (!approved) return;
+      // Value the illustrated USDT output at $1 per token and ETH at $2,000.
+      const nativePerUsdt = parseUnits("0.0005", 18);
+      if (comparison.recommendation_basis === "gas_adjusted") {
+        comparison.gas_adjusted_rate = {
+          native_raw_per_token: nativePerUsdt.toString(),
+          native_decimals: 18,
+          token_decimals: 6,
+        };
+      }
+      for (const quote of comparison.quotes) {
+        quote.trade_value_usd = quote.output_amount;
+        const outputNative = (BigInt(quote.output_amount_raw) * nativePerUsdt) / 1_000_000n;
+        quote.trade_value_native = formatUnits(outputNative, 18);
+        if (quote.gas_cost_native === null) continue;
+        const net = outputNative - parseUnits(quote.gas_cost_native, 18);
+        quote.net_value_native = formatUnits(net, 18);
+        quote.net_value_usd = formatUnits(net * 2_000n, 18);
+      }
+    });
     if (connected) {
       await installWallet(page, 1, SENDER, async (method, params) => {
         if (method === "eth_call")
@@ -167,8 +239,21 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
       await expect(approved ? swap : approve).toBeEnabled();
       await expect(page.locator(".quote-refresh-spinner")).toHaveCount(0);
     }
+    if (approved) {
+      await expect(providers.getByRole("article").getByRole("heading")).toHaveText(["curve", "0x"]);
+      const selected = providers.getByRole("article", { name: "curve" });
+      await expect(selected.getByRole("img", { name: "Best simulated route" })).toBeVisible();
+      await expect(selected).toContainText("0.03% ($0.03) ahead of 0x");
+      await expect(selected).toContainText("Simulated output value: $99.98");
+      await expect(selected).toContainText("Estimated gas cost: $4.80 (0.0024 ETH)");
+      await expect(selected).toContainText("Estimated output value after gas: $95.18");
+      await expect(providers.getByRole("article", { name: "0x" })).toContainText(
+        "Simulated output value: $99.95"
+      );
+      await providers.screenshot({ path: info.outputPath("simulated-providers.png") });
+    }
     const buttonPositions = () =>
-      page.locator(".approve-btn, .swap-btn").evaluateAll((buttons) =>
+      page.locator(".approve-btn, .swap-btn, .select-provider").evaluateAll((buttons) =>
         buttons.map((button) => {
           const { x, y, width, height } = button.getBoundingClientRect();
           return { x: x + window.scrollX, y: y + window.scrollY, width, height };
@@ -207,11 +292,11 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
         await expect(spinner).toBeVisible();
         await expect(spinner).toHaveCSS("animation-name", "spin");
       }
-      expect(await buttonPositions()).toEqual(beforeButtons);
       await expect(page.locator(".quote-card")).toContainText(
         "Simulation passed. Wallet checks required."
       );
     }
+    expect(await buttonPositions()).toEqual(beforeButtons);
     expect(await position()).toEqual(before);
     release.resolve(true);
     await expect(timer).toHaveText(/^\d+s ago$/);
@@ -221,7 +306,7 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
       await expect(approved ? approve : swap).toBeDisabled();
     }
     await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Select curve" })).toContainText("200 USDC");
+    await expect(page.getByRole("article", { name: "curve" })).toContainText("200 USDC");
     await expect(providers).toHaveAttribute("open", "");
   });
 }
@@ -406,7 +491,7 @@ for (const mode of ["exactIn", "exactOut"] as const) {
     const value = mode === "exactIn" ? "$994.00" : "$1,006.00";
     await expect(page.locator(".quote-card .quote-costs")).toContainText(`${label}: ${value}`);
     for (const provider of ["0x", "curve"]) {
-      const row = page.getByRole("button", { name: `Select ${provider}` });
+      const row = page.getByRole("article", { name: provider });
       await expect(row).toContainText(
         `Estimated gas cost: ${provider === "curve" ? "$6.00" : "$4.80"}`
       );
@@ -435,7 +520,7 @@ for (const mode of ["exactIn", "exactOut"] as const) {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: /Details/ }).click();
     await expect(page.getByText(new RegExp(label))).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Select curve" })).toContainText(
+    await expect(page.getByRole("article", { name: "curve" })).toContainText(
       "Estimated gas cost (excluded from ranking): $6.00"
     );
     expect(
@@ -492,7 +577,7 @@ test("keeps unfunded provider prices visible until a funded refresh can simulate
   await expect(page.locator(".quote-results")).toHaveAttribute("aria-busy", "false");
   await page.locator("details.provider-list summary").click();
   await expect(page.locator("details.provider-list")).not.toContainText("Connect wallet");
-  await expect(page.getByRole("button", { name: "Select curve" })).toContainText("Not simulated.");
+  await expect(page.getByRole("article", { name: "curve" })).toContainText("Not simulated.");
   const position = () =>
     card.evaluate((element) => {
       const rect = element.getBoundingClientRect();
@@ -515,7 +600,7 @@ test("keeps unfunded provider prices visible until a funded refresh can simulate
   release.resolve(true);
   await expect(card).toContainText("Simulation passed. Wallet checks required.");
   await expect(page.getByRole("button", { name: "Execute swap" })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Select curve" })).toContainText(
+  await expect(page.getByRole("article", { name: "curve" })).toContainText(
     "Simulation passed. Wallet checks required."
   );
   expect(sends).toBe(0);
@@ -654,10 +739,10 @@ test("shows the automatic access-list choice and keeps swap controls in place du
   await expect(route.getByText("8000 saved", { exact: true })).toBeVisible();
   await expect(route.getByText("Access list", { exact: true })).toBeVisible();
   await page.getByText(/Provider results and failures/).click();
-  await expect(page.getByRole("button", { name: "Select 0x" })).toContainText(
+  await expect(page.getByRole("article", { name: "0x" })).toContainText(
     "Gas without access list 180000 · with access list 172000"
   );
-  await expect(page.getByRole("button", { name: "Select curve" })).toContainText(
+  await expect(page.getByRole("article", { name: "curve" })).toContainText(
     "Access-list comparison unavailable"
   );
 });
