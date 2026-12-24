@@ -1,9 +1,9 @@
-import { makeQuote, FROM, TO } from "./quote-fixture.js";
-import { render, fireEvent } from "@testing-library/svelte";
-import { describe, it, expect } from "vitest";
+import { makeQuote, FROM, TO, ROUTER } from "./quote-fixture.js";
+import { render } from "@testing-library/svelte";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import QuoteDetails from "../lib/components/QuoteDetails.svelte";
 
-const mockSpandexQuote = makeQuote();
+import { preferencesStore } from "../lib/stores/preferencesStore.svelte.js";
 
 const mockCurveQuote = makeQuote({
   provider: "curve",
@@ -27,140 +27,79 @@ const mockCurveQuote = makeQuote({
   },
 });
 
+const pool = "0x0000000000000000000000000000000000000001";
+const spender = "0x3333333333333333333333333333333333333333";
+const executor = "0x4444444444444444444444444444444444444444";
+
+afterEach(() => vi.restoreAllMocks());
+
 describe("QuoteDetails", () => {
-  it("is hidden by default — details content not shown", () => {
-    const { container } = render(QuoteDetails, {
-      props: { quote: mockSpandexQuote },
+  it("shows full explorer links for tokens, the router, spender and the pool", () => {
+    const quote = makeQuote({
+      ...mockCurveQuote,
+      execution: {
+        to: ROUTER,
+        data: "0xabcdef",
+        value: "0",
+        approval: { token: FROM, spender },
+      },
     });
-    const detailsContent = container.querySelector(".details-content");
-    expect(detailsContent).toBeNull();
+    const view = render(QuoteDetails, { props: { quote } });
+    for (const address of [FROM, TO, ROUTER, pool, spender]) {
+      const link = view.getByRole("link", { name: address });
+      expect(link).toHaveAttribute("href", `https://etherscan.io/address/${address}`);
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    }
+    expect(view.getByText("USDC → USDT · Pool 1")).toBeVisible();
+    expect(view.getByText("Approval spender")).toBeVisible();
+    expect(view.getByText("Sell · USDC · Approval token")).toBeVisible();
+    expect(view.queryByText("0xabcdef")).toBeNull();
+    expect(view.queryByText("100000000")).toBeNull();
   });
 
-  it("shows details content after toggle button is clicked", async () => {
-    const { container, getByText } = render(QuoteDetails, {
-      props: { quote: mockSpandexQuote },
+  it("uses the quote chain and the configured explorer for wallet setup contracts", () => {
+    const preferences = vi
+      .spyOn(preferencesStore, "getExplorerUrl")
+      .mockReturnValue("https://explorer.example");
+    const quote = makeQuote({
+      chainId: 8453,
+      execution: null,
+      wallet_setup: {
+        to: ROUTER,
+        data: "0x1234",
+        contract: { kind: "executor", address: executor, interpreter: spender },
+      },
     });
-
-    const toggle = getByText(/Details/);
-    await fireEvent.click(toggle);
-
-    const detailsContent = container.querySelector(".details-content");
-    expect(detailsContent).not.toBeNull();
+    const view = render(QuoteDetails, { props: { quote } });
+    expect(preferences).toHaveBeenCalledWith(8453);
+    for (const address of [ROUTER, executor, spender]) {
+      expect(view.getByRole("link", { name: address })).toHaveAttribute(
+        "href",
+        `https://explorer.example/address/${address}`
+      );
+    }
   });
 
-  it("collapses details when toggle is clicked again", async () => {
-    const { container, getByText } = render(QuoteDetails, {
-      props: { quote: mockSpandexQuote },
+  it("keeps native assets and unknown chains readable without broken links", () => {
+    const quote = makeQuote({
+      chainId: 999999,
+      from: "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE",
+      from_symbol: "ETH",
+      execution: null,
     });
-
-    const toggle = getByText(/Details/);
-    await fireEvent.click(toggle);
-    await fireEvent.click(toggle);
-
-    const detailsContent = container.querySelector(".details-content");
-    expect(detailsContent).toBeNull();
+    const view = render(QuoteDetails, { props: { quote } });
+    expect(view.getByText("Native token")).toBeVisible();
+    expect(view.getByText(TO)).toBeVisible();
+    expect(view.queryByRole("link")).toBeNull();
   });
 
-  it("displays FULL router address — never truncated", async () => {
-    const { container, getByText } = render(QuoteDetails, {
-      props: { quote: mockSpandexQuote },
+  it("shows the quoted and simulated amounts only when they differ", () => {
+    const view = render(QuoteDetails, {
+      props: { quote: makeQuote({ quoted_output_amount: "100" }) },
     });
-
-    await fireEvent.click(getByText(/Details/));
-
-    const fullAddress = "0xdef1c0ded9bec7f1a1670819833240f027b25eff";
-    const addressElements = container.querySelectorAll(".detail-value.mono");
-    const found = Array.from(addressElements).some((el) => el.textContent?.includes(fullAddress));
-    expect(found).toBe(true);
-  });
-
-  it("router address is never truncated (no ellipsis pattern)", async () => {
-    const { container, getByText } = render(QuoteDetails, {
-      props: { quote: mockSpandexQuote },
-    });
-
-    await fireEvent.click(getByText(/Details/));
-
-    const addressElements = container.querySelectorAll(".detail-value.mono");
-    addressElements.forEach((el) => {
-      expect(el.textContent).not.toMatch(/0x[0-9a-fA-F]{4}\.{3}[0-9a-fA-F]{4}/);
-    });
-  });
-
-  it("displays FULL from token address", async () => {
-    const { container, getByText } = render(QuoteDetails, {
-      props: { quote: mockSpandexQuote },
-    });
-
-    await fireEvent.click(getByText(/Details/));
-
-    const fullFromAddress = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
-    const found = container.textContent?.includes(fullFromAddress);
-    expect(found).toBe(true);
-  });
-
-  it("displays FULL to token address", async () => {
-    const { container, getByText } = render(QuoteDetails, {
-      props: { quote: mockSpandexQuote },
-    });
-
-    await fireEvent.click(getByText(/Details/));
-
-    const fullToAddress = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
-    const found = container.textContent?.includes(fullToAddress);
-    expect(found).toBe(true);
-  });
-
-  it("displays gas cost when available", async () => {
-    const { getByText } = render(QuoteDetails, {
-      props: { quote: mockSpandexQuote },
-    });
-
-    await fireEvent.click(getByText(/Details/));
-    expect(getByText(/0\.0024 ETH/)).toBeTruthy();
-  });
-
-  it("displays gas price in gwei when provided", async () => {
-    const { getByText } = render(QuoteDetails, {
-      props: { quote: mockSpandexQuote, gasPriceGwei: "30" },
-    });
-
-    await fireEvent.click(getByText(/Details/));
-    expect(getByText(/30 gwei/)).toBeTruthy();
-  });
-
-  it("displays slippage for Spandex quotes", async () => {
-    const { getByText } = render(QuoteDetails, {
-      props: { quote: mockSpandexQuote },
-    });
-
-    await fireEvent.click(getByText(/Details/));
-    expect(getByText(/50 bps/)).toBeTruthy();
-  });
-
-  it("displays amounts in wei", async () => {
-    const { getByText } = render(QuoteDetails, {
-      props: { quote: mockSpandexQuote },
-    });
-
-    await fireEvent.click(getByText(/Details/));
-    expect(getByText("100000000")).toBeTruthy();
-    expect(getByText("99950000")).toBeTruthy();
-  });
-
-  it("displays Curve route steps when available", async () => {
-    const { getByText } = render(QuoteDetails, {
-      props: { quote: mockCurveQuote },
-    });
-
-    await fireEvent.click(getByText(/Details/));
-    expect(getByText("Pool: 0x0000000000000000000000000000000000000001")).toBeTruthy();
-  });
-
-  it("shows details toggle button", () => {
-    const { getByText } = render(QuoteDetails, {
-      props: { quote: mockSpandexQuote },
-    });
-    expect(getByText(/Details/)).toBeTruthy();
+    expect(view.getByText("Quoted 100 USDT · Simulated 99.95 USDT")).toBeVisible();
+    expect(view.getByText("$4.80")).toBeVisible();
+    expect(view.getByText("Simulation passed. Wallet checks required.")).toBeVisible();
   });
 });

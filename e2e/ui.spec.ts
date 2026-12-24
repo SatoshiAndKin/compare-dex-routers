@@ -49,7 +49,6 @@ test("uses one trailing chevron for pickers and disclosures", async ({ page }) =
     expect(bounds.x + bounds.width - (arrow.x + arrow.width)).toBeLessThanOrEqual(16);
   };
 
-  const routeDetails = page.getByRole("button", { name: /^Details ·/ });
   const providers = page.locator(".provider-list > summary");
   const failure = page.locator(".provider-failure > summary");
   await expect(providers).toHaveCSS("list-style-type", "none");
@@ -61,7 +60,7 @@ test("uses one trailing chevron for pickers and disclosures", async ({ page }) =
   await page.keyboard.press("Escape");
   await assertChevron(chain, false);
 
-  for (const disclosure of [routeDetails, providers, failure]) {
+  for (const disclosure of [providers, failure]) {
     await assertChevron(disclosure, false);
     await disclosure.press("Enter");
     await assertChevron(disclosure, true);

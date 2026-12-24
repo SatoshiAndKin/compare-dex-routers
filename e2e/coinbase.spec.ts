@@ -1,6 +1,6 @@
 import { parseUnits } from "viem";
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { expectAccordion, expectJoinedContent } from "./accordion.js";
+import { expectJoinedContent } from "./accordion.js";
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
 import {
@@ -24,16 +24,21 @@ test("reviews the selected DEX route during a delayed refresh", async ({ page, i
   await mockCoinbase(page);
   try {
     await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
-    const link = page.getByRole("link", { name: /Review DEX route/ });
-    const selected = page.getByRole("region", { name: "Selected DEX route" });
-    const details = selected.getByRole("button", { name: /^Details ·/ });
+    const link = page.getByRole("button", { name: /Review DEX route/ });
+    const selected = page.getByRole("region", { name: "DEX router quotes" });
+    const details = selected.getByRole("button", { name: "About DEX prices" });
+    await expect(link).toBeVisible();
     await expect(details).toHaveAttribute("aria-expanded", "false");
     hold = true;
     await page.getByRole("button", { name: "Refresh DEX quotes" }).click();
     await expect(page.getByRole("button", { name: "Refresh DEX quotes" })).toBeDisabled();
     if (isMobile) await link.tap();
     else await link.press("Enter");
-    await expect(selected).toBeFocused();
+    await expect(details).toBeFocused();
+    await expect(selected.getByRole("link", { name: FROM })).toHaveAttribute(
+      "href",
+      `https://etherscan.io/address/${FROM}`
+    );
     await expect(details).toHaveAttribute("aria-expanded", "true");
     await expect(selected).toBeInViewport();
     await expect(
@@ -47,29 +52,16 @@ test("reviews the selected DEX route during a delayed refresh", async ({ page, i
   }
 });
 
-test("matches the Details and provider accordions when closed and open", async ({
-  page,
-  isMobile,
-}) => {
+test("keeps the provider accordion aligned below the venue cards", async ({ page, isMobile }) => {
   if (isMobile) await page.setViewportSize({ width: 320, height: 844 });
   await fixture(page);
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
-  const details = page.locator(".quote-details");
   const providers = page.locator("details.provider-list");
-  const toggle = details.getByRole("button", { name: /^Details ·/ });
   const summary = providers.locator(":scope > summary");
   const activate = (control: Locator) => (isMobile ? control.tap() : control.press("Enter"));
-  const expectMatchingHeaders = async () => {
-    await expectAccordion(summary, toggle);
-    const first = await details.boundingBox();
-    const second = await summary.boundingBox();
-    expect(second?.x).toBeCloseTo((first?.x ?? 0) + 1, 0);
-    expect(second?.width).toBeCloseTo((first?.width ?? 0) - 2, 0);
-  };
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(toggle).toHaveText("Details · curve Quote only");
   await expect(providers).not.toHaveAttribute("open");
-  await expect(page.getByRole("button", { name: "Selected route details" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "About DEX prices" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Details ·/ })).toHaveCount(0);
   const sections = [
     ".app-header",
     ".trade-options",
@@ -77,7 +69,6 @@ test("matches the Details and provider accordions when closed and open", async (
     ".slippage-presets",
     ".swap-actions",
     ".venue-card",
-    ".quote-details",
     ".provider-list",
   ];
   const positions = await page.locator(sections.join(", ")).evaluateAll((elements) =>
@@ -97,19 +88,11 @@ test("matches the Details and provider accordions when closed and open", async (
       row = current;
     }
   }
-  await expect(details).toHaveCSS("border-style", "solid");
-  await expectMatchingHeaders();
-  await activate(toggle);
+  await expect(providers).toHaveCSS("border-style", "solid");
   await activate(summary);
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(providers).toHaveAttribute("open", "");
-  await expectMatchingHeaders();
-  await expectJoinedContent(details);
   await expectJoinedContent(providers);
   await activate(summary);
-  await activate(toggle);
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(details.locator(".details-content")).toBeHidden();
   await expect(providers.locator(":scope > .details-content")).toBeHidden();
 });
 
@@ -450,7 +433,7 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
     .evaluate((input) => getComputedStyle(input).fontSize);
   await expect(dex.locator(".amounts > strong")).toHaveCSS("font-size", size);
   const rates = await dex.locator(".quote-rates").boundingBox();
-  const review = await dex.getByRole("link", { name: /Review DEX route/ }).boundingBox();
+  const review = await dex.getByRole("button", { name: /Review DEX route/ }).boundingBox();
   if (!rates || !review) throw new Error("Missing rates or review button");
   expect(review.y - rates.y - rates.height).toBeCloseTo(8, 0);
   const boxes = await page.locator(".venue-card").evaluateAll((cards) =>
@@ -598,7 +581,7 @@ test("keeps the best trade starred during refresh and moves the star to the new 
       coinbase.getByText("Coinbase Advanced", { exact: true })
     );
 
-    const review = dex.getByRole("link", { name: /Review DEX route/ });
+    const review = dex.getByRole("button", { name: /Review DEX route/ });
     const reviewTop = () =>
       review.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
     const before = await reviewTop();

@@ -365,7 +365,6 @@ async function expectRightAlignedIcons(page: Page, rightEdge: number) {
   for (const icon of [
     page.locator(".settings-btn"),
     page.locator(".chain-button .disclosure-chevron"),
-    page.locator(".quote-details .info-icon"),
     page.locator(".amount-group .amount-copy svg"),
   ]) {
     const bounds = await icon.boundingBox();
@@ -487,10 +486,8 @@ test("keeps precise input and output together through metadata and quote loading
   if (!sellInput || !buyPicker) throw new Error("Missing controls beside the switch");
   expect(sellInput.y + sellInput.height).toBeCloseTo(sellBox.y + sellBox.height - 9, 0);
   expect(buyPicker.y).toBeCloseTo(buyBox.y + 9, 0);
-  const routeInfo = page.getByRole("button", { name: "Selected route details" });
+  const routeInfo = page.getByRole("button", { name: "About DEX prices" });
   await expect(routeInfo).toBeVisible();
-  const infoBounds = await routeInfo.boundingBox();
-  if (!infoBounds) throw new Error("Missing quote details icon");
   const rightEdge = sellBox.x + sellBox.width;
   await expectRightAlignedIcons(page, rightEdge);
   for (const [panel, side, symbol] of [
@@ -524,7 +521,6 @@ test("keeps precise input and output together through metadata and quote loading
     const copy = await (side === "From" ? copySell : copyBuy).boundingBox();
     const chevron = await panel.locator(".disclosure-chevron").boundingBox();
     if (!info || !copy || !chevron) throw new Error("Missing token icons");
-    expect(info.x).toBeCloseTo(infoBounds.x, 0);
     expect(rightEdge - info.x - info.width).toBeCloseTo(1, 0);
     if (side === "From") expect(copy.x).toBeCloseTo(info.x, 0);
     expect(chevron.y + chevron.height / 2).toBeCloseTo(info.y + info.height / 2, 0);
@@ -623,7 +619,7 @@ test("keeps precise input and output together through metadata and quote loading
   const rates = dex.getByRole("group", { name: "DEX average trade price" });
   await expect(rates).toContainText(`1 ${sellSymbol} = 0.349453 ${buySymbol}`);
   await expect(rates).toContainText(`1 ${buySymbol} = 2.86161 ${sellSymbol}`);
-  const route = page.getByRole("region", { name: "Selected DEX route" });
+  const route = dex.getByRole("region", { name: "Selected DEX route" });
   await expect(route).toBeVisible();
   await expect(route.getByRole("heading", { name: "Selected DEX route" })).toHaveCount(0);
   await expect(route.getByText(output, { exact: true })).toHaveCount(0);
@@ -649,7 +645,7 @@ test("keeps precise input and output together through metadata and quote loading
       .getByRole("button", { name: "About DEX prices" })
       .or(dex.getByRole("button", { name: "Refresh DEX quotes" }))
       .or(slippage)
-      .or(dex.getByRole("link", { name: "Review DEX route ↓" }))
+      .or(dex.getByRole("button", { name: "Review DEX route" }))
       .evaluateAll((elements) =>
         elements.map((element) => {
           const rect = element.getBoundingClientRect();

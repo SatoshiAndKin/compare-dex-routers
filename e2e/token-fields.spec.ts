@@ -59,7 +59,7 @@ test("keeps token fields compact with one full address and a working copy button
     ["to", YFI],
   ] as const) {
     if (browserName === "chromium") await page.mouse.move(0, 0);
-    await expect(page.getByText(address, { exact: true })).toBeHidden();
+    await expect(page.locator(".token-pair").getByText(address, { exact: true })).toBeHidden();
     const trigger = page.getByRole("button", {
       name: side === "from" ? "Sell token details" : "Buy token details",
     });
@@ -107,7 +107,7 @@ test("keeps token fields compact with one full address and a working copy button
     ] as const) {
       const trigger = page.getByRole("button", { name: `${side} token details` });
       await trigger.tap();
-      const text = page.getByText(address, { exact: true });
+      const text = page.locator(".token-pair").getByText(address, { exact: true });
       await expect(text).toBeVisible();
       const bounds = await text.locator("../..").boundingBox();
       if (!bounds) throw new Error("Missing token details popover");

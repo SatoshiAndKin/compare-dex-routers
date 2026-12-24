@@ -31,6 +31,8 @@
     dexRefresh,
     dexStatus,
     dex,
+    dexInfo,
+    providers,
     onReviewDex,
   }: {
     params: CompareParams | null;
@@ -45,8 +47,10 @@
     quoteRequestedAt?: (quote: Quote) => number | null;
     dexRefresh?: Snippet<[number, number | null]>;
     dexStatus?: Snippet;
-    dex?: Snippet<[string | null]>;
-    onReviewDex?: (setupProvider?: string) => boolean;
+    dex?: Snippet<[string | null, Snippet]>;
+    dexInfo?: Snippet<[() => void, string | null]>;
+    providers?: Snippet<[string | null]>;
+    onReviewDex?: (setupProvider: string) => boolean;
   } = $props();
   type ReadyEstimate = Extract<components["schemas"]["CoinbaseEstimate"], { status: "ready" }>;
   let estimate = $state<{ key: string; data: ReadyEstimate } | null>(null);
@@ -60,6 +64,9 @@
   let now = $state(Date.now());
   let overview = $state<HTMLDivElement | null>(null);
   let overviewHeight = $state(0);
+  let prices = $state<HTMLDivElement | null>(null);
+  let priceHeight = $state(0);
+  let dexPopover: InfoPopover;
   let selectedRoute = $state<HTMLElement | null>(null);
   let lastDexQuote = $state.raw<Quote | null>(null);
   const coinbaseAged = $derived(result !== null && now >= Date.parse(result.expires_at));
@@ -76,17 +83,15 @@
     if (request === copyRequest) copiedMarket = { id, message };
   }
 
-  async function reviewDex(event: MouseEvent): Promise<void> {
-    event.preventDefault();
-    const showActions = onReviewDex?.(
-      adjustedDexAmount === null && bestDex?.wallet_setup ? bestDex.provider : undefined
-    );
+  async function reviewDex(): Promise<void> {
+    if (!bestDex?.wallet_setup || !onReviewDex?.(bestDex.provider)) {
+      dexPopover.show();
+      return;
+    }
     await tick();
-    const target =
-      (showActions && selectedRoute?.querySelector<HTMLElement>("#selected-dex-actions")) ||
-      selectedRoute;
+    const target = selectedRoute?.querySelector<HTMLElement>("#selected-dex-actions");
     target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "start" });
+    target?.scrollIntoView({ block: "nearest" });
   }
 
   // Save settled geometry. A refresh must not move the wallet controls below it.
@@ -94,6 +99,7 @@
     if (!overviewPending && overview)
       untrack(() => {
         overviewHeight = overview?.getBoundingClientRect().height ?? 0;
+        priceHeight = prices?.getBoundingClientRect().height ?? 0;
       });
   });
 
@@ -256,7 +262,7 @@
   );
 
   const needsGasEstimate = $derived(
-    bestDex && adjustedDexAmount === null && !watching && !walletStore.isConnected
+    quoteForDexAge && adjustedDexAmount === null && !watching && !walletStore.isConnected
   );
 
   const comparison = $derived.by(() => {
@@ -399,94 +405,112 @@
         <header class="venue-heading">
           {@render venueTitle("dex", quoteForDexAge?.provider ?? "Best quote")}
           {@render dexRefresh?.(now, dexAgeTime)}
-          <InfoPopover label="About DEX prices">
-            {#if dexIncludesGas}
-              <strong>DEX comparison includes gas where available</strong>
-              <span>
-                Gas estimates cover the swap and required approvals. Other routes use their quoted
-                price.
-              </span>
-            {:else}
-              <strong>DEX comparison excludes gas</strong>
-              <span>
-                {walletStore.isConnected || watching
-                  ? "Gas estimates are unavailable for these quotes."
-                  : "Connect your wallet to get gas estimates when available."}
-              </span>
-            {/if}
-            <span>The swap recommendation gives priority to simulated routes.</span>
-            {#if dexBlock}
-              <span>
-                {dexBlock.source === "provider"
-                  ? `Quote age uses pricing block ${dexBlock.number}.`
-                  : `Quote age uses reference block ${dexBlock.number}, observed when the comparison started.`}
-              </span>
-            {:else if dexRequestTime !== null}
-              <span>
-                Quote age uses the request time because the block timestamp is unavailable.
-              </span>
-            {/if}
+          <InfoPopover label="About DEX prices and route details" bind:this={dexPopover}>
+            {#snippet children(close)}
+              {@render dexInfo?.(close, quoteForDexAge?.provider ?? null)}
+              {#if dexIncludesGas}
+                <strong>DEX comparison includes gas where available</strong>
+                <span>
+                  Gas estimates cover the swap and required approvals. Other routes use their quoted
+                  price.
+                </span>
+              {:else}
+                <strong>DEX comparison excludes gas</strong>
+                <span>
+                  {walletStore.isConnected || watching
+                    ? "Comparable gas costs are unavailable."
+                    : "Connect your wallet to get gas estimates when available."}
+                </span>
+              {/if}
+              {#if dexBlock}
+                <span>
+                  {dexBlock.source === "provider"
+                    ? `Quote age uses pricing block ${dexBlock.number}.`
+                    : `Quote age uses reference block ${dexBlock.number}, observed when the comparison started.`}
+                </span>
+              {:else if dexRequestTime !== null}
+                <span>
+                  Quote age uses the request time because the block timestamp is unavailable.
+                </span>
+              {/if}
+            {/snippet}
           </InfoPopover>
         </header>
-        {#if bestDex}
-          {#if betterUnverified}
-            <div class="unverified-price">Better quote · Unverified</div>
+        <div bind:this={prices} style:min-height={overviewPending ? `${priceHeight}px` : undefined}>
+          {#if bestDex}
+            {#if betterUnverified}
+              <div class="unverified-price">Better quote · Unverified</div>
+            {/if}
+            {@render amount(
+              exactOut ? bestDex.input_amount : bestDex.output_amount,
+              exactOut ? bestDex.from_symbol : bestDex.to_symbol,
+              bestDex,
+              "dex"
+            )}
+            {@render quoteRates(
+              "DEX average trade price",
+              bestDex.input_amount,
+              bestDex.from_symbol,
+              bestDex.output_amount,
+              bestDex.to_symbol
+            )}
+            {#if !needsGasEstimate}
+              <div class="venue-row">
+                <span class="row-label">{exactOut ? "Cost with gas" : "Value after gas"}</span>
+                {#if adjustedDexAmount !== null}
+                  <span>
+                    ≈ {adjustedDexAmount}
+                    {exactOut ? bestDex.from_symbol : bestDex.to_symbol}
+                  </span>
+                {:else if watching}
+                  <span class="venue-status">{dexRefreshing ? "Estimating…" : "Unavailable"}</span>
+                {:else if walletStore.isConnected}
+                  <button
+                    class="trade-button"
+                    type="submit"
+                    form="compare-form"
+                    aria-label="Refresh quotes for gas estimates"
+                    disabled={dexRefreshing || dexRefreshDisabled}
+                  >
+                    Refresh quotes
+                  </button>
+                {/if}
+              </div>
+            {/if}
+          {:else if params || dex}
+            <p class="venue-status">{stale ? "Previous DEX quotes" : "No matching DEX price"}</p>
           {/if}
-          {@render amount(
-            exactOut ? bestDex.input_amount : bestDex.output_amount,
-            exactOut ? bestDex.from_symbol : bestDex.to_symbol,
-            bestDex,
-            "dex"
-          )}
-          {@render quoteRates(
-            "DEX average trade price",
-            bestDex.input_amount,
-            bestDex.from_symbol,
-            bestDex.output_amount,
-            bestDex.to_symbol
-          )}
-          {#if !needsGasEstimate}
-            <div class="venue-row">
-              <span class="row-label">{exactOut ? "Cost with gas" : "Value after gas"}</span>
-              {#if adjustedDexAmount !== null}
-                <span>
-                  ≈ {adjustedDexAmount}
-                  {exactOut ? bestDex.from_symbol : bestDex.to_symbol}
-                </span>
-              {:else if watching}
-                <span class="venue-status">{dexRefreshing ? "Estimating…" : "Unavailable"}</span>
-              {:else if walletStore.isConnected}
-                <button
-                  class="trade-button"
-                  type="submit"
-                  form="compare-form"
-                  aria-label="Refresh quotes for gas estimates"
-                  disabled={dexRefreshing || dexRefreshDisabled}
-                >
-                  Refresh quotes
-                </button>
-              {/if}
-            </div>
-          {/if}
-        {:else if params || dex}
-          <p class="venue-status">{stale ? "Previous DEX quotes" : "No matching DEX price"}</p>
-        {/if}
-        <div class={["dex-actions", needsGasEstimate && "gas-action"]}>
-          {#if bestDex && dex}<a
-              class="trade-button"
-              href="#selected-dex-route"
-              onclick={reviewDex}
-            >
-              Review DEX route ↓
-            </a>{/if}
-          {#if needsGasEstimate}
-            <QuoteWalletButton
-              label="Connect wallet for gas"
-              ariaLabel="Connect wallet for gas estimates"
-            />
-          {/if}
-          {@render dexStatus?.()}
         </div>
+        {#snippet actions()}
+          <div
+            class={["dex-actions", needsGasEstimate && "gas-action", !bestDex && "pending-price"]}
+          >
+            {#if quoteForDexAge && dex && (!walletStore.isConnected || quoteForDexAge.wallet_setup)}
+              <button class="trade-button" type="button" onclick={reviewDex}>
+                Review DEX route
+              </button>
+            {/if}
+            {#if needsGasEstimate}
+              <QuoteWalletButton
+                label="Connect wallet for gas"
+                ariaLabel="Connect wallet for gas estimates"
+              />
+            {/if}
+            {@render dexStatus?.()}
+          </div>
+        {/snippet}
+        {#if dex}
+          <section
+            id="selected-dex-route"
+            class="selected-dex-route"
+            aria-label="Selected DEX route"
+            bind:this={selectedRoute}
+          >
+            {@render dex(quoteForDexAge?.provider ?? null, actions)}
+          </section>
+        {:else}
+          {@render actions()}
+        {/if}
       </section>
       {#if params}
         <section aria-label="Coinbase Advanced estimate" class="venue-card coinbase-estimate">
@@ -609,17 +633,7 @@
     </div>
   {/if}
 </div>
-{#if dex}
-  <section
-    id="selected-dex-route"
-    class="selected-dex-route"
-    aria-label="Selected DEX route"
-    tabindex="-1"
-    bind:this={selectedRoute}
-  >
-    {@render dex(quoteForDexAge?.provider ?? null)}
-  </section>
-{/if}
+{@render providers?.(quoteForDexAge?.provider ?? null)}
 
 <style>
   .venue-overview {
@@ -627,9 +641,8 @@
   }
   .selected-dex-route {
     display: grid;
+    min-width: 0;
     gap: var(--section-gap);
-    margin-top: var(--section-gap);
-    scroll-margin-top: 1rem;
   }
   .unverified-price {
     color: var(--warning);
@@ -653,16 +666,27 @@
     align-items: center;
     gap: var(--section-gap);
   }
-  .dex-actions:has(a) {
+  .dex-actions:not(:has(> button)) {
+    min-height: 1.125rem;
+  }
+  .dex-actions:has(> button) {
     grid-template-columns: max-content minmax(0, 1fr);
     margin-block-start: var(--section-gap);
   }
   .dex-actions.gas-action {
+    position: relative;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     row-gap: 0;
   }
   .dex-actions.gas-action > :global(.quote-status) {
     grid-column: 1 / -1;
+  }
+  .dex-actions.gas-action > :global(.quote-status:empty) {
+    display: none;
+  }
+  .dex-actions.gas-action.pending-price > :global(.quote-status) {
+    position: absolute;
+    bottom: 100%;
   }
   .coinbase-actions {
     grid-template-columns: minmax(0, 1fr) minmax(0, 7.5rem);

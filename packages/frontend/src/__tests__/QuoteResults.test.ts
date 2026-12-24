@@ -55,7 +55,7 @@ describe("provider results", () => {
       store.quotes = [makeQuote({ mode })];
       store.isLoading = false;
       await tick();
-      expect(view.container.querySelector(".quote-card")).toHaveTextContent(
+      expect(view.container.querySelector(".quote-results")).toHaveTextContent(
         "Simulation passed. Wallet checks required."
       );
       expect(view.queryByText(/Not simulated/)).toBeNull();
@@ -78,9 +78,9 @@ describe("provider results", () => {
     store.recommendation = "0x";
     const view = render(QuoteResults);
     expect(view.queryAllByRole("tab")).toEqual([]);
-    expect(view.getByText("Recommended", { exact: true })).toBeVisible();
+    expect(view.getByRole("button", { name: "About DEX prices and route details" })).toBeVisible();
     expect(view.container.querySelectorAll(".quote-card")).toHaveLength(1);
-    expect(view.container.querySelector(".quote-card")).toHaveTextContent(
+    expect(view.container.querySelector(".quote-results")).toHaveTextContent(
       "Simulation passed. Wallet checks required."
     );
     expect(view.container.querySelector("details.provider-list")?.hasAttribute("open")).toBe(false);
@@ -100,11 +100,8 @@ describe("provider results", () => {
     const view = render(QuoteResults);
     const selectedRoute = view.getByRole("region", { name: "Selected DEX route" });
     expect(
-      within(within(selectedRoute).getByRole("group", { name: "Quote from nordstern" })).getByText(
-        "nordstern",
-        { exact: true }
-      )
-    ).toBeVisible();
+      within(selectedRoute).getByRole("group", { name: "Quote from nordstern" })
+    ).not.toHaveTextContent("nordstern");
     const dex = view.getByRole("region", { name: "DEX router quotes" });
     const best = within(dex).getByRole("button", { name: "nordstern: keeps positive slippage" });
     expect(within(dex).getByText("nordstern", { exact: true })).toBeVisible();
@@ -147,7 +144,7 @@ describe("provider results", () => {
       "aria-pressed",
       "true"
     );
-    expect(view.getByText("Recommended: 0x")).toBeVisible();
+    expect(view.getByRole("button", { name: "Use recommended route" })).toBeVisible();
     await fireEvent.click(view.getByRole("button", { name: "Use recommended route" }));
     expect(store.activeQuote?.provider).toBe("0x");
     expect(store.workflowProvider).toBeNull();
@@ -169,7 +166,7 @@ describe("provider results", () => {
     expect(store.activeQuote?.provider).toBe("0x");
   });
   it.each(["exactIn", "exactOut"] as const)(
-    "uses consistent %s costs on the card, rows and Details",
+    "uses consistent %s costs in the info button and provider rows",
     async (mode) => {
       store.quotes = [
         makeQuote({
@@ -197,10 +194,14 @@ describe("provider results", () => {
           ? "Estimated output value after gas"
           : "Estimated input cost including gas";
       await fireEvent.click(view.getByText(/Provider results and failures/));
-      await fireEvent.click(view.getByRole("button", { name: /^Details ·/ }));
+      await fireEvent.click(
+        view.getByRole("button", { name: "About DEX prices and route details" })
+      );
       expect(view.getAllByText(`${label}:`, { exact: false })).toHaveLength(3);
-      expect(view.getByText(label, { exact: true })).toBeVisible();
-      expect(view.getAllByText("None needed", { exact: false })).toHaveLength(3);
+      expect(
+        within(view.getByRole("region", { name: "DEX router quotes" })).getByText(`${label}:`)
+      ).toBeVisible();
+      expect(view.getAllByText("None needed", { exact: false })).toHaveLength(2);
       for (const quote of store.quotes) {
         const row = view.getByRole("article", { name: quote.provider });
         const fixed = mode === "exactIn" ? quote.input_amount : quote.output_amount;
@@ -240,8 +241,10 @@ describe("provider results", () => {
       store.selectProvider("0x");
       const view = render(QuoteResults);
       await fireEvent.click(view.getByText(/Provider results and failures/));
-      await fireEvent.click(view.getByRole("button", { name: /^Details ·/ }));
-      await fireEvent.click(view.getByRole("button", { name: "Selected route details" }));
+      await fireEvent.click(
+        view.getByRole("button", { name: "About DEX prices and route details" })
+      );
+
       expect(view.getByText(/Ranking by raw output amount/)).toBeVisible();
       expect(
         view.queryByText(/Estimated (output value after gas|input cost including gas)/)
@@ -254,10 +257,10 @@ describe("provider results", () => {
         `Estimated gas cost (excluded from ranking): ${["gas", "approval"].includes(data) ? "Unavailable" : "$0.00"}`
       );
       expect(
-        within(view.container.querySelector(".quote-card") as HTMLElement).getAllByText(
-          /excluded from ranking/
-        )
-      ).toHaveLength(2);
+        within(
+          view.container.querySelector(".venue-heading .info-popover") as HTMLElement
+        ).getAllByText(/excluded from ranking/)
+      ).toHaveLength(1);
     }
   );
   it("shows a selected provider's disappearance and its failure without switching", () => {

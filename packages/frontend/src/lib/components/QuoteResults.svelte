@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import QuoteWalletButton from "./QuoteWalletButton.svelte";
   import { isPreviewQuote } from "../quote-preview.js";
   import { comparisonStore } from "../stores/comparisonStore.svelte.js";
@@ -8,6 +8,7 @@
   import { formStore } from "../stores/formStore.svelte.js";
   import VenueComparison from "./VenueComparison.svelte";
   import QuoteCard from "./QuoteCard.svelte";
+  import QuoteDetails from "./QuoteDetails.svelte";
   import QuoteSimulation from "./QuoteSimulation.svelte";
   import QuoteCosts from "./QuoteCosts.svelte";
   import QuoteRefresh from "./QuoteRefresh.svelte";
@@ -20,7 +21,6 @@
 
   const refreshDisabled = $derived(!formStore.canSubmit || transactionStore.busy);
   const providerListId = $props.id();
-  let routeDetailsOpen = $state(false);
 
   const recommendedVerified = $derived(
     comparisonStore.quotes.some(
@@ -71,7 +71,8 @@
   <VenueComparison
     params={comparisonStore.params}
     {watching}
-    dex={comparisonStore.hasResults ? dexDetails : undefined}
+    dex={comparisonStore.hasResults ? dexActions : undefined}
+    providers={comparisonStore.hasResults ? providerList : undefined}
     quotes={comparisonStore.quotes}
     recommendation={comparisonStore.recommendation}
     gasAdjustedRate={rankingRate}
@@ -81,16 +82,26 @@
     dexRefreshing={comparisonStore.isLoading}
     quoteRequestedAt={(quote) => comparisonStore.quoteRequestedAt(quote)}
     onReviewDex={(setupProvider) => {
-      if (setupProvider && !transactionStore.busy && !comparisonStore.isLoading) {
-        selectProvider(setupProvider);
-        comparisonStore.workflowProvider = setupProvider;
-        routeDetailsOpen = false;
-        return true;
-      }
-      routeDetailsOpen = true;
-      return false;
+      if (transactionStore.busy || comparisonStore.isLoading) return false;
+      selectProvider(setupProvider);
+      comparisonStore.workflowProvider = setupProvider;
+      return true;
     }}
   >
+    {#snippet dexInfo(close, bestPriceProvider)}
+      {#if comparisonStore.activeQuote}
+        {#if comparisonStore.activeQuote.provider !== bestPriceProvider}
+          <strong>Selected route · {comparisonStore.activeQuote.provider}</strong>
+        {/if}
+        <QuoteDetails
+          quote={comparisonStore.activeQuote}
+          recommendationBasis={comparisonStore.recommendationBasis}
+          {rankingNote}
+          {watching}
+          {close}
+        />
+      {/if}
+    {/snippet}
     {#snippet dexRefresh(now, ageTime)}
       <QuoteRefresh
         label="Refresh DEX quotes"
@@ -116,25 +127,17 @@
   </VenueComparison>
 </div>
 
-{#snippet dexDetails(bestPriceProvider: string | null)}
+{#snippet dexActions(bestPriceProvider: string | null, actions: Snippet)}
   <div class="quote-body">
     {#if comparisonStore.activeQuote}
       <QuoteCard
-        provider={comparisonStore.activeQuote.provider}
         quote={comparisonStore.activeQuote}
-        error={null}
-        loading={false}
-        showWarning={comparisonStore.activeQuote.provider !== bestPriceProvider}
+        {actions}
+        showSelected={comparisonStore.activeQuote.provider !== bestPriceProvider}
         refreshing={comparisonStore.isLoading}
-        isRecommended={comparisonStore.activeQuote.provider === comparisonStore.recommendation}
-        gasPriceGwei={comparisonStore.gasPriceGwei}
-        recommendationBasis={comparisonStore.recommendationBasis}
-        usdConversion={comparisonStore.usdConversion}
-        {rankingNote}
-        {watching}
-        bind:routeDetailsOpen
       />
     {:else}
+      {@render actions()}
       <div class="quote-placeholder" aria-label="Quote result">
         {#if comparisonStore.isLoading}<span>Finding your best route…</span>
         {:else}<p class="quote-error" role="alert">
@@ -154,11 +157,14 @@
     </div>{/if}
   {#if comparisonStore.recommendation && (comparisonStore.activeProvider !== comparisonStore.recommendation || comparisonStore.routeChoiceRequired)}
     <div class="route-choice">
-      <span>
-        {recommendedVerified ? "Recommended" : "Best quoted price"}: {comparisonStore.recommendation}
-      </span>
-      <PositiveSlippageWarning provider={comparisonStore.recommendation} />
+      {#if comparisonStore.recommendation !== bestPriceProvider}
+        <span>
+          {recommendedVerified ? "Recommended" : "Best quoted price"}: {comparisonStore.recommendation}
+        </span>
+        <PositiveSlippageWarning provider={comparisonStore.recommendation} />
+      {/if}
       <button
+        class="trade-button"
         type="button"
         disabled={transactionStore.busy || comparisonStore.isLoading}
         onclick={() => selectProvider(comparisonStore.recommendation!)}
@@ -169,9 +175,8 @@
   {/if}
   {#if comparisonStore.workflowProvider}
     <div class="route-choice">
-      <span>Selected for approval / swap: {comparisonStore.workflowProvider}</span>
-      <PositiveSlippageWarning provider={comparisonStore.workflowProvider} />
       <button
+        class="trade-button"
         type="button"
         disabled={transactionStore.busy}
         onclick={() => transactionStore.cancelSwap()}
@@ -180,6 +185,9 @@
       </button>
     </div>
   {/if}
+{/snippet}
+
+{#snippet providerList(bestPriceProvider: string | null)}
   <details class="provider-list accordion">
     <summary class="disclosure-summary">
       <span>
@@ -282,6 +290,9 @@
     margin-top: var(--section-gap);
   }
 
+  .provider-list {
+    margin-top: var(--section-gap);
+  }
   .quote-status {
     color: var(--text-muted);
     font-size: 0.75rem;
@@ -295,12 +306,7 @@
     gap: 0.5rem;
   }
   .route-choice button {
-    font: inherit;
-    color: var(--text);
-    background: var(--bg-card);
-    border: var(--control-border);
-    padding: 0.5rem;
-    cursor: pointer;
+    width: 100%;
   }
   .provider-entry {
     position: relative;

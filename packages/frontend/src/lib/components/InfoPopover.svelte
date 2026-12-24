@@ -44,6 +44,16 @@
   function choosePosition() {
     above = trigger.getBoundingClientRect().top > window.innerHeight / 2;
   }
+
+  export function show() {
+    trigger.focus();
+    pin();
+  }
+
+  function pin() {
+    choosePosition();
+    pinned = true;
+  }
 </script>
 
 <svelte:window
@@ -77,10 +87,7 @@
     aria-controls={id}
     onclick={() => {
       if (pinned) dismiss();
-      else {
-        choosePosition();
-        pinned = true;
-      }
+      else pin();
     }}
   >
     {#if icon}{@render icon()}{:else}<span class="info-icon" aria-hidden="true">i</span>{/if}

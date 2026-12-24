@@ -8,17 +8,17 @@ for (const [mode, provider, amount] of [
   ["exactIn", "curve", "99.98 USDT"],
   ["exactOut", "0x", "99.95 USDC"],
 ] as const) {
-  test(`selects the best ${mode} price in Details before wallet connection`, async ({ page }) => {
+  test(`selects the best ${mode} price before wallet connection`, async ({ page }) => {
     await fixture(page);
     await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&mode=${mode}`);
     const dex = page.getByRole("region", { name: "DEX router quotes" });
     await expect(dex.getByRole("heading")).toContainText(provider);
     await expect(dex.locator(".amounts > strong")).toHaveText(amount);
-    const details = page.locator(".quote-details");
-    await expect(details.getByRole("button", { name: /^Details ·/ })).toHaveText(
-      `Details · ${provider} Quote only`
-    );
-    await expect(details.getByRole("button", { name: "Selected route details" })).toBeVisible();
+    await expect(dex.locator(".selected-price")).toHaveCount(0);
+    await expect(dex.getByRole("group", { name: `Quote from ${provider}` })).toBeVisible();
+    await dex.getByRole("button", { name: "About DEX prices" }).click();
+    await expect(dex.getByText("Quote only", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.locator("details.provider-list summary").click();
     await expect(page.getByRole("button", { name: `Select ${provider}` })).toHaveAttribute(
       "aria-pressed",
@@ -169,13 +169,13 @@ test("offers one wallet action per preview section without changing the selected
     }
   });
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
-  const route = page.getByRole("region", { name: "Selected DEX route" });
+  const route = page.getByRole("region", { name: "DEX router quotes" });
   const picker = page.getByRole("dialog", { name: "Select wallet provider" });
 
   async function checkAction(section: Locator, name: string, returnFocus?: Locator) {
     const action = section.getByRole("button", { name, exact: true });
     await expect(action).toBeEnabled();
-    await expect(section.getByText(/connect (your )?wallet/i)).toHaveCount(1);
+    await expect(section.getByRole("button", { name: /connect wallet/i })).toHaveCount(1);
     if (isMobile) await action.tap();
     else await action.press("Enter");
     await expect(picker).toBeVisible();
@@ -183,21 +183,15 @@ test("offers one wallet action per preview section without changing the selected
     await expect(returnFocus ?? action).toBeFocused();
   }
 
-  const info = route.getByRole("button", { name: "Selected route details" });
+  const info = route.getByRole("button", { name: "About DEX prices" });
   await info.click();
   await checkAction(
-    route.locator(".quote-details .info-popover:visible"),
+    route.locator(".venue-heading .info-popover:visible"),
     "Connect wallet to simulate",
     info
   );
   await expect(info).toHaveAttribute("aria-expanded", "false");
-  await route.getByRole("button", { name: /^Details ·/ }).click();
-  await checkAction(
-    route.locator(".quote-details .details-content"),
-    "Connect wallet for gas and approval costs"
-  );
-
-  const providers = route.locator("details.provider-list");
+  const providers = page.locator("details.provider-list");
   await providers.locator("summary").click();
   await expect(providers.locator(".provider-entry")).toHaveCount(2);
   await expect(providers.locator(".provider-entry button button")).toHaveCount(0);
@@ -261,7 +255,9 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
       const route = page.getByRole("region", { name: "Selected DEX route" });
       const connect = page.getByRole("button", { name: "Connect wallet", exact: true });
       await expect(connect).toHaveCount(1);
-      await expect(route.getByRole("button", { name: /^Connect wallet\b/i })).toHaveCount(0);
+      await expect(
+        route.getByRole("button", { name: "Connect wallet for gas estimates" })
+      ).toHaveCount(1);
       await connect.click();
       const picker = page.getByRole("dialog", { name: "Select wallet provider" });
       await expect(picker).toBeVisible();
@@ -332,7 +328,7 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
         await expect(spinner).toBeVisible();
         await expect(spinner).toHaveCSS("animation-name", "spin");
       }
-      await expect(page.locator(".quote-card")).toContainText(
+      await expect(page.locator(".venue-heading .info-popover").first()).toContainText(
         "Simulation passed. Wallet checks required."
       );
     }
@@ -535,7 +531,9 @@ for (const mode of ["exactIn", "exactOut"] as const) {
     await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&mode=${mode}`);
     await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
     await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
-    await expect(page.locator(".quote-card")).toContainText("Simulation passed.");
+    await expect(page.locator(".venue-heading .info-popover").first()).toContainText(
+      "Simulation passed."
+    );
     await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
     await page.locator("details.provider-list summary").click();
     const label =
@@ -543,7 +541,7 @@ for (const mode of ["exactIn", "exactOut"] as const) {
         ? "Estimated output value after gas"
         : "Estimated input cost including gas";
     const value = mode === "exactIn" ? "$994.00" : "$1,006.00";
-    await expect(page.locator(".quote-card .quote-costs")).toContainText(`${label}: ${value}`);
+    await expect(page.locator(".venue-heading .quote-costs")).toContainText(`${label}: ${value}`);
     for (const provider of ["0x", "curve"]) {
       const row = page.getByRole("article", { name: provider });
       await expect(row).toContainText(
@@ -564,15 +562,14 @@ for (const mode of ["exactIn", "exactOut"] as const) {
       "aria-pressed",
       "true"
     );
-    await expect(page.getByText("Recommended: 0x", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Use recommended route" })).toBeVisible();
     await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
     await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
     raw = true;
     await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
-    await page.getByRole("button", { name: "Selected route details" }).click();
+    await page.getByRole("button", { name: "About DEX prices" }).click();
     await expect(page.getByText(/Ranking by raw/)).toBeVisible();
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: /^Details ·/ }).click();
     await expect(page.getByText(new RegExp(label))).toHaveCount(0);
     await expect(page.getByRole("article", { name: "curve" })).toContainText(
       "Estimated gas cost (excluded from ranking): $6.00"
@@ -618,9 +615,9 @@ test("keeps unfunded provider prices visible until a funded refresh can simulate
   });
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
   const card = page.locator(".quote-card");
-  await card.getByRole("button", { name: "Selected route details" }).click();
+  await page.getByRole("button", { name: "About DEX prices" }).click();
   await expect(card).not.toContainText("Connect a funded wallet");
-  await card.getByRole("button", { name: "Connect wallet to simulate" }).click();
+  await page.getByRole("button", { name: "Connect wallet to simulate", exact: true }).click();
   await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
   await expect(card).toContainText("Insufficient USDC balance.");
   await expect(card).not.toContainText("Connect wallet");
@@ -652,7 +649,9 @@ test("keeps unfunded provider prices visible until a funded refresh can simulate
   await expect(card).toContainText("Not simulated.");
   await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);
   release.resolve(true);
-  await expect(card).toContainText("Simulation passed. Wallet checks required.");
+  await expect(page.locator(".venue-heading .info-popover").first()).toContainText(
+    "Simulation passed. Wallet checks required."
+  );
   await expect(page.getByRole("button", { name: "Execute swap" })).toBeEnabled();
   await expect(page.getByRole("article", { name: "curve" })).toContainText(
     "Simulation passed. Wallet checks required."
@@ -680,7 +679,11 @@ for (const funded of [false, true]) {
     await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
     await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
     const card = page.locator(".quote-card");
-    await expect(card).toContainText(funded ? "Simulation passed." : "Insufficient USDC balance.");
+    if (funded)
+      await expect(page.locator(".venue-heading .info-popover").first()).toContainText(
+        "Simulation passed."
+      );
+    else await expect(card).toContainText("Insufficient USDC balance.");
     await expect(page.locator(".quote-results")).toHaveAttribute("aria-busy", "false");
     const senders: (string | null)[] = [];
     await page.route("**/api/quote?**", async (route) => {
@@ -789,9 +792,9 @@ test("shows the automatic access-list choice and keeps swap controls in place du
   expect(await position()).toEqual(before);
   release.resolve(true);
 
-  await route.getByRole("button", { name: /^Details ·/ }).click();
-  await expect(route.getByText("8000 saved", { exact: true })).toBeVisible();
-  await expect(route.getByText("Access list", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "About DEX prices" }).click();
+  await expect(page.getByText(/8000 saved/)).toBeVisible();
+  await expect(page.getByText("Access list", { exact: true })).toBeVisible();
   await page.getByText(/Provider results and failures/).click();
   await expect(page.getByRole("article", { name: "curve" })).toContainText(
     "Gas without access list 180000 · with access list 172000"

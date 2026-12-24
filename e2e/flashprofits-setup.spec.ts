@@ -89,7 +89,7 @@ test("reviews the better Future Routing quote and resumes deployment in the trad
   const region = page.getByRole("region", { name: "Selected DEX route" });
   const deploy = region.getByRole("button", { name: "Deploy and set up Flashprofits" });
   const swap = region.getByRole("button", { name: "Execute swap" });
-  const review = page.getByRole("link", { name: "Review DEX route" });
+  const review = page.getByRole("button", { name: "Review DEX route" });
 
   await expect(
     region.getByRole("group", { name: "Quote from nordstern", exact: true })

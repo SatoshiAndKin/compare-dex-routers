@@ -167,7 +167,7 @@ A Svelte 5 SPA built with Vite. In production it is served as static files by ng
 | `SlippagePresets.svelte`        | Slippage tolerance selector                               |
 | `QuoteResults.svelte`           | Container for quote comparison results                    |
 | `QuoteCard.svelte`              | Individual quote summary card                             |
-| `QuoteDetails.svelte`           | Expanded quote details (gas, calldata, approvals)         |
+| `QuoteDetails.svelte`           | DEX info popover content (gas, route, explorer links, approvals) |
 | `WalletButton.svelte`           | Wallet connect/disconnect button                          |
 | `WalletProviderMenu.svelte`     | Wallet provider selection menu                            |
 | `SwapConfirmationModal.svelte`  | Swap confirmation dialog                                  |
@@ -395,7 +395,11 @@ The DEX age uses the displayed quote's pricing block timestamp. When the provide
 omits its pricing block, the API uses the chain head observed when the comparison
 started. If a block lookup fails, the age uses the time the browser requested
 that quote. The display age is informational.
-The Details header shows the selected DEX router and its status. The server
+The DEX card shows trade actions for the selected route. It shows the selected
+router and amount beside those actions when they differ from the best price.
+The info button shows the selected route, simulation status, gas costs and
+approval details. It links available token, pool and contract addresses to
+the explorer for the quote chain. The server
 recommends the best quoted DEX price for a preview. With a wallet, it selects
 the best route that passed simulation. The DEX card labels a better unverified
 price separately. A manual selection or active approval can override the default.
@@ -420,7 +424,7 @@ market pair for search if Coinbase opens without selecting it.
 
 The API compares swap gas with and without an access list for Ethereum
 wallet quotes. The browser shows both costs under **Provider results and
-failures**. The selected route's **Details** shows its gas difference and
+failures**. The DEX info button shows the selected route's gas difference and
 the transaction choice. Swap gas includes the access-list charge.
 Approval and setup gas appear separately.
 
