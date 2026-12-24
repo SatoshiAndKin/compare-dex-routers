@@ -91,7 +91,6 @@
       <QuoteRefresh
         label="Refresh DEX quotes"
         timerLabel="DEX quote age"
-        compactAge
         updatedAt={ageTime}
         {now}
         loading={comparisonStore.isLoading}
@@ -274,9 +273,7 @@
     color: var(--text-muted);
   }
   .quote-results {
-    margin-top: 0.25rem;
-    border: 0;
-    background: var(--bg-card, #fff);
+    margin-top: var(--section-gap);
   }
 
   .quote-status {
@@ -304,10 +301,10 @@
   .provider-entry {
     position: relative;
     display: grid;
-    gap: 0.375rem;
+    gap: var(--control-gap);
     min-width: 0;
-    margin-block-end: 0.5rem;
-    padding: 0.25rem 0.625rem 0.625rem;
+    margin-block-end: var(--section-gap);
+    padding: var(--control-gap) var(--card-inset) var(--card-inset);
     border: 1px solid var(--border-light);
     background: var(--bg-card);
     overflow-wrap: anywhere;
@@ -319,7 +316,7 @@
   .provider-title {
     display: flex;
     align-items: center;
-    gap: 0.375rem;
+    gap: var(--control-gap);
     min-width: 0;
   }
   .provider-title {

@@ -668,7 +668,7 @@
     overflow-wrap: anywhere;
     pointer-events: none;
     font-weight: 650;
-    line-height: 1.25;
+    line-height: 1.125;
   }
   .token-name:has(.selected-symbol) .token-input:not(:focus) {
     color: transparent;
@@ -785,7 +785,7 @@
 
   .autocomplete-name {
     color: var(--text-muted, #666);
-    font-size: 0.8rem;
+    font-size: 0.875rem;
   }
 
   .autocomplete-addr {

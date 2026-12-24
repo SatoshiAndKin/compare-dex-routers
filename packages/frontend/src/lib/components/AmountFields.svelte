@@ -343,45 +343,33 @@
 <style>
   .amount-fields {
     display: grid;
-    gap: 0.25rem;
+    gap: var(--section-gap);
   }
   .trade-options {
     display: grid;
     grid-template-columns: max-content minmax(0, 11rem);
     justify-content: space-between;
     align-items: center;
-    gap: 0.25rem;
+    gap: var(--control-gap);
   }
   .token-pair {
     --swap-switch-size: 44px;
-    --seam-gap: 1px;
-    --switch-inset: calc(var(--swap-switch-size) / 2 - var(--seam-gap));
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--seam-gap);
+    gap: var(--section-gap);
   }
 
   .swap-seam {
     position: relative;
     z-index: 1;
-    display: grid;
-    justify-items: center;
     block-size: 0;
   }
 
   .swap-seam > :global(button) {
     position: absolute;
     inset-block-start: 0;
-    translate: 0 -50%;
-  }
-
-  /* Keep the switch's full tap target clear of both panels' controls. */
-  .amount-group:has(+ .swap-seam) {
-    padding-block-end: var(--switch-inset);
-  }
-
-  .swap-seam + .amount-group {
-    padding-block-start: var(--switch-inset);
+    inset-inline-start: 50%;
+    translate: -50% -50%;
   }
 
   .amount-group {
@@ -389,7 +377,7 @@
     display: grid;
     grid-template-columns: 3rem minmax(0, 1fr);
     min-width: 0;
-    padding-inline: 0.625rem;
+    padding-inline: var(--card-inset);
     background: var(--bg-muted);
     border: 1px solid var(--border-light);
   }
@@ -429,6 +417,8 @@
     grid-column: 1 / -1;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 44px;
+    /* Keep the input padding inside the card inset so the amount aligns with its label. */
+    margin-inline-start: calc(-1 * var(--card-inset));
   }
 
   .amount-copy {
@@ -463,7 +453,7 @@
   input.amount-input {
     min-width: 0;
     width: 100%;
-    padding: 0 0.5rem;
+    padding: 0 var(--card-inset);
     border: 0;
     background: transparent;
     color: var(--text);
@@ -496,15 +486,15 @@
 
   .mode-toggle-row {
     display: flex;
-    gap: 0.25rem;
+    gap: var(--control-gap);
   }
 
   .mode-btn {
-    padding: 0.25rem 0.375rem;
+    padding: 0.25rem 0.5rem;
     background: transparent;
     border: 0;
     cursor: pointer;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
     font-weight: 600;
     font-family: inherit;
     color: var(--text, #000);
@@ -532,6 +522,9 @@
   @media (max-width: 374px) {
     .trade-options {
       grid-template-columns: minmax(0, 1fr);
+    }
+    .mode-btn {
+      flex: 1;
     }
   }
 </style>

@@ -79,7 +79,7 @@
 <div class="slippage-presets">
   <InfoPopover label="Edit slippage" hover={false}>
     {#snippet icon()}<span class="settings-icon" aria-hidden="true">⚙</span>{/snippet}
-    <strong>Slippage tolerance</strong>
+    <strong>Max slippage</strong>
     <span>{formStore.slippageBps} bps · Maximum price movement before the swap fails.</span>
     <div class="slippage-controls">
       <div class="slippage-buttons">

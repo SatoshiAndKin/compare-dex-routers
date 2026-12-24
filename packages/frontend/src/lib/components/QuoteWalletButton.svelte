@@ -32,7 +32,7 @@
     padding: 0 0.5rem;
     border: 1px solid var(--accent);
     color: var(--accent);
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     text-transform: none;
     letter-spacing: normal;
   }

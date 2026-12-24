@@ -214,11 +214,6 @@
 <SettingsModal />
 
 <style>
-  .app-main {
-    background: var(--bg-card);
-    padding: 0.375rem 0.75rem;
-    border: 1px solid var(--border-light);
-  }
   .brand {
     display: flex;
     align-items: center;
@@ -242,16 +237,15 @@
     }
   }
   .app {
-    max-width: 36rem;
+    max-width: 42rem;
     margin: 0 auto;
-    padding-inline: 0.5rem;
   }
 
   .app-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 0.25rem;
+    margin-bottom: var(--section-gap);
     gap: 0.5rem;
     flex-wrap: wrap;
   }
@@ -259,7 +253,7 @@
   .header-actions {
     display: flex;
     align-items: center;
-    gap: 0.25rem;
+    gap: var(--control-gap);
   }
 
   .github-link {

@@ -68,6 +68,9 @@
   touch-action: manipulation;
 }
 html {
+  --control-gap: 0.25rem;
+  --section-gap: 0.5rem;
+  --card-inset: 0.5rem;
   font-size: 16px;
 }
 
@@ -84,7 +87,7 @@ body {
   color: var(--text);
   max-width: 1040px;
   margin: 0 auto;
-  padding: 8px;
+  padding: 0.75rem;
   line-height: 1.5;
   transition:
     background-color 0.15s,
@@ -1313,7 +1316,7 @@ button:focus {
 
 .accordion > .disclosure-summary {
   width: 100%;
-  padding: 0 0.625rem;
+  padding: 0 var(--card-inset);
   background: transparent;
   color: var(--text);
   border: 0;
@@ -1338,8 +1341,8 @@ button:focus {
 .accordion > .details-content {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.625rem;
+  gap: var(--section-gap);
+  padding: var(--card-inset);
   border-top: 1px solid var(--border-light);
 }
 
@@ -1539,9 +1542,8 @@ button:focus {
 
 /* Extra-small viewport (375px) - ensure no horizontal overflow */
 @media (max-width: 375px) {
-  /* Reduce body padding to maximize usable space */
   body {
-    padding: 12px;
+    padding: 0.5rem;
   }
   /* Slippage area mobile - ensure no overflow */
   /* Hide outer presets at 375px to fit within viewport while maintaining 44px touch targets */
@@ -1630,11 +1632,6 @@ a:focus-visible {
   color: var(--text-muted);
   font-size: 0.8rem;
   margin: 0.5rem 0;
-}
-@media (max-width: 600px) {
-  body {
-    padding: 4px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,

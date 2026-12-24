@@ -288,8 +288,13 @@ test("uses the DEX block timestamp and falls back to the request time", async ({
     if (!blockAvailable) await release.promise;
     for (const quote of quotes) {
       // The higher-priced Curve route has an older pricing block than 0x.
-      if (!blockAvailable) quote.quote_block = undefined;
-      else
+      if (!blockAvailable) {
+        quote.quote_block = undefined;
+        if (quote.provider === "0x") {
+          quote.output_amount = "101";
+          quote.output_amount_raw = "101000000";
+        }
+      } else
         quote.quote_block = {
           number: quote.provider === "curve" ? "123" : "124",
           timestamp: Math.floor(start.getTime() / 1000) + (quote.provider === "curve" ? 45 : 60),
@@ -305,6 +310,8 @@ test("uses the DEX block timestamp and falls back to the request time", async ({
   const timer = dex.getByRole("timer", { name: "DEX quote age" });
   const refresh = dex.getByRole("button", { name: "Refresh DEX quotes" });
   await expect(timer).toHaveText(/^1[56]s ago$/);
+  const heading = dex.getByRole("heading");
+  await expect(heading).toContainText("curve");
   await refresh.click();
   await expect(refresh).toBeEnabled();
   await expect(timer).toHaveText(/^1[56]s ago$/);
@@ -314,12 +321,14 @@ test("uses the DEX block timestamp and falls back to the request time", async ({
     const requested = page.waitForRequest((request) => request.url().includes("/api/quote?"));
     await refresh.click();
     await requested;
+    await expect(heading).toContainText("curve");
     await page.clock.runFor(7_000);
   } finally {
     release.resolve(true);
   }
   await expect(refresh).toBeEnabled();
   await expect(timer).toHaveText("7s ago");
+  await expect(heading).toContainText("0x");
   await dex.getByRole("button", { name: "About DEX prices" }).press("Enter");
   await expect(dex.getByText(/Quote age uses the request time/)).toBeVisible();
 });
@@ -415,16 +424,24 @@ test("keeps precise input and output together through metadata and quote loading
   expect(sellBox.x).toBe(buyBox.x);
   expect(sellBox.width).toBe(buyBox.width);
   const seam = (sellBox.y + sellBox.height + buyBox.y) / 2;
-  expect(buyBox.y - sellBox.y - sellBox.height).toBeLessThanOrEqual(4);
+  expect(buyBox.y - sellBox.y - sellBox.height).toBeLessThanOrEqual(16);
   expect(swapBox.y + swapBox.height / 2).toBeCloseTo(seam, 0);
   expect(swapBox.x + swapBox.width / 2).toBeCloseTo(sellBox.x + sellBox.width / 2, 0);
   expect(swapBox.width).toBeGreaterThanOrEqual(44);
   expect(swapBox.height).toBeGreaterThanOrEqual(44);
+  const icon = await swap.locator("span").boundingBox();
+  if (!icon) throw new Error("Missing switch icon");
+  const symbolTop = await buyPanel.locator(".selected-symbol").evaluate((symbol) => {
+    const text = document.createRange();
+    text.selectNodeContents(symbol);
+    return text.getBoundingClientRect().top;
+  });
+  expect(symbolTop).toBeGreaterThanOrEqual(icon.y + icon.height);
   const sellInput = await sell.boundingBox();
   const buyPicker = await buyPanel.getByRole("combobox", { name: "To token" }).boundingBox();
   if (!sellInput || !buyPicker) throw new Error("Missing controls beside the switch");
-  expect(sellInput.y + sellInput.height).toBeLessThanOrEqual(swapBox.y);
-  expect(swapBox.y + swapBox.height).toBeLessThanOrEqual(buyPicker.y);
+  expect(sellInput.y + sellInput.height).toBeCloseTo(sellBox.y + sellBox.height - 1, 0);
+  expect(buyPicker.y).toBeCloseTo(buyBox.y + 1, 0);
   for (const [panel, side, symbol] of [
     [sellPanel, "From", sellSymbol],
     [buyPanel, "To", buySymbol],
@@ -434,6 +451,15 @@ test("keeps precise input and output together through metadata and quote loading
     if (!value || !token) throw new Error("Missing amount or token picker");
     expect(value.y).toBeGreaterThanOrEqual(token.y + token.height);
     expect(value.width).toBeGreaterThan(token.width);
+    const textStart = await panel
+      .getByRole("spinbutton")
+      .evaluate(
+        (input) =>
+          input.getBoundingClientRect().left + parseFloat(getComputedStyle(input).paddingLeft)
+      );
+    const labelBounds = await panel.locator(".amount-label").boundingBox();
+    if (!labelBounds) throw new Error("Missing amount label");
+    expect(textStart).toBeCloseTo(labelBounds.x, 0);
     expect(value.height).toBeGreaterThanOrEqual(44);
     expect(token.height).toBeGreaterThanOrEqual(44);
     const label = panel.locator(".selected-symbol");
@@ -488,7 +514,7 @@ test("keeps precise input and output together through metadata and quote loading
     page.getByRole("spinbutton", { name: "Custom slippage in basis points" })
   ).toBeHidden();
   const slippageField = dex.locator(".slippage-field");
-  await expect(slippageField.getByRole("term")).toHaveText("Slippage");
+  await expect(slippageField.getByRole("term")).toHaveText("Max slippage");
   await expect(slippageField.getByRole("definition")).toHaveText("0.03%");
   await expect(dex.locator(".amounts + .slippage-field")).toBeVisible();
   for (const [index, value, symbol] of [
@@ -510,8 +536,16 @@ test("keeps precise input and output together through metadata and quote loading
   await expect(route.getByText(output, { exact: true })).toHaveCount(0);
   await expect(route.getByRole("group", { name: /trade price/ })).toHaveCount(0);
   const totalsBox = await dex.locator(".amounts").boundingBox();
+  const heading = await dex.getByRole("heading", { name: /0x/ }).boundingBox();
+  if (!heading || !totalsBox) throw new Error("Missing DEX summary");
+  expect(heading.x).toBe(totalsBox.x);
+  for (const row of await dex.locator(".amounts strong, .slippage-field dd, .rate-values").all()) {
+    const value = await row.boundingBox();
+    if (!value) throw new Error("Missing quote value");
+    expect(value.x + value.width).toBeCloseTo(totalsBox.x + totalsBox.width, 0);
+  }
   const ratesBox = await rates.boundingBox();
-  if (!totalsBox || !ratesBox) throw new Error("Quote totals and rates must be visible");
+  if (!ratesBox) throw new Error("Quote totals and rates must be visible");
   expect(ratesBox.y).toBeGreaterThanOrEqual(totalsBox.y + totalsBox.height);
   const next = deferred<boolean>();
   await page.route("**/api/quote?**", async (route) => {

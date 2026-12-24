@@ -6,7 +6,6 @@
     updatedAt,
     now,
     disabled = false,
-    compactAge = false,
     form,
     onRefresh,
   }: {
@@ -16,7 +15,6 @@
     updatedAt: number | null;
     now: number;
     disabled?: boolean;
-    compactAge?: boolean;
     form?: string;
     onRefresh?: () => void;
   } = $props();
@@ -57,7 +55,7 @@
   </svg>
 </button>
 <span class="quote-age" role="timer" aria-label={timerLabel}>
-  {age}{#if updatedAt !== null}<span class={{ compactAge }}>{" ago"}</span>{/if}
+  {age}{#if updatedAt !== null}{" ago"}{/if}
 </span>
 
 <style>
@@ -81,15 +79,9 @@
   }
   .quote-age {
     grid-area: age;
-    align-self: start;
     color: var(--text-muted);
     min-width: 9ch;
-    font: 0.6875rem monospace;
+    font: 0.75rem monospace;
     white-space: nowrap;
-  }
-  @container (max-width: 19rem) {
-    .compactAge {
-      display: none;
-    }
   }
 </style>

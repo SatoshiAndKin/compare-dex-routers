@@ -312,8 +312,7 @@
 
   .quote-card {
     border: 0;
-    background: var(--bg-card, #fff);
-    padding: 0.5rem 0;
+    padding: var(--section-gap) 0;
   }
 
   .quote-card.winner {

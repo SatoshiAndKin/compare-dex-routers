@@ -44,7 +44,7 @@
       ["From", `${quote.from_symbol} ${quote.from}`],
       ["To", `${quote.to_symbol} ${quote.to}`],
       ["Sender", quote.sender],
-      ["Slippage", `${quote.slippage_bps} bps`],
+      ["Max slippage", `${quote.slippage_bps} bps`],
       ["Router Address", quote.execution?.to],
       ["Router Calldata", quote.execution?.data],
       ["Router Value (wei)", quote.execution?.value],

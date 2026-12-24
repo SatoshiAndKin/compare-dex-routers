@@ -453,17 +453,30 @@
     width: var(--swap-switch-size);
     height: var(--swap-switch-size);
     padding: 0;
-    font-size: 1.375rem;
+    font-size: 1.125rem;
     line-height: 1;
     letter-spacing: 0;
-    border: 1px solid var(--border-light);
-    background: var(--bg-card);
+    border: 0;
+    background: transparent;
     color: var(--text-muted);
   }
-  .swap-tokens:focus-visible {
-    outline-offset: -3px;
+  /* The visible button fits between the text lines inside the larger tap target. */
+  .swap-tokens span {
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 1px solid var(--border-light);
+    background: var(--bg-card);
   }
-  .swap-tokens:hover:not(:disabled) {
+  .swap-tokens:focus {
+    outline: none;
+  }
+  .swap-tokens:focus-visible span {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .swap-tokens:hover:not(:disabled) span {
     color: var(--text);
     background: var(--bg-hover);
   }
@@ -499,7 +512,7 @@
     margin-bottom: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.375rem;
+    gap: var(--section-gap);
   }
 
   .submit-btn {
@@ -520,7 +533,7 @@
   .swap-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.375rem;
+    gap: var(--section-gap);
     align-items: start;
   }
   .wallet-row {

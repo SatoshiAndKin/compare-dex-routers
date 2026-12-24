@@ -388,14 +388,13 @@
         <header
           class={["venue-heading", "dex-heading", slippageBps !== undefined && "has-slippage"]}
         >
-          <h3 class="venue-title">DEX routers</h3>
-          {@render dexRefresh?.(now, dexAgeTime)}
-          <div class="dex-leader">
-            {#if quoteForDexAge}<span>{quoteForDexAge.provider}</span>{/if}
+          <h3 class="venue-title">
+            <span>{quoteForDexAge?.provider ?? "Best quote"}</span>
             {#if comparison?.winner === "dex" || comparison?.winner === "tie"}
               {@render winnerStar(comparison.label, comparison.provisional)}
             {/if}
-          </div>
+          </h3>
+          {@render dexRefresh?.(now, dexAgeTime)}
           <InfoPopover label="About DEX prices">
             {#if dexIncludesGas}
               <strong>DEX comparison includes gas where available</strong>
@@ -439,7 +438,7 @@
         {/if}
         {#if slippageBps !== undefined}
           <dl class="slippage-field">
-            <dt class="row-label">Slippage</dt>
+            <dt class="row-label">Max slippage</dt>
             <dd>{(slippageBps / 100).toFixed(2)}%</dd>
           </dl>
         {/if}
@@ -639,13 +638,13 @@
   }
   .venue-status {
     color: var(--text-muted);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     overflow-wrap: anywhere;
   }
   .coinbase-status {
     min-height: 1.5em;
     color: var(--text-muted);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     overflow-wrap: anywhere;
   }
   .dex-actions,
@@ -691,13 +690,13 @@
   .venue-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.375rem;
+    gap: var(--section-gap);
     align-items: start;
   }
   .venue-card {
     min-width: 0;
     border: 1px solid var(--border-light);
-    padding: 0.125rem 0.625rem;
+    padding: var(--control-gap) var(--card-inset);
     background: var(--bg-muted);
     overflow-wrap: anywhere;
   }
@@ -705,44 +704,30 @@
     position: relative;
     display: grid;
     grid-template:
-      "title title  refresh info"
-      "age   winner refresh info" / max-content minmax(0, 1fr) 44px 44px;
+      "title title  refresh info" 22px
+      "age   winner refresh info" 22px / max-content minmax(0, 1fr) 44px 44px;
     align-items: center;
     min-height: 44px;
   }
   .dex-heading {
-    container-type: inline-size;
     grid-template:
-      "title  age    refresh info" 22px
-      "leader leader refresh info" minmax(22px, auto) / max-content minmax(0, 1fr) 44px 44px;
+      "title refresh info" minmax(22px, auto)
+      "age   refresh info" 22px / minmax(0, 1fr) 44px 44px;
   }
   .dex-heading.has-slippage {
     grid-template:
-      "title  age    refresh info settings" 22px
-      "leader leader refresh info settings" minmax(22px, auto) / max-content minmax(0, 1fr)
-      44px 44px 44px;
+      "title refresh info settings" minmax(22px, auto)
+      "age   refresh info settings" 22px / minmax(0, 1fr) 44px 44px 44px;
   }
-  .dex-heading .venue-title,
-  .dex-heading > :global(.quote-age) {
-    align-self: center;
-  }
-  .dex-heading > :global(.quote-age) {
-    min-width: 0;
-    padding-inline-start: 0.375rem;
+  .dex-heading .venue-title {
+    display: flex;
+    align-items: center;
+    gap: var(--control-gap);
+    overflow-wrap: anywhere;
   }
   .dex-heading > :global(button),
   .dex-heading > :global(.info-control) {
     align-self: start;
-  }
-  .dex-leader {
-    grid-area: leader;
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    min-width: 0;
-    padding-inline-end: 0.25rem;
-    font-size: 0.8125rem;
-    line-height: 1.2;
   }
   .dex-heading > :global(.slippage-presets) {
     grid-area: settings;
@@ -753,19 +738,17 @@
   }
   .venue-title {
     grid-area: title;
-    align-self: end;
     overflow-wrap: normal;
     line-height: 1.2;
   }
   .winner-slot {
     grid-area: winner;
-    align-self: start;
     padding-inline-start: 0.25rem;
     font-size: 0.6875rem;
     line-height: 1;
   }
   h3 {
-    font-size: 0.9375rem;
+    font-size: 1rem;
     margin: 0;
   }
   .amounts > div,
@@ -775,9 +758,10 @@
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
     align-items: baseline;
-    gap: 0.5rem;
+    gap: var(--section-gap);
     min-height: 1.375rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
   }
   .slippage-field {
     margin: 0;
@@ -805,19 +789,15 @@
     display: flex;
     align-items: center;
     grid-column: 1 / -1;
-    min-height: 44px;
+    min-height: 1.375rem;
   }
   .dex-comparison > span {
     margin-inline-start: auto;
     text-wrap: balance;
   }
-  .dex-comparison > span:only-child {
-    align-self: start;
-  }
   .amounts strong {
     text-align: right;
     font-variant-numeric: tabular-nums;
-    line-height: 1.35;
     overflow-wrap: anywhere;
   }
   .price-difference {
@@ -826,10 +806,6 @@
     min-height: 1.5em;
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
-  }
-  .amounts > div,
-  .quote-rates {
-    row-gap: 0;
   }
   .row-label,
   .amount-label {
@@ -841,6 +817,8 @@
     text-align: right;
   }
   .quote-rates {
+    row-gap: 0;
+    margin-bottom: var(--control-gap);
     font-variant-numeric: tabular-nums;
   }
   .rate-values {
@@ -850,7 +828,7 @@
     display: inline-flex;
     align-items: center;
     min-height: 44px;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     color: var(--text);
   }
   @media (min-width: 600px) {

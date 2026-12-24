@@ -90,13 +90,14 @@ test("keeps venue headings and adjacent icon targets compact with a long warning
   const warning = coinbase.getByRole("status", { name: "Coinbase quote status" });
   await expect(warning).toHaveText(reason);
   for (const [panel, label] of [
-    [dex, "DEX routers"],
+    [dex, "curve"],
     [coinbase, "Coinbase Advanced"],
   ] as const) {
     const heading = panel.getByRole("heading", { name: new RegExp(label) });
     const header = panel.locator("header");
     await expect(heading).toBeVisible();
-    const lines = await heading.evaluate((element) => {
+    const title = panel === dex ? heading.getByText(label, { exact: true }) : heading;
+    const lines = await title.evaluate((element) => {
       const range = document.createRange();
       range.selectNodeContents(element);
       return range.getClientRects().length;
@@ -111,23 +112,17 @@ test("keeps venue headings and adjacent icon targets compact with a long warning
     );
     const [refresh, info, gear] = controls;
     if (!refresh || !info) throw new Error("Expected a refresh and an info button");
-    expect(controls).toHaveLength(label === "DEX routers" ? 3 : 2);
+    expect(controls).toHaveLength(panel === dex ? 3 : 2);
     expect(refresh).toMatchObject({ width: 44, height: 44 });
     expect(info).toEqual({ ...refresh, x: refresh.x + 44 });
-    if (label === "DEX routers") {
+    if (panel === dex) {
       const age = panel.getByRole("timer", { name: "DEX quote age" });
-      const lead = header.getByText("curve", { exact: true });
-      await expect(lead).toBeVisible();
-      const [titleBox, ageBox, leadBox] = await Promise.all([
-        heading.boundingBox(),
-        age.boundingBox(),
-        lead.boundingBox(),
-      ]);
-      if (!titleBox || !ageBox || !leadBox) throw new Error("Missing DEX heading contents");
-      expect(ageBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width);
-      expect(ageBox.y).toBeLessThan(titleBox.y + titleBox.height);
-      expect(ageBox.y + ageBox.height).toBeGreaterThan(titleBox.y);
-      expect(leadBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
+      const [titleBox, ageBox] = await Promise.all([heading.boundingBox(), age.boundingBox()]);
+      if (!titleBox || !ageBox) throw new Error("Missing DEX heading contents");
+      expect(ageBox.x).toBe(titleBox.x);
+      expect(ageBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
+      expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(refresh.x);
+      await expect(heading).toHaveCSS("font-size", "16px");
       expect(await age.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
         true
       );
@@ -319,7 +314,7 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   await expect(feeButton).toHaveText("Assumed fee 0.9%");
   const dex = page.getByRole("region", { name: "DEX router quotes" });
   await expect(panel.getByRole("heading", { level: 3 })).toHaveText("Coinbase Advanced");
-  await expect(dex.getByRole("heading", { level: 3 })).toHaveText("DEX routers");
+  await expect(dex.getByRole("heading", { level: 3 })).toContainText("curve");
   await expect(dex.getByRole("img", { name: "Potential better quoted price" })).toBeVisible();
   await expect(dex.getByRole("button", { name: "Connect wallet for gas estimates" })).toBeEnabled();
   await expect(panel.getByText("Mobile trading not verified")).toBeHidden();
@@ -482,7 +477,7 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     await expect(dexStar).toBeVisible();
     await expect(coinbaseStar).toHaveCount(0);
     const rates = dex.getByRole("group", { name: "DEX average trade price" });
-    await expect(dex.locator("header").getByText("relay", { exact: true })).toBeVisible();
+    await expect(dex.getByRole("heading", { name: /relay/ })).toBeVisible();
     const summary = rates.getByText("0.18% more value vs Flashprofits HiGHS", { exact: true });
     await expect(summary).toBeVisible();
     await expect(dex.locator(".amounts")).not.toContainText("more value");
