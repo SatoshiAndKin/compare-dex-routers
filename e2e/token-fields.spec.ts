@@ -607,12 +607,14 @@ test("keeps fields and amounts fixed when addresses appear and clear", async ({ 
 
   const positions = () =>
     page.locator(".compare-form").evaluate((form) =>
-      [...form.querySelectorAll(".token-pair > div, .mode-toggle-row, .amount-fields")].map(
-        (element) => {
-          const rect = element.getBoundingClientRect();
-          return { top: rect.top + window.scrollY, height: rect.height };
-        }
-      )
+      [
+        ...form.querySelectorAll(
+          ".amount-fields, .mode-toggle-row, .amount-group, .swap-seam > button"
+        ),
+      ].map((element) => {
+        const rect = element.getBoundingClientRect();
+        return { top: rect.top + window.scrollY, height: rect.height };
+      })
     );
   const viewport = page.viewportSize();
   if (!viewport) throw new Error("The address layout check requires a viewport");
@@ -625,7 +627,7 @@ test("keeps fields and amounts fixed when addresses appear and clear", async ({ 
     await expect(from).toHaveValue("");
     await expect(to).toHaveValue("");
     const empty = await positions();
-    expect(empty).toHaveLength(4);
+    expect(empty).toHaveLength(5);
     await page.screenshot({ path: info.outputPath(`empty-addresses-${width}.png`) });
 
     for (const [input, symbol, address] of [

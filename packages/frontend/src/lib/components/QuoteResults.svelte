@@ -51,180 +51,179 @@
   }
 </script>
 
-{#if comparisonStore.hasResults}
-  <div class="quote-results" aria-busy={comparisonStore.isLoading}>
-    <VenueComparison
-      params={comparisonStore.params}
-      quotes={comparisonStore.quotes}
-      gasAdjustedRate={comparisonStore.gasAdjustedRate}
-      dexRefreshDisabled={refreshDisabled}
-      stale={comparisonStore.venuePricesStale}
-      dexRefreshing={comparisonStore.isLoading}
-      quoteRequestedAt={(quote) => comparisonStore.quoteRequestedAt(quote)}
-      onReviewDex={(setupProvider) => {
-        if (setupProvider && !transactionStore.busy && !comparisonStore.isLoading) {
-          selectProvider(setupProvider);
-          comparisonStore.workflowProvider = setupProvider;
-          routeDetailsOpen = false;
-          return true;
-        }
-        routeDetailsOpen = true;
-        return false;
-      }}
-    >
-      {#snippet dexRefresh(now, ageTime)}
-        <QuoteRefresh
-          label="Refresh DEX quotes"
-          timerLabel="DEX quote age"
-          updatedAt={ageTime}
-          {now}
-          loading={comparisonStore.isLoading}
-          disabled={refreshDisabled}
-          form="compare-form"
-        />
-      {/snippet}
-      {#snippet dexStatus()}
-        <div class="quote-status" role="status" aria-label="Quote loading status">
-          {#if comparisonStore.isLoading}
-            {comparisonStore.quotes.length ? "Refreshing…" : "Loading provider prices…"}
-          {:else if comparisonStore.isStale && !comparisonStore.error}
-            Previous quote. Enter a valid trade to refresh.
-          {:else if comparisonStore.quotes.length && !comparisonStore.recommendation}
-            <span>{comparisonStore.recommendationReason ?? "No verified route"}</span>
-          {/if}
-        </div>
-      {/snippet}
-      {#snippet dex(bestPriceProvider)}
-        <div class="quote-body">
-          {#if comparisonStore.activeQuote}
-            <QuoteCard
-              provider={comparisonStore.activeQuote.provider}
-              quote={comparisonStore.activeQuote}
-              error={null}
-              loading={false}
-              showProvider={comparisonStore.activeQuote.provider !== bestPriceProvider}
-              refreshing={comparisonStore.isLoading}
-              isRecommended={comparisonStore.activeQuote.provider ===
-                comparisonStore.recommendation}
-              gasPriceGwei={comparisonStore.gasPriceGwei}
-              recommendationBasis={comparisonStore.recommendationBasis}
-              usdConversion={comparisonStore.usdConversion}
-              {rankingNote}
-              bind:routeDetailsOpen
-            />
-          {:else}
-            <div class="quote-placeholder" aria-label="Quote result">
-              {#if comparisonStore.isLoading}<span>Finding your best route…</span>
-              {:else}<p class="quote-error" role="alert">
-                  {comparisonStore.workflowProvider || comparisonStore.selectedProvider
-                    ? `${comparisonStore.activeProvider} is unavailable for this workflow. Select and review a route to continue.`
-                    : comparisonStore.quotes.length
-                      ? (comparisonStore.recommendationReason ??
-                        "No verified route. Review provider prices below.")
-                      : (comparisonStore.recommendationReason ??
-                        "No successful quotes. Review provider failures below.")}
-                </p>{/if}
-            </div>
-          {/if}
-        </div>
-        {#if comparisonStore.error}<div class="quote-error" role="alert">
-            {comparisonStore.error}. Refresh quotes to retry.
-          </div>{/if}
-        {#if comparisonStore.recommendation && (comparisonStore.activeProvider !== comparisonStore.recommendation || comparisonStore.routeChoiceRequired)}
-          <div class="route-choice">
-            <span>
-              {recommendedVerified ? "Recommended" : "Best quoted price"}: {comparisonStore.recommendation}
-            </span>
-            <PositiveSlippageWarning provider={comparisonStore.recommendation} />
+<div class="quote-results" aria-busy={comparisonStore.isLoading}>
+  <VenueComparison
+    params={comparisonStore.params}
+    slippageBps={formStore.slippageBps}
+    dex={comparisonStore.hasResults ? dexDetails : undefined}
+    quotes={comparisonStore.quotes}
+    gasAdjustedRate={comparisonStore.gasAdjustedRate}
+    dexRefreshDisabled={refreshDisabled}
+    stale={comparisonStore.venuePricesStale}
+    dexRefreshing={comparisonStore.isLoading}
+    quoteRequestedAt={(quote) => comparisonStore.quoteRequestedAt(quote)}
+    onReviewDex={(setupProvider) => {
+      if (setupProvider && !transactionStore.busy && !comparisonStore.isLoading) {
+        selectProvider(setupProvider);
+        comparisonStore.workflowProvider = setupProvider;
+        routeDetailsOpen = false;
+        return true;
+      }
+      routeDetailsOpen = true;
+      return false;
+    }}
+  >
+    {#snippet dexRefresh(now, ageTime)}
+      <QuoteRefresh
+        label="Refresh DEX quotes"
+        timerLabel="DEX quote age"
+        updatedAt={ageTime}
+        {now}
+        loading={comparisonStore.isLoading}
+        disabled={refreshDisabled}
+        form="compare-form"
+      />
+    {/snippet}
+    {#snippet dexStatus()}
+      <div class="quote-status" role="status" aria-label="Quote loading status">
+        {#if comparisonStore.isLoading}
+          {comparisonStore.quotes.length ? "Refreshing…" : "Loading provider prices…"}
+        {:else if comparisonStore.isStale && !comparisonStore.error}
+          Previous quote. Enter a valid trade to refresh.
+        {:else if comparisonStore.quotes.length && !comparisonStore.recommendation}
+          <span>{comparisonStore.recommendationReason ?? "No verified route"}</span>
+        {/if}
+      </div>
+    {/snippet}
+  </VenueComparison>
+</div>
+
+{#snippet dexDetails(bestPriceProvider: string | null)}
+  <div class="quote-body">
+    {#if comparisonStore.activeQuote}
+      <QuoteCard
+        provider={comparisonStore.activeQuote.provider}
+        quote={comparisonStore.activeQuote}
+        error={null}
+        loading={false}
+        showProvider={comparisonStore.activeQuote.provider !== bestPriceProvider}
+        refreshing={comparisonStore.isLoading}
+        isRecommended={comparisonStore.activeQuote.provider === comparisonStore.recommendation}
+        gasPriceGwei={comparisonStore.gasPriceGwei}
+        recommendationBasis={comparisonStore.recommendationBasis}
+        usdConversion={comparisonStore.usdConversion}
+        {rankingNote}
+        bind:routeDetailsOpen
+      />
+    {:else}
+      <div class="quote-placeholder" aria-label="Quote result">
+        {#if comparisonStore.isLoading}<span>Finding your best route…</span>
+        {:else}<p class="quote-error" role="alert">
+            {comparisonStore.workflowProvider || comparisonStore.selectedProvider
+              ? `${comparisonStore.activeProvider} is unavailable for this workflow. Select and review a route to continue.`
+              : comparisonStore.quotes.length
+                ? (comparisonStore.recommendationReason ??
+                  "No verified route. Review provider prices below.")
+                : (comparisonStore.recommendationReason ??
+                  "No successful quotes. Review provider failures below.")}
+          </p>{/if}
+      </div>
+    {/if}
+  </div>
+  {#if comparisonStore.error}<div class="quote-error" role="alert">
+      {comparisonStore.error}. Refresh quotes to retry.
+    </div>{/if}
+  {#if comparisonStore.recommendation && (comparisonStore.activeProvider !== comparisonStore.recommendation || comparisonStore.routeChoiceRequired)}
+    <div class="route-choice">
+      <span>
+        {recommendedVerified ? "Recommended" : "Best quoted price"}: {comparisonStore.recommendation}
+      </span>
+      <PositiveSlippageWarning provider={comparisonStore.recommendation} />
+      <button
+        type="button"
+        disabled={transactionStore.busy || comparisonStore.isLoading}
+        onclick={() => selectProvider(comparisonStore.recommendation!)}
+      >
+        {recommendedVerified ? "Use recommended route" : "Show best quoted price"}
+      </button>
+    </div>
+  {/if}
+  {#if comparisonStore.workflowProvider}
+    <div class="route-choice">
+      <span>Selected for approval / swap: {comparisonStore.workflowProvider}</span>
+      <PositiveSlippageWarning provider={comparisonStore.workflowProvider} />
+      <button
+        type="button"
+        disabled={transactionStore.busy}
+        onclick={() => transactionStore.cancelSwap()}
+      >
+        Cancel route workflow
+      </button>
+    </div>
+  {/if}
+  <details class="provider-list accordion">
+    <summary class="disclosure-summary">
+      <span>
+        Provider results and failures ({comparisonStore.quotes.length +
+          comparisonStore.failures.length})
+      </span>
+      <DisclosureChevron />
+    </summary>
+    <div class="details-content">
+      {#if !walletStore.isConnected && comparisonStore.quotes.some(isPreviewQuote)}
+        <QuoteWalletButton label="Connect wallet to simulate routes" />
+      {/if}
+      {#each [true, false] as verified}
+        {#if comparisonStore.quotes.some((quote) => (quote.simulation_status === "succeeded") === verified)}
+          <p>{verified ? "Simulated routes" : "Quotes without simulation"}</p>
+        {/if}
+        {#each comparisonStore.quotes.filter((quote) => (quote.simulation_status === "succeeded") === verified) as quote (quote.provider)}
+          {@const surplusLabel = positiveSlippageLabel(quote.provider)}
+          {@const descriptionId = `${providerListId}-surplus-${quote.provider}`}
+          <div class="provider-entry">
             <button
               type="button"
+              aria-label={`Select ${quote.provider}`}
+              aria-describedby={surplusLabel ? descriptionId : undefined}
               disabled={transactionStore.busy || comparisonStore.isLoading}
-              onclick={() => selectProvider(comparisonStore.recommendation!)}
+              aria-pressed={comparisonStore.activeProvider === quote.provider}
+              onclick={() => selectProvider(quote.provider)}
             >
-              {recommendedVerified ? "Use recommended route" : "Show best quoted price"}
+              {quote.provider}{quote.provider === comparisonStore.recommendation
+                ? quote.simulation_status === "succeeded"
+                  ? " — Recommended"
+                  : " — Best quoted price"
+                : ""}{quote.provider === comparisonStore.activeProvider ? " — Selected" : ""}: {quote.input_amount}
+              {quote.from_symbol} → {quote.output_amount}
+              {quote.to_symbol}
+              <QuoteSimulation {quote} />
+              <QuoteCosts {quote} basis={comparisonStore.recommendationBasis} />
+              {#if quote.access_list_comparison}
+                <span class="provider-access-list">
+                  Gas without access list {quote.access_list_comparison.without_access_list_gas}
+                  · with access list {quote.access_list_comparison.with_access_list_gas}
+                </span>
+              {:else if quote.access_list_comparison === null}
+                <span class="provider-access-list">Access-list comparison unavailable</span>
+              {/if}
             </button>
+            {#if surplusLabel}<span id={descriptionId} hidden>{surplusLabel}</span>{/if}
+            <PositiveSlippageWarning provider={quote.provider} />
           </div>
-        {/if}
-        {#if comparisonStore.workflowProvider}
-          <div class="route-choice">
-            <span>Selected for approval / swap: {comparisonStore.workflowProvider}</span>
-            <PositiveSlippageWarning provider={comparisonStore.workflowProvider} />
-            <button
-              type="button"
-              disabled={transactionStore.busy}
-              onclick={() => transactionStore.cancelSwap()}
-            >
-              Cancel route workflow
-            </button>
-          </div>
-        {/if}
-        <details class="provider-list accordion">
+        {/each}
+      {/each}
+      {#each comparisonStore.failures as failure (failure.provider)}
+        <details class="provider-failure accordion">
           <summary class="disclosure-summary">
-            <span>
-              Provider results and failures ({comparisonStore.quotes.length +
-                comparisonStore.failures.length})
-            </span>
+            <span>{failure.provider} — {failure.stage} failed</span>
             <DisclosureChevron />
           </summary>
-          <div class="details-content">
-            {#if !walletStore.isConnected && comparisonStore.quotes.some(isPreviewQuote)}
-              <QuoteWalletButton label="Connect wallet to simulate routes" />
-            {/if}
-            {#each [true, false] as verified}
-              {#if comparisonStore.quotes.some((quote) => (quote.simulation_status === "succeeded") === verified)}
-                <p>{verified ? "Simulated routes" : "Quotes without simulation"}</p>
-              {/if}
-              {#each comparisonStore.quotes.filter((quote) => (quote.simulation_status === "succeeded") === verified) as quote (quote.provider)}
-                {@const surplusLabel = positiveSlippageLabel(quote.provider)}
-                {@const descriptionId = `${providerListId}-surplus-${quote.provider}`}
-                <div class="provider-entry">
-                  <button
-                    type="button"
-                    aria-label={`Select ${quote.provider}`}
-                    aria-describedby={surplusLabel ? descriptionId : undefined}
-                    disabled={transactionStore.busy || comparisonStore.isLoading}
-                    aria-pressed={comparisonStore.activeProvider === quote.provider}
-                    onclick={() => selectProvider(quote.provider)}
-                  >
-                    {quote.provider}{quote.provider === comparisonStore.recommendation
-                      ? quote.simulation_status === "succeeded"
-                        ? " — Recommended"
-                        : " — Best quoted price"
-                      : ""}{quote.provider === comparisonStore.activeProvider ? " — Selected" : ""}: {quote.input_amount}
-                    {quote.from_symbol} → {quote.output_amount}
-                    {quote.to_symbol}
-                    <QuoteSimulation {quote} />
-                    <QuoteCosts {quote} basis={comparisonStore.recommendationBasis} />
-                    {#if quote.access_list_comparison}
-                      <span class="provider-access-list">
-                        Gas without access list {quote.access_list_comparison
-                          .without_access_list_gas}
-                        · with access list {quote.access_list_comparison.with_access_list_gas}
-                      </span>
-                    {:else if quote.access_list_comparison === null}
-                      <span class="provider-access-list">Access-list comparison unavailable</span>
-                    {/if}
-                  </button>
-                  {#if surplusLabel}<span id={descriptionId} hidden>{surplusLabel}</span>{/if}
-                  <PositiveSlippageWarning provider={quote.provider} />
-                </div>
-              {/each}
-            {/each}
-            {#each comparisonStore.failures as failure (failure.provider)}
-              <details class="provider-failure accordion">
-                <summary class="disclosure-summary">
-                  <span>{failure.provider} — {failure.stage} failed</span>
-                  <DisclosureChevron />
-                </summary>
-                <p class="details-content">{failure.error.message}</p>
-              </details>
-            {/each}
-          </div>
+          <p class="details-content">{failure.error.message}</p>
         </details>
-      {/snippet}
-    </VenueComparison>
-  </div>
-{/if}
+      {/each}
+    </div>
+  </details>
+{/snippet}
 
 <style>
   .quote-body,

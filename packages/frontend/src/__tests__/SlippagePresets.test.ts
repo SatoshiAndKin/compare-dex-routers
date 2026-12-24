@@ -121,11 +121,9 @@ describe("SlippagePresets", () => {
     expect(getByText(/very high/i)).toBeTruthy();
   });
 
-  it("shows current slippage value in bps and percentage", () => {
-    const { getByText } = render(SlippagePresets);
-
-    // Default 50 bps = 0.50%
-    expect(getByText(/50 bps/)).toBeTruthy();
-    expect(getByText(/0.50%/)).toBeTruthy();
+  it("shows current slippage in basis points in the editor", async () => {
+    const { getByRole, getByText } = render(SlippagePresets);
+    await fireEvent.click(getByRole("button", { name: "Edit slippage" }));
+    expect(getByText(/50 bps/)).toBeVisible();
   });
 });

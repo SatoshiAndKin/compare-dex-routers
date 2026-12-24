@@ -28,7 +28,6 @@
   import ChainSelector from "./ChainSelector.svelte";
   import TokenInput from "./TokenInput.svelte";
   import AmountFields from "./AmountFields.svelte";
-  import SlippagePresets from "./SlippagePresets.svelte";
 
   let {
     wallet,
@@ -332,12 +331,7 @@
   onsubmit={handleSubmit}
   novalidate
 >
-  {#snippet slippage()}<SlippagePresets />{/snippet}
-  <AmountFields
-    conversion={Boolean(conversion)}
-    {metadataFailed}
-    settings={conversion ? undefined : slippage}
-  >
+  <AmountFields conversion={Boolean(conversion)} {metadataFailed}>
     {#snippet chain()}<ChainSelector />{/snippet}
     {#snippet sellToken(dropdownAnchor)}<TokenInput type="from" {dropdownAnchor} />{/snippet}
     {#snippet buyToken(dropdownAnchor)}<TokenInput type="to" {dropdownAnchor} />{/snippet}
@@ -434,16 +428,18 @@
   .swap-tokens {
     display: grid;
     place-items: center;
-    justify-self: center;
-    width: 44px;
-    height: 44px;
+    width: var(--swap-switch-size);
+    height: var(--swap-switch-size);
     padding: 0;
     font-size: 1.375rem;
     line-height: 1;
     letter-spacing: 0;
-    border: 0;
-    background: transparent;
+    border: 1px solid var(--border-light);
+    background: var(--bg-card);
     color: var(--text-muted);
+  }
+  .swap-tokens:focus-visible {
+    outline-offset: -3px;
   }
   .swap-tokens:hover:not(:disabled) {
     color: var(--text);

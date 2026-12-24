@@ -1,6 +1,7 @@
 import { cleanup, render, fireEvent, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import QuoteResults from "../lib/components/QuoteResults.svelte";
+import { formStore } from "../lib/stores/formStore.svelte.js";
 import { comparisonStore as store } from "../lib/stores/comparisonStore.svelte.js";
 import { walletStore } from "../lib/stores/walletStore.svelte.js";
 import { makeQuote, SENDER } from "./quote-fixture.js";
@@ -61,8 +62,21 @@ describe("provider results", () => {
       expect(view.getByRole("button", { name: "Execute swap" })).toBeDisabled();
     }
   );
-  it("renders no results before a request", () => {
-    expect(render(QuoteResults).container.querySelector(".quote-results")).toBeNull();
+  it("keeps DEX slippage editable before a quote request", async () => {
+    const previous = formStore.slippageBps;
+    formStore.slippageBps = 50;
+    try {
+      const view = render(QuoteResults);
+      const dex = within(view.getByRole("region", { name: "DEX router quotes" }));
+      expect(view.queryByRole("region", { name: "Selected DEX route" })).toBeNull();
+      expect(dex.getByText("0.50%")).toBeVisible();
+      await fireEvent.click(dex.getByRole("button", { name: "Edit slippage" }));
+      await fireEvent.click(dex.getByRole("button", { name: /^0\.1%$/ }));
+      expect(dex.getByText("0.10%")).toBeVisible();
+      expect(formStore.slippageBps).toBe(10);
+    } finally {
+      formStore.slippageBps = previous;
+    }
   });
   it("shows the no-route warning for indicative DEX prices", () => {
     const quote = makeQuote({ simulation_status: "not_run", execution: null });

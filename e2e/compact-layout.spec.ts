@@ -386,7 +386,7 @@ test("keeps precise input and output together through metadata and quote loading
   const positions = () =>
     page
       .locator(
-        ".amount-fields, .trade-options button, .amount-group, .swap-tokens, .swap-summary, .swap-actions button, .amount-copy"
+        ".amount-fields, .trade-options button, .amount-group, .swap-tokens, .swap-actions button, .amount-copy"
       )
       .evaluateAll((elements) =>
         elements.map((element) => {
@@ -414,14 +414,17 @@ test("keeps precise input and output together through metadata and quote loading
   if (!sellBox || !buyBox || !swapBox) throw new Error("Missing swap panel");
   expect(sellBox.x).toBe(buyBox.x);
   expect(sellBox.width).toBe(buyBox.width);
+  const seam = (sellBox.y + sellBox.height + buyBox.y) / 2;
   expect(buyBox.y - sellBox.y - sellBox.height).toBeLessThanOrEqual(4);
-  expect(swapBox.y).toBeGreaterThanOrEqual(buyBox.y + buyBox.height);
+  expect(swapBox.y + swapBox.height / 2).toBeCloseTo(seam, 0);
+  expect(swapBox.x + swapBox.width / 2).toBeCloseTo(sellBox.x + sellBox.width / 2, 0);
   expect(swapBox.width).toBeGreaterThanOrEqual(44);
   expect(swapBox.height).toBeGreaterThanOrEqual(44);
-  expect(sellBox.height).toBe(90);
-  expect(buyBox.height).toBe(90);
-  expect(swapBox.y - buyBox.y - buyBox.height).toBeLessThanOrEqual(4);
-  expect((await page.locator(".swap-summary").boundingBox())?.height).toBe(44);
+  const sellInput = await sell.boundingBox();
+  const buyPicker = await buyPanel.getByRole("combobox", { name: "To token" }).boundingBox();
+  if (!sellInput || !buyPicker) throw new Error("Missing controls beside the switch");
+  expect(sellInput.y + sellInput.height).toBeLessThanOrEqual(swapBox.y);
+  expect(swapBox.y + swapBox.height).toBeLessThanOrEqual(buyPicker.y);
   for (const [panel, side, symbol] of [
     [sellPanel, "From", sellSymbol],
     [buyPanel, "To", buySymbol],
@@ -471,7 +474,8 @@ test("keeps precise input and output together through metadata and quote loading
   );
   await expect(page.getByRole("group", { name: "Exchange rate", exact: true })).toHaveCount(0);
   expect(await positions()).toEqual(before);
-  const slippage = page.getByRole("button", { name: "Edit slippage" });
+  const dex = page.getByRole("region", { name: "DEX router quotes" });
+  const slippage = dex.getByRole("button", { name: "Edit slippage" });
   await slippage.focus();
   await page.keyboard.press("Enter");
   await expect(
@@ -483,7 +487,10 @@ test("keeps precise input and output together through metadata and quote loading
   await expect(
     page.getByRole("spinbutton", { name: "Custom slippage in basis points" })
   ).toBeHidden();
-  const dex = page.getByRole("region", { name: "DEX router quotes" });
+  const slippageField = dex.locator(".slippage-field");
+  await expect(slippageField.getByRole("term")).toHaveText("Slippage");
+  await expect(slippageField.getByRole("definition")).toHaveText("0.03%");
+  await expect(dex.locator(".amounts + .slippage-field")).toBeVisible();
   for (const [index, value, symbol] of [
     [0, amount, sellSymbol],
     [1, output, buySymbol],
@@ -515,6 +522,8 @@ test("keeps precise input and output together through metadata and quote loading
     dex
       .getByRole("button", { name: "About DEX prices" })
       .or(dex.getByRole("button", { name: "Refresh DEX quotes" }))
+      .or(slippage)
+      .or(slippageField)
       .or(dex.getByRole("link", { name: "Review DEX route ↓" }))
       .evaluateAll((elements) =>
         elements.map((element) => {
@@ -523,7 +532,7 @@ test("keeps precise input and output together through metadata and quote loading
         })
       );
   const controlsBeforeRefresh = await dexControls();
-  expect(controlsBeforeRefresh).toHaveLength(3);
+  expect(controlsBeforeRefresh).toHaveLength(5);
   const refresh = dex.getByRole("button", { name: "Refresh DEX quotes" });
   const status = dex.getByRole("status", { name: "Quote loading status" });
   const timer = dex.getByRole("timer", { name: "DEX quote age" });

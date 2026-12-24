@@ -14,7 +14,6 @@
     reverse,
     sellBalance,
     buyBalance,
-    settings,
     conversion = false,
     metadataFailed = false,
   }: {
@@ -24,7 +23,6 @@
     reverse?: Snippet<[() => void]>;
     sellBalance?: Snippet;
     buyBalance?: Snippet;
-    settings?: Snippet;
     conversion?: boolean;
     metadataFailed?: boolean;
   } = $props();
@@ -298,6 +296,12 @@
       </div>
     </div>
 
+    {#if reverse}
+      <div class="swap-seam">
+        {@render reverse(reverseTrade)}
+      </div>
+    {/if}
+
     <div
       class="amount-group"
       bind:this={buyField}
@@ -334,12 +338,6 @@
       </div>
     </div>
   </div>
-  {#if reverse || settings}
-    <div class="swap-summary">
-      {@render reverse?.(reverseTrade)}
-      {@render settings?.()}
-    </div>
-  {/if}
 </div>
 
 <style>
@@ -354,17 +352,36 @@
     align-items: center;
     gap: 0.25rem;
   }
-  .swap-summary {
-    position: relative;
-    display: flex;
-    align-items: center;
-    column-gap: 0.375rem;
-    font-size: 0.75rem;
-  }
   .token-pair {
+    --swap-switch-size: 44px;
+    --seam-gap: 1px;
+    --switch-inset: calc(var(--swap-switch-size) / 2 - var(--seam-gap));
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.125rem;
+    gap: var(--seam-gap);
+  }
+
+  .swap-seam {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    justify-items: center;
+    block-size: 0;
+  }
+
+  .swap-seam > :global(button) {
+    position: absolute;
+    inset-block-start: 0;
+    translate: 0 -50%;
+  }
+
+  /* Keep the switch's full tap target clear of both panels' controls. */
+  .amount-group:has(+ .swap-seam) {
+    padding-block-end: var(--switch-inset);
+  }
+
+  .swap-seam + .amount-group {
+    padding-block-start: var(--switch-inset);
   }
 
   .amount-group {
