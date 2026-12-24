@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { encodeEventTopics, erc20Abi, toHex, type PublicClient } from "viem";
-import { simulateFlashprofitsTrade } from "../flashprofits-simulation.js";
+import { simulateWalletTrade } from "../wallet-simulation.js";
 
 const wallet = "0x1111111111111111111111111111111111111111";
 const input = "0x2222222222222222222222222222222222222222";
@@ -195,7 +195,7 @@ function fixture({
     getBlockNumber: async () => 100n,
     simulateBlocks,
   } as unknown as PublicClient;
-  const simulation = simulateFlashprofitsTrade({
+  const simulation = simulateWalletTrade({
     client,
     swap: {
       chainId: 1,

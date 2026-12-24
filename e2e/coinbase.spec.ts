@@ -445,9 +445,9 @@ test("keeps the best trade starred during refresh and moves the star to the new 
   let refreshingDex = false;
   await fixture(page, async (comparison) => {
     if (refreshingDex) await dexPending.promise;
-    const [electric, relay] = comparison.quotes;
-    if (!electric || !relay) throw new Error("Missing fixture quotes");
-    electric.provider = "Flashprofits HiGHS";
+    const [highs, relay] = comparison.quotes;
+    if (!highs || !relay) throw new Error("Missing fixture quotes");
+    highs.provider = "Flashprofits HiGHS";
     relay.provider = "relay";
     relay.output_amount = "100.13";
     relay.output_amount_raw = "100130000";

@@ -214,10 +214,15 @@ and transaction data for general trading. CDR consumes that wallet quote service
 It simulates the wallet transaction, and the user signs it. Flashprofits runs
 its own arbitrage pipeline separately, with its own funding and settlement.
 
-The Flashprofits API returns the `electric` and `direct` fields separately.
-CDR displays them as Flashprofits HiGHS and Flashprofits Direct. The API
-supplies their execution plans. Direct describes the quote's route shape. The execution payload identifies
-how the wallet transaction runs.
+Flashprofits lists router IDs and display names in `routers`. CDR reads
+each result by its ID and uses its display name for provider selection.
+The router ID identifies the search. The route's `walletExecution.kind`
+determines how the wallet executes the trade.
+
+| Flashprofits result field | CDR provider | Search |
+| --- | --- | --- |
+| `amount-flow-highs` | Flashprofits HiGHS | Routes within the requested hop limit |
+| `single-hop-direct` | Flashprofits Direct | One hop |
 
 For wallet quotes, CDR requests execution
 classification before resolving any proxy. A venue-direct response is
@@ -298,15 +303,20 @@ CDR simulates each Flashprofits Exact Output candidate and ranks executable
 candidates by verified debit plus gas. A failed simulation leaves the price
 visible and makes that candidate ineligible for execution.
 
-Ethereum Velora BUY prices come from the same Flashprofits quote API. When
-Flashprofits returns an indicative route, CDR displays the price without
-offering a wallet transaction.
+CDR requests Ethereum Velora BUY quotes directly through Spandex with
+`targetOut`. The API checks the Augustus v6.2 transaction, input cap, token
+pair, beneficiary and spender. It simulates the approval and swap and ranks
+the actual wallet debit after refunds. The wallet approves only the cap.
+If the measured receipt is one raw unit short, CDR can request one more unit
+with half the slippage tolerance. The replacement must stay within the first
+cap and pass a new simulation for the original minimum. A failed simulation
+leaves the price visible without a wallet transaction.
 
-The API requests all providers concurrently and delegates wallet simulation to
-Spandex. There is no token storage discovery or ERC-20 balance override. The SDK
-supplies native funds for simulation; actual gas affordability remains a wallet
-readiness check. Approval estimates use actual wallet allowances and retain their
-existing synthetic native funding for estimation.
+The API requests providers concurrently. Flashprofits routes and Velora BUY
+use CDR's wallet balance and allowance checks. Other Spandex routes use SDK
+simulation with synthetic native funding. The wallet checks gas affordability
+before submission. CDR does not discover token storage or override ERC-20
+balances.
 
 Preview prices have `simulation_status: "not_run"`, null sender and execution,
 and no wallet approval or swap gas estimate. Failed wallet simulations retain the
