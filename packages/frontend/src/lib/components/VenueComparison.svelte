@@ -20,6 +20,7 @@
   let {
     params,
     quotes,
+    recommendation,
     gasAdjustedRate,
     nativePriceUsd,
     dexRefreshDisabled = false,
@@ -34,6 +35,7 @@
   }: {
     params: CompareParams | null;
     quotes: Quote[];
+    recommendation?: string | null;
     gasAdjustedRate?: QuoteResponse["gas_adjusted_rate"];
     nativePriceUsd?: string;
     dexRefreshDisabled?: boolean;
@@ -216,13 +218,22 @@
           },
         ];
       })
-      .sort((left, right) => comparePrices(left.amount, right.amount));
+      .sort((left, right) => {
+        const order = comparePrices(left.amount, right.amount);
+        if (order !== 0) return order;
+        return Number(right.provider === recommendation) - Number(left.provider === recommendation);
+      });
     // A watched account's after-gas comparison needs routes that simulated successfully.
     return watching && ranked.some((route) => route.gasKnown)
       ? ranked.filter((route) => route.gasKnown)
       : ranked;
   });
   const bestDex = $derived(rankedDex[0]?.quote ?? null);
+  const betterUnverified = $derived(
+    bestDex &&
+      bestDex.simulation_status !== "succeeded" &&
+      rankedDex.some(({ quote }) => quote.simulation_status === "succeeded")
+  );
   const dexIncludesGas = $derived(rankedDex.some((route) => route.gasKnown));
   $effect(() => {
     if (bestDex) lastDexQuote = bestDex;
@@ -418,6 +429,9 @@
           </InfoPopover>
         </header>
         {#if bestDex}
+          {#if betterUnverified}
+            <div class="unverified-price">Better quote · Unverified</div>
+          {/if}
           {@render amount(
             exactOut ? bestDex.input_amount : bestDex.output_amount,
             exactOut ? bestDex.from_symbol : bestDex.to_symbol,
@@ -611,6 +625,11 @@
     gap: var(--section-gap);
     margin-top: var(--section-gap);
     scroll-margin-top: 1rem;
+  }
+  .unverified-price {
+    color: var(--warning);
+    font-size: 0.875rem;
+    text-align: center;
   }
   .venue-status {
     color: var(--text-muted);

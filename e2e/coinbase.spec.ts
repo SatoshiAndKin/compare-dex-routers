@@ -26,7 +26,7 @@ test("reviews the selected DEX route during a delayed refresh", async ({ page, i
     await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
     const link = page.getByRole("link", { name: /Review DEX route/ });
     const selected = page.getByRole("region", { name: "Selected DEX route" });
-    const details = selected.getByRole("button", { name: "Details", exact: true });
+    const details = selected.getByRole("button", { name: /^Details ·/ });
     await expect(details).toHaveAttribute("aria-expanded", "false");
     hold = true;
     await page.getByRole("button", { name: "Refresh DEX quotes" }).click();
@@ -36,7 +36,9 @@ test("reviews the selected DEX route during a delayed refresh", async ({ page, i
     await expect(selected).toBeFocused();
     await expect(details).toHaveAttribute("aria-expanded", "true");
     await expect(selected).toBeInViewport();
-    await expect(selected.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
+    await expect(
+      selected.getByRole("group", { name: "Quote from curve", exact: true })
+    ).toBeVisible();
     refresh.resolve(undefined);
     await expect(page.getByRole("button", { name: "Refresh DEX quotes" })).toBeEnabled();
     await expect(details).toHaveAttribute("aria-expanded", "true");
@@ -54,17 +56,18 @@ test("matches the Details and provider accordions when closed and open", async (
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
   const details = page.locator(".quote-details");
   const providers = page.locator("details.provider-list");
-  const toggle = details.getByRole("button", { name: "Details", exact: true });
+  const toggle = details.getByRole("button", { name: /^Details ·/ });
   const summary = providers.locator(":scope > summary");
   const activate = (control: Locator) => (isMobile ? control.tap() : control.press("Enter"));
   const expectMatchingHeaders = async () => {
     await expectAccordion(summary, toggle);
-    const first = await toggle.boundingBox();
+    const first = await details.boundingBox();
     const second = await summary.boundingBox();
-    expect(second?.x).toBe(first?.x);
-    expect(second?.width).toBe(first?.width);
+    expect(second?.x).toBeCloseTo((first?.x ?? 0) + 1, 0);
+    expect(second?.width).toBeCloseTo((first?.width ?? 0) - 2, 0);
   };
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toHaveText("Details · curve Quote only");
   await expect(providers).not.toHaveAttribute("open");
   await expect(page.getByRole("button", { name: "Selected route details" })).toBeVisible();
   const sections = [
@@ -74,7 +77,6 @@ test("matches the Details and provider accordions when closed and open", async (
     ".slippage-presets",
     ".swap-actions",
     ".venue-card",
-    ".route-header",
     ".quote-details",
     ".provider-list",
   ];
@@ -472,7 +474,7 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   );
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(panel.getByRole("button", { name: /swap|approve/i })).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
   await page.reload();
   await expect(feeButton).toHaveText("Assumed fee 0.04%");
   await expect(panel.getByRole("textbox")).toHaveCount(0);
@@ -529,7 +531,6 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     relay.output_amount = "100.13";
     relay.trade_value_usd = relay.output_amount;
     relay.output_amount_raw = "100130000";
-    comparison.recommendation = relay.provider;
   });
   await mockCoinbase(page, "101");
   try {

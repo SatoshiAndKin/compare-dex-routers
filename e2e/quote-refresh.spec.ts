@@ -4,6 +4,29 @@ import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
 import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
 
+for (const [mode, provider, amount] of [
+  ["exactIn", "curve", "99.98 USDT"],
+  ["exactOut", "0x", "99.95 USDC"],
+] as const) {
+  test(`selects the best ${mode} price in Details before wallet connection`, async ({ page }) => {
+    await fixture(page);
+    await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&mode=${mode}`);
+    const dex = page.getByRole("region", { name: "DEX router quotes" });
+    await expect(dex.getByRole("heading")).toContainText(provider);
+    await expect(dex.locator(".amounts > strong")).toHaveText(amount);
+    const details = page.locator(".quote-details");
+    await expect(details.getByRole("button", { name: /^Details ·/ })).toHaveText(
+      `Details · ${provider} Quote only`
+    );
+    await expect(details.getByRole("button", { name: "Selected route details" })).toBeVisible();
+    await page.locator("details.provider-list summary").click();
+    await expect(page.getByRole("button", { name: `Select ${provider}` })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+  });
+}
+
 test("pauses input-driven quotes after a rate limit response", async ({ page }) => {
   await fixture(page);
   let requests = 0;
@@ -25,7 +48,7 @@ test("pauses input-driven quotes after a rate limit response", async ({ page }) 
   expect(requests).toBe(1);
 
   await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
-  await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
   expect(requests).toBe(2);
 });
 
@@ -38,7 +61,6 @@ test("explains and skips positive-slippage routers using the saved browser prefe
     first.provider = "nordstern";
     first.output_amount_raw = "100000000";
     first.output_amount = "100";
-    comparison.recommendation = first.provider;
   });
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
   const dex = page.getByRole("region", { name: "DEX router quotes" });
@@ -164,12 +186,12 @@ test("offers one wallet action per preview section without changing the selected
   const info = route.getByRole("button", { name: "Selected route details" });
   await info.click();
   await checkAction(
-    route.locator(".route-header .info-popover:visible"),
+    route.locator(".quote-details .info-popover:visible"),
     "Connect wallet to simulate",
     info
   );
   await expect(info).toHaveAttribute("aria-expanded", "false");
-  await route.getByRole("button", { name: "Details", exact: true }).click();
+  await route.getByRole("button", { name: /^Details ·/ }).click();
   await checkAction(
     route.locator(".quote-details .details-content"),
     "Connect wallet for gas and approval costs"
@@ -180,11 +202,11 @@ test("offers one wallet action per preview section without changing the selected
   await expect(providers.locator(".provider-entry")).toHaveCount(2);
   await expect(providers.locator(".provider-entry button button")).toHaveCount(0);
   await checkAction(providers, "Connect wallet to simulate routes");
-  await expect(providers.getByRole("button", { name: "Select 0x" })).toHaveAttribute(
+  await expect(providers.getByRole("button", { name: "Select curve" })).toHaveAttribute(
     "aria-pressed",
     "true"
   );
-  await expect(route.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
+  await expect(route.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
 });
 
 for (const wallet of ["preview", "approved", "needs approval"]) {
@@ -323,7 +345,7 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
       await expect(approved ? swap : approve).toBeEnabled();
       await expect(approved ? approve : swap).toBeDisabled();
     }
-    await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
     await expect(page.getByRole("article", { name: "curve" })).not.toContainText("200 USDC");
     await expect(providers).toHaveAttribute("open", "");
   });
@@ -455,15 +477,29 @@ for (const action of ["Approve", "Swap"] as const) {
 
 for (const mode of ["exactIn", "exactOut"] as const) {
   test(`follows recommendation changes and shows ${mode} comparison costs`, async ({ page }) => {
-    let recommendation = "curve";
+    let curveWins = true;
     let raw = false;
     await fixture(page, (comparison) => {
-      comparison.recommendation = recommendation;
       comparison.recommendation_basis = raw ? "raw_amount" : "gas_adjusted";
       comparison.recommendation_reason = raw
         ? "Gas comparison unavailable."
         : "Comparable gas estimates available.";
+      comparison.gas_adjusted_rate = {
+        native_raw_per_token: "500000000000000",
+        native_decimals: 18,
+        token_decimals: 6,
+      };
       for (const quote of comparison.quotes) {
+        if (quote.provider === "curve") {
+          const amount = curveWins ? "102" : "99";
+          if (mode === "exactIn") {
+            quote.output_amount = amount;
+            quote.output_amount_raw = parseUnits(amount, 6).toString();
+          } else {
+            quote.input_amount = curveWins ? "98" : "101";
+            quote.input_amount_raw = parseUnits(quote.input_amount, 6).toString();
+          }
+        }
         quote.net_value_native =
           quote.provider === "curve"
             ? mode === "exactIn"
@@ -520,7 +556,7 @@ for (const mode of ["exactIn", "exactOut"] as const) {
         `${label}: ${provider === "curve" ? value : mode === "exactIn" ? "$995.20" : "$1,004.80"}`
       );
     }
-    recommendation = "0x";
+    curveWins = false;
     await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
     await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Select curve" }).click();
@@ -536,7 +572,7 @@ for (const mode of ["exactIn", "exactOut"] as const) {
     await page.getByRole("button", { name: "Selected route details" }).click();
     await expect(page.getByText(/Ranking by raw/)).toBeVisible();
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: /Details/ }).click();
+    await page.getByRole("button", { name: /^Details ·/ }).click();
     await expect(page.getByText(new RegExp(label))).toHaveCount(0);
     await expect(page.getByRole("article", { name: "curve" })).toContainText(
       "Estimated gas cost (excluded from ranking): $6.00"
@@ -689,7 +725,7 @@ test("shows the automatic access-list choice and keeps swap controls in place du
   const release = deferred<boolean>();
   let delay = false;
   await fixture(page, async (comparison) => {
-    const first = comparison.quotes[0];
+    const first = comparison.quotes.find((quote) => quote.provider === "curve");
     if (!first?.sender || !first.execution) return;
     if (delay) {
       requestStarted.resolve(true);
@@ -700,14 +736,14 @@ test("shows the automatic access-list choice and keeps swap controls in place du
       entries: [{ address: first.execution.to, storageKeys: [] }],
       gas_limit: "206400",
     };
-    comparison.quotes[0].access_list_comparison = {
+    first.access_list_comparison = {
       block_number: "26669580",
       without_access_list_gas: "180000",
       with_access_list_gas: "172000",
       generated_access_list_gas: "175000",
       variant: "trimmed",
     };
-    if (comparison.quotes[1]) comparison.quotes[1].access_list_comparison = null;
+    if (comparison.quotes[0]) comparison.quotes[0].access_list_comparison = null;
   });
   await installWallet(
     page,
@@ -753,14 +789,14 @@ test("shows the automatic access-list choice and keeps swap controls in place du
   expect(await position()).toEqual(before);
   release.resolve(true);
 
-  await route.getByRole("button", { name: "Details", exact: true }).click();
+  await route.getByRole("button", { name: /^Details ·/ }).click();
   await expect(route.getByText("8000 saved", { exact: true })).toBeVisible();
   await expect(route.getByText("Access list", { exact: true })).toBeVisible();
   await page.getByText(/Provider results and failures/).click();
-  await expect(page.getByRole("article", { name: "0x" })).toContainText(
+  await expect(page.getByRole("article", { name: "curve" })).toContainText(
     "Gas without access list 180000 · with access list 172000"
   );
-  await expect(page.getByRole("article", { name: "curve" })).toContainText(
+  await expect(page.getByRole("article", { name: "0x" })).toContainText(
     "Access-list comparison unavailable"
   );
 });

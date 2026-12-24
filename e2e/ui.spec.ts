@@ -49,7 +49,7 @@ test("uses one trailing chevron for pickers and disclosures", async ({ page }) =
     expect(bounds.x + bounds.width - (arrow.x + arrow.width)).toBeLessThanOrEqual(16);
   };
 
-  const routeDetails = page.getByRole("button", { name: "Details", exact: true });
+  const routeDetails = page.getByRole("button", { name: /^Details ·/ });
   const providers = page.locator(".provider-list > summary");
   const failure = page.locator(".provider-failure > summary");
   await expect(providers).toHaveCSS("list-style-type", "none");
@@ -177,7 +177,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByRole("heading", { name: "Swap Anything", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Compare Quotes", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
-    await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true
     );

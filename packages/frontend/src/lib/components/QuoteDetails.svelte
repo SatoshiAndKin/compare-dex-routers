@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import QuoteWalletButton from "./QuoteWalletButton.svelte";
   import { isPreviewQuote } from "../quote-preview.js";
   import type { Quote, QuoteResponse } from "../stores/comparisonStore.svelte.js";
@@ -7,6 +8,8 @@
   import DisclosureChevron from "./DisclosureChevron.svelte";
   interface Props {
     quote: Quote;
+    isRecommended?: boolean;
+    tools?: Snippet;
     gasPriceGwei?: string | null;
     recommendationBasis?: QuoteResponse["recommendation_basis"];
     usdConversion?: QuoteResponse["usd_conversion"];
@@ -15,6 +18,8 @@
   }
   let {
     quote,
+    isRecommended = false,
+    tools,
     gasPriceGwei = null,
     recommendationBasis = "none",
     usdConversion = null,
@@ -112,9 +117,19 @@
       open = !open;
     }}
   >
-    Details
+    <span class="route-title">
+      <span>Details · <strong>{quote.provider}</strong></span>
+      {#if quote.simulation_status !== "succeeded"}
+        <span class="route-status">Quote only</span>
+      {:else if isRecommended}
+        <span class="route-status recommended">Recommended</span>
+      {/if}
+    </span>
     <DisclosureChevron {open} />
   </button>
+  {#if tools}
+    <div class="route-tools">{@render tools()}</div>
+  {/if}
   {#if open}
     <div class="details-content">
       {#if !watching && !walletStore.isConnected && isPreviewQuote(quote)}
@@ -155,6 +170,33 @@
 </div>
 
 <style>
+  .quote-details {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .route-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--control-gap) var(--section-gap);
+    text-align: start;
+  }
+  .route-status {
+    font-size: 0.875rem;
+    color: var(--text-muted);
+  }
+  .route-status.recommended {
+    color: var(--success-text);
+  }
+  .route-tools {
+    display: flex;
+    gap: var(--control-gap);
+  }
+  .details-content {
+    grid-column: 1 / -1;
+  }
   .detail-field {
     display: flex;
     flex-direction: column;

@@ -395,10 +395,11 @@ The DEX age uses the displayed quote's pricing block timestamp. When the provide
 omits its pricing block, the API uses the chain head observed when the comparison
 started. If a block lookup fails, the age uses the time the browser requested
 that quote. The display age is informational.
-The selected DEX route and its wallet controls follow below the comparison.
-Its quoted amounts remain visible in the swap form. Each venue card uses one
-quote to calculate both rate directions.
-The server recommendation continues to select only DEX routes.
+The Details header shows the selected DEX router and its status. The server
+recommends the best quoted DEX price for a preview. With a wallet, it selects
+the best route that passed simulation. The DEX card labels a better unverified
+price separately. A manual selection or active approval can override the default.
+Each venue card uses one quote to calculate both rate directions.
 
 The Coinbase estimate assumes the funds are on the exchange and excludes
 transfer costs. The browser sends the default Coinbase taker fee unless the user

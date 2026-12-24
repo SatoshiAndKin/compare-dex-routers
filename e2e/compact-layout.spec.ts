@@ -355,7 +355,7 @@ async function expectRightAlignedIcons(page: Page, rightEdge: number) {
     page.locator(".settings-btn"),
     page.locator(".slippage-presets .settings-icon"),
     page.locator(".chain-button .disclosure-chevron"),
-    page.locator(".route-header .info-trigger span"),
+    page.locator(".quote-details .info-icon"),
     page.locator(".amount-group .amount-copy svg"),
   ]) {
     const bounds = await icon.boundingBox();

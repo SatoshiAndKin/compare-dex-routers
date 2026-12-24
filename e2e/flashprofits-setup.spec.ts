@@ -49,7 +49,6 @@ test("reviews the better Future Routing quote and resumes deployment in the trad
         };
     }
     comparison.quotes = [nordstern, electric];
-    comparison.recommendation = "nordstern";
   });
   await installWallet(
     page,
@@ -96,6 +95,7 @@ test("reviews the better Future Routing quote and resumes deployment in the trad
     region.getByRole("group", { name: "Quote from nordstern", exact: true })
   ).toBeVisible();
   const dex = page.getByRole("region", { name: "DEX router quotes" });
+  await expect(dex.getByText("Better quote · Unverified")).toBeVisible();
   await expect(
     dex.getByText("0.3% ($0.30) more value vs nordstern", { exact: true })
   ).toBeVisible();

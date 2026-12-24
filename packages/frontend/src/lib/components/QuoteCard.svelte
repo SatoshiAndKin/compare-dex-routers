@@ -25,7 +25,7 @@
     loading?: boolean;
     refreshing?: boolean;
     isRecommended?: boolean;
-    showProvider?: boolean;
+    showWarning?: boolean;
     gasPriceGwei?: string | null;
     recommendationBasis?: QuoteResponse["recommendation_basis"];
     usdConversion?: QuoteResponse["usd_conversion"];
@@ -41,7 +41,7 @@
     loading = false,
     refreshing = false,
     isRecommended = false,
-    showProvider = true,
+    showWarning = true,
     gasPriceGwei = null,
     recommendationBasis = "none",
     usdConversion = null,
@@ -138,32 +138,6 @@
   {:else if quote}
     <!-- Quote result -->
     <div class="quote-result">
-      <div class="route-header">
-        <div class="route-info">
-          {#if showProvider}
-            <strong>{providerName}</strong>
-            <PositiveSlippageWarning provider={providerName} />
-          {/if}
-          {#if quote.simulation_status !== "succeeded"}
-            <span class="route-status">Quote only</span>
-          {:else if isRecommended}
-            <span class="route-status recommended">Recommended</span>
-          {/if}
-        </div>
-        <InfoPopover label="Selected route details">
-          {#snippet children(closeAndFocusTrigger)}
-            {#if rankingNote}<span>{rankingNote}</span>{/if}
-            <QuoteSimulation {quote} />
-            <QuoteCosts {quote} basis={recommendationBasis} />
-            {#if !watching && !walletStore.isConnected && isPreviewQuote(quote)}
-              <QuoteWalletButton
-                label="Connect wallet to simulate"
-                beforeOpen={closeAndFocusTrigger}
-              />
-            {/if}
-          {/snippet}
-        </InfoPopover>
-      </div>
       <!-- Expandable details -->
       <QuoteDetails
         {quote}
@@ -171,8 +145,26 @@
         {recommendationBasis}
         {usdConversion}
         {watching}
+        {isRecommended}
         bind:open={routeDetailsOpen}
-      />
+      >
+        {#snippet tools()}
+          {#if showWarning}<PositiveSlippageWarning provider={providerName} />{/if}
+          <InfoPopover label="Selected route details">
+            {#snippet children(closeAndFocusTrigger)}
+              {#if rankingNote}<span>{rankingNote}</span>{/if}
+              <QuoteSimulation {quote} />
+              <QuoteCosts {quote} basis={recommendationBasis} />
+              {#if !watching && !walletStore.isConnected && isPreviewQuote(quote)}
+                <QuoteWalletButton
+                  label="Connect wallet to simulate"
+                  beforeOpen={closeAndFocusTrigger}
+                />
+              {/if}
+            {/snippet}
+          </InfoPopover>
+        {/snippet}
+      </QuoteDetails>
 
       {#if walletStore.isConnected}
         <div class="execution-status" id="selected-dex-actions" tabindex="-1">
@@ -290,21 +282,6 @@
 </div>
 
 <style>
-  .route-header {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-inline: calc(var(--card-inset) + var(--panel-border)) var(--panel-border);
-  }
-
-  .route-info {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.375rem;
-    font-size: 0.875rem;
-  }
   .wallet-check {
     min-height: 3em;
     line-height: 1.5;
@@ -387,15 +364,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--section-gap);
-  }
-
-  .route-status {
-    font-size: 0.9375rem;
-    color: var(--text-muted);
-  }
-
-  .route-status.recommended {
-    color: var(--success-text);
   }
 
   .provider-label {

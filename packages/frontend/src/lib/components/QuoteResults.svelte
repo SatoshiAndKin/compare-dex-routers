@@ -28,13 +28,16 @@
         quote.provider === comparisonStore.recommendation && quote.simulation_status === "succeeded"
     )
   );
+  const rankingRate = $derived(
+    comparisonStore.recommendationBasis === "gas_adjusted"
+      ? comparisonStore.gasAdjustedRate
+      : undefined
+  );
   const providerRanking = $derived(
     rankProviderQuotes(
       comparisonStore.quotes,
       comparisonStore.mode,
-      comparisonStore.recommendationBasis === "gas_adjusted"
-        ? comparisonStore.gasAdjustedRate
-        : undefined,
+      rankingRate,
       comparisonStore.usdConversion?.native_price_usd
     )
   );
@@ -70,7 +73,8 @@
     {watching}
     dex={comparisonStore.hasResults ? dexDetails : undefined}
     quotes={comparisonStore.quotes}
-    gasAdjustedRate={comparisonStore.gasAdjustedRate}
+    recommendation={comparisonStore.recommendation}
+    gasAdjustedRate={rankingRate}
     nativePriceUsd={comparisonStore.usdConversion?.native_price_usd}
     dexRefreshDisabled={refreshDisabled}
     stale={comparisonStore.venuePricesStale}
@@ -120,7 +124,7 @@
         quote={comparisonStore.activeQuote}
         error={null}
         loading={false}
-        showProvider={comparisonStore.activeQuote.provider !== bestPriceProvider}
+        showWarning={comparisonStore.activeQuote.provider !== bestPriceProvider}
         refreshing={comparisonStore.isLoading}
         isRecommended={comparisonStore.activeQuote.provider === comparisonStore.recommendation}
         gasPriceGwei={comparisonStore.gasPriceGwei}

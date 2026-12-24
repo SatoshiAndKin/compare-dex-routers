@@ -26,6 +26,8 @@ export async function expectJoinedContent(panel: Locator) {
   if (!header || !body) throw new Error("Missing accordion header or body");
   expect(header.height).toBeGreaterThanOrEqual(44);
   expect(body.x).toBe(header.x);
-  expect(body.width).toBe(header.width);
+  const bounds = await panel.boundingBox();
+  if (!bounds) throw new Error("Missing accordion panel");
+  expect(body.x + body.width).toBeCloseTo(bounds.x + bounds.width - 1, 0);
   expect(body.y).toBeCloseTo(header.y + header.height, 1);
 }
