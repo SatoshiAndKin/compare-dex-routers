@@ -20,15 +20,37 @@ export function formatUsd(value: string | null | undefined): string {
 export function quoteCostFields(
   quote: Quote,
   basis: QuoteResponse["recommendation_basis"],
-  walletConnected: boolean
+  walletConnected: boolean,
+  providerCard = false
 ): [string, string][] {
   const preview = !walletConnected && isPreviewQuote(quote);
   const fields: [string, string][] = [];
+  if (providerCard && quote.simulation_status === "succeeded") {
+    fields.push([
+      quote.mode === "exactOut" ? "Simulated input value" : "Simulated output value",
+      quote.trade_value_usd != null
+        ? formatUsd(quote.trade_value_usd)
+        : quote.trade_value_native === null
+          ? "Unavailable"
+          : `${quote.trade_value_native} ${quote.native_currency}`,
+    ]);
+  }
   if (!preview || quote.gas_cost_native !== null) {
+    const nativeGas = `${quote.gas_cost_native} ${quote.native_currency}`;
+    const usdGas = formatUsd(quote.gas_cost_usd);
     fields.push([
       basis === "raw_amount" ? "Estimated gas cost (excluded from ranking)" : "Estimated gas cost",
-      quote.gas_cost_native === null ? "Unavailable" : formatUsd(quote.gas_cost_usd),
+      quote.gas_cost_native === null
+        ? "Unavailable"
+        : !providerCard
+          ? usdGas
+          : quote.gas_cost_usd === null
+            ? nativeGas
+            : `${usdGas} (${nativeGas})`,
     ]);
+  }
+  if (providerCard && preview && quote.gas_cost_native === null) {
+    fields.push(["Gas cost", "Requires simulation"]);
   }
   if (!preview || quote.approval_gas_used === "0" || quote.approval_gas_cost_native != null) {
     fields.push([

@@ -13,6 +13,7 @@
   import QuoteRefresh from "./QuoteRefresh.svelte";
   import DisclosureChevron from "./DisclosureChevron.svelte";
   import PositiveSlippageWarning from "./PositiveSlippageWarning.svelte";
+  import { rankProviderQuotes } from "../provider-ranking.js";
   import { positiveSlippageLabel } from "../positive-slippage.js";
 
   const refreshDisabled = $derived(!formStore.canSubmit || transactionStore.busy);
@@ -23,6 +24,15 @@
     comparisonStore.quotes.some(
       (quote) =>
         quote.provider === comparisonStore.recommendation && quote.simulation_status === "succeeded"
+    )
+  );
+  const providerRanking = $derived(
+    rankProviderQuotes(
+      comparisonStore.quotes,
+      comparisonStore.mode,
+      comparisonStore.recommendationBasis === "gas_adjusted"
+        ? comparisonStore.gasAdjustedRate
+        : undefined
     )
   );
   const rankingNote = $derived.by(() => {
@@ -178,38 +188,61 @@
           <p>{verified ? "Simulated routes" : "Quotes without simulation"}</p>
         {/if}
         {#each comparisonStore.quotes.filter((quote) => (quote.simulation_status === "succeeded") === verified) as quote (quote.provider)}
-          {@const surplusLabel = positiveSlippageLabel(quote.provider)}
-          {@const descriptionId = `${providerListId}-surplus-${quote.provider}`}
-          <div class="provider-entry">
-            <button
-              type="button"
-              aria-label={`Select ${quote.provider}`}
-              aria-describedby={surplusLabel ? descriptionId : undefined}
-              disabled={transactionStore.busy || comparisonStore.isLoading}
-              aria-pressed={comparisonStore.activeProvider === quote.provider}
-              onclick={() => selectProvider(quote.provider)}
-            >
-              {quote.provider}{quote.provider === comparisonStore.recommendation
-                ? quote.simulation_status === "succeeded"
-                  ? " — Recommended"
-                  : " — Best quoted price"
-                : ""}{quote.provider === comparisonStore.activeProvider ? " — Selected" : ""}: {quote.input_amount}
-              {quote.from_symbol} → {quote.output_amount}
-              {quote.to_symbol}
-              <QuoteSimulation {quote} />
-              <QuoteCosts {quote} basis={comparisonStore.recommendationBasis} />
-              {#if quote.access_list_comparison}
-                <span class="provider-access-list">
-                  Gas without access list {quote.access_list_comparison.without_access_list_gas}
-                  · with access list {quote.access_list_comparison.with_access_list_gas}
-                </span>
-              {:else if quote.access_list_comparison === null}
-                <span class="provider-access-list">Access-list comparison unavailable</span>
-              {/if}
-            </button>
+          {const surplusLabel = $derived(positiveSlippageLabel(quote.provider))}
+          {const providerId = $derived(`${providerListId}-${encodeURIComponent(quote.provider)}`)}
+          {const descriptionId = $derived(`${providerId}-surplus`)}
+          {const best = $derived(quote.provider === providerRanking.bestProvider)}
+          {const selected = $derived(comparisonStore.activeProvider === quote.provider)}
+          {const titleId = $derived(`${providerId}-title`)}
+          <article class={["provider-entry", { selected }]} aria-labelledby={titleId}>
+            <header class="provider-header">
+              <div class="provider-title">
+                <h3 id={titleId}>{quote.provider}</h3>
+                {#if best}
+                  <span
+                    role="img"
+                    aria-label={verified ? "Best simulated route" : "Best quoted price"}
+                  >
+                    ⭐
+                  </span>
+                {/if}
+              </div>
+              <button
+                class="select-provider"
+                type="button"
+                aria-label={`Select ${quote.provider}`}
+                aria-describedby={surplusLabel ? descriptionId : undefined}
+                disabled={transactionStore.busy || comparisonStore.isLoading}
+                aria-pressed={selected}
+                onclick={() => selectProvider(quote.provider)}
+              >
+                {selected ? "Selected" : "Select"}
+              </button>
+              <PositiveSlippageWarning provider={quote.provider} />
+            </header>
+            <p class="provider-rank">{providerRanking.labels.get(quote.provider)}</p>
+            <dl class="provider-amounts">
+              <div>
+                <dt>{verified && quote.mode === "exactOut" ? "Simulated sell" : "Sell"}</dt>
+                <dd>{quote.input_amount} {quote.from_symbol}</dd>
+              </div>
+              <div>
+                <dt>{verified && quote.mode === "exactIn" ? "Simulated buy" : "Buy"}</dt>
+                <dd>{quote.output_amount} {quote.to_symbol}</dd>
+              </div>
+            </dl>
+            <QuoteCosts {quote} basis={comparisonStore.recommendationBasis} providerCard />
+            {#if quote.access_list_comparison}
+              <span class="provider-access-list">
+                Gas without access list {quote.access_list_comparison.without_access_list_gas}
+                · with access list {quote.access_list_comparison.with_access_list_gas}
+              </span>
+            {:else if quote.access_list_comparison === null}
+              <span class="provider-access-list">Access-list comparison unavailable</span>
+            {/if}
+            <QuoteSimulation {quote} />
             {#if surplusLabel}<span id={descriptionId} hidden>{surplusLabel}</span>{/if}
-            <PositiveSlippageWarning provider={quote.provider} />
-          </div>
+          </article>
         {/each}
       {/each}
       {#each comparisonStore.failures as failure (failure.provider)}
@@ -267,35 +300,88 @@
   .provider-entry {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: start;
+    gap: 0.375rem;
+    min-width: 0;
+    margin-block-end: 0.5rem;
+    padding: 0.25rem 0.625rem 0.625rem;
+    border: 1px solid var(--border-light);
+    background: var(--bg-card);
+    overflow-wrap: anywhere;
   }
-  .provider-entry > :global(.slippage-warning) {
-    grid-area: 1 / 2;
+  .provider-entry.selected {
+    border-color: var(--accent);
+  }
+  .provider-header,
+  .provider-title {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-width: 0;
+  }
+  .provider-title {
+    flex: 1;
+  }
+  .provider-title h3 {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.25;
+  }
+  .provider-header > :global(.slippage-warning) {
+    position: relative;
     z-index: 1;
   }
-  .provider-entry:has(> :global(.slippage-warning)) > button {
-    padding-inline-end: 44px;
-  }
-  .provider-entry > button {
-    grid-area: 1 / 1 / 2 / -1;
-    text-transform: none;
-    letter-spacing: normal;
-    line-height: 1.5;
-    font-size: 0.85rem;
-    cursor: pointer;
-    padding: 0.5rem;
-    width: 100%;
-    text-align: left;
-    font: inherit;
-    background: var(--bg-card);
-    color: var(--text);
+  .select-provider {
+    flex: none;
+    min-width: 4.5rem;
+    min-height: 44px;
+    padding: 0 0.375rem;
     border: 0;
-    border-bottom: 1px solid var(--border-light);
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    letter-spacing: normal;
+    text-transform: none;
+    cursor: pointer;
   }
+  .select-provider:disabled {
+    cursor: default;
+  }
+  .select-provider::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+  }
+  .select-provider:focus-visible::after {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .provider-rank,
   .provider-access-list {
-    display: block;
+    margin: 0;
+    font-size: 0.8125rem;
     color: var(--text-muted);
+  }
+  .provider-amounts {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0;
+  }
+  .provider-amounts div {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+  .provider-amounts dt {
+    color: var(--text-muted);
+    font-size: 0.8125rem;
+  }
+  .provider-amounts dd {
+    margin: 0;
+    font-weight: 600;
+    text-align: end;
   }
   .quote-error {
     padding: 0.5rem 0;
