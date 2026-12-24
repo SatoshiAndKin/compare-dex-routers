@@ -14,6 +14,7 @@
   import QuoteRefresh from "./QuoteRefresh.svelte";
   import InfoPopover from "./InfoPopover.svelte";
   import SlippagePresets from "./SlippagePresets.svelte";
+  import AmountCopy from "./AmountCopy.svelte";
   import TokenSymbol from "./TokenSymbol.svelte";
   import PositiveSlippageWarning from "./PositiveSlippageWarning.svelte";
 
@@ -357,37 +358,21 @@
   {/if}
 {/snippet}
 
-{#snippet amounts(
-  input: string,
-  inputSymbol: string,
-  output: string,
-  outputSymbol: string,
-  chainId: number,
-  from: string,
-  to: string,
+{#snippet amount(
+  value: string,
+  symbol: string,
+  pair: Pick<CompareParams, "chainId" | "from" | "to">,
   difference?: string
 )}
   <div class="amounts">
-    <div>
-      <span class="amount-label">Sell</span>
-      <strong>
-        <span>{input}</span>
-        <TokenSymbol {chainId} address={from} symbol={inputSymbol} />
-      </strong>
-      {#if difference !== undefined && exactOut}
-        <div class="price-difference">{difference}</div>
-      {/if}
-    </div>
-    <div>
-      <span class="amount-label">Buy</span>
-      <strong>
-        <span>{output}</span>
-        <TokenSymbol {chainId} address={to} symbol={outputSymbol} />
-      </strong>
-      {#if difference !== undefined && !exactOut}
-        <div class="price-difference">{difference}</div>
-      {/if}
-    </div>
+    <strong aria-label={exactOut ? "Sell amount" : "Buy amount"}>
+      <span>{value}</span>
+      <TokenSymbol chainId={pair.chainId} address={exactOut ? pair.from : pair.to} {symbol} />
+    </strong>
+    <AmountCopy {value} label={exactOut ? "Copy sell amount" : "Copy buy amount"} />
+    {#if difference !== undefined}
+      <div class="price-difference">{difference}</div>
+    {/if}
   </div>
 {/snippet}
 
@@ -440,14 +425,10 @@
           {#if slippageBps !== undefined}<SlippagePresets />{/if}
         </header>
         {#if bestDex}
-          {@render amounts(
-            bestDex.input_amount,
-            bestDex.from_symbol,
-            bestDex.output_amount,
-            bestDex.to_symbol,
-            bestDex.chainId,
-            bestDex.from,
-            bestDex.to
+          {@render amount(
+            exactOut ? bestDex.input_amount : bestDex.output_amount,
+            exactOut ? bestDex.from_symbol : bestDex.to_symbol,
+            bestDex
           )}
         {/if}
         {#if slippageBps !== undefined}
@@ -565,14 +546,10 @@
           </header>
           <div aria-busy={loading}>
             {#if result}
-              {@render amounts(
-                result.input_amount,
-                result.input_symbol,
-                result.output_amount,
-                result.output_symbol,
-                params.chainId,
-                params.from,
-                params.to,
+              {@render amount(
+                exactOut ? result.input_amount : result.output_amount,
+                exactOut ? result.input_symbol : result.output_symbol,
+                params,
                 comparison?.differences.coinbase ?? ""
               )}
               {@render quoteRates(
@@ -641,7 +618,7 @@
     tabindex="-1"
     bind:this={selectedRoute}
   >
-    {@render dex(bestDex?.provider ?? null)}
+    {@render dex(quoteForDexAge?.provider ?? null)}
   </section>
 {/if}
 
@@ -795,7 +772,6 @@
     font-size: 1.125rem;
     margin: 0;
   }
-  .amounts > div,
   .slippage-field,
   .quote-rates,
   .venue-row {
@@ -854,20 +830,36 @@
     margin-inline-start: auto;
     text-wrap: balance;
   }
+  .amounts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    align-items: center;
+    font-size: 1rem;
+    line-height: 1.25;
+  }
   .amounts strong {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: end;
+    column-gap: 0.25em;
+    font-size: 1.125rem;
     text-align: right;
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
+  .amounts strong > span {
+    min-width: 0;
+  }
   .price-difference {
     grid-column: 1 / -1;
+    text-align: end;
     font-size: 0.75rem;
     min-height: 1.5em;
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
   }
-  .row-label,
-  .amount-label {
+  .row-label {
     color: var(--text-muted);
   }
   .rate-values,
@@ -894,7 +886,9 @@
     h3 {
       font-size: 1rem;
     }
-    .amounts > div,
+    .amounts strong {
+      font-size: 1rem;
+    }
     .slippage-field,
     .quote-rates,
     .venue-row {

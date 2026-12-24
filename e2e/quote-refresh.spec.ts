@@ -233,8 +233,8 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
       await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
       await expect(approved ? swap : approve).toBeEnabled();
     }
-    const amount = page.locator("#receive-amount");
-    await expect(amount).toHaveValue("99.95");
+    const amount = page.locator(".venue-card .amounts strong");
+    await expect(amount).toHaveText("99.98 USDT");
     if (!connected) {
       const route = page.getByRole("region", { name: "Selected DEX route" });
       const connect = page.getByRole("button", { name: "Connect wallet", exact: true });
@@ -249,7 +249,7 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
     const providers = page.locator("details.provider-list");
     await providers.locator("summary").click();
     await page.getByRole("button", { name: "Select curve" }).click();
-    await expect(amount).toHaveValue("99.98");
+    await expect(amount).toHaveText("99.98 USDT");
     if (connected) {
       await expect(approved ? swap : approve).toBeEnabled();
       await expect(page.locator(".quote-refresh-spinner")).toHaveCount(0);
@@ -257,6 +257,10 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
     if (approved) {
       await expect(providers.getByRole("article").getByRole("heading")).toHaveText(["curve", "0x"]);
       const selected = providers.getByRole("article", { name: "curve" });
+      await expect(selected.locator(".provider-amounts")).toHaveCount(0);
+      await expect(
+        providers.getByRole("article", { name: "0x" }).locator(".provider-amounts dd")
+      ).toHaveText("99.95 USDT");
       await expect(selected.getByRole("img", { name: "Best simulated route" })).toBeVisible();
       await expect(selected).toContainText("0.03% ($0.03) ahead of 0x");
       await expect(selected).toContainText("Simulated output value: $99.98");
@@ -295,8 +299,7 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
     const timer = dex.getByRole("timer", { name: "DEX quote age" });
     await expect(timer).toHaveText(/^\d+s ago$/);
     await requested;
-    await expect(amount).toHaveValue("");
-    await expect(amount).toHaveAttribute("placeholder", "Loading…");
+    await expect(amount).toHaveCount(0);
     await expect(providers).toHaveAttribute("open", "");
     await expect(page.getByRole("button", { name: "Select curve" })).toBeDisabled();
     if (connected) {
@@ -321,7 +324,7 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
       await expect(approved ? approve : swap).toBeDisabled();
     }
     await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
-    await expect(page.getByRole("article", { name: "curve" })).toContainText("200 USDC");
+    await expect(page.getByRole("article", { name: "curve" })).not.toContainText("200 USDC");
     await expect(providers).toHaveAttribute("open", "");
   });
 }
@@ -586,7 +589,7 @@ test("keeps unfunded provider prices visible until a funded refresh can simulate
   await expect(card).toContainText("Insufficient USDC balance.");
   await expect(card).not.toContainText("Connect wallet");
   await expect(page.locator("#sell-amount")).toHaveValue("100");
-  await expect(page.locator("#receive-amount")).toHaveValue("99.95");
+  await expect(page.locator(".venue-card .amounts strong")).toHaveText("99.98 USDT");
   await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);
   await expect(card.getByText(/Estimated output value after gas/)).toHaveCount(0);
   await expect(page.locator(".quote-results")).toHaveAttribute("aria-busy", "false");

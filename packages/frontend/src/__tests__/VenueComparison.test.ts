@@ -104,7 +104,7 @@ describe("Venue price comparison", () => {
     expect(view.getByText(/Excludes deposits, withdrawals/)).not.toBeVisible();
     await fireEvent.click(view.getByRole("button", { name: "About the Coinbase estimate" }));
     expect(view.getByRole("region", { name: "Coinbase Advanced estimate" })).toHaveTextContent(
-      /Sell\s*2 ETH Buy\s*3900 USDC/
+      /3900 USDC/
     );
     const rates = view.getByRole("group", { name: "Coinbase average trade price" });
     expect(within(rates).getByText("1 ETH = 1950 USDC")).toBeVisible();

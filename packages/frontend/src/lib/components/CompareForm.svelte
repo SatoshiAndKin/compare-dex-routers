@@ -356,7 +356,7 @@
   onsubmit={handleSubmit}
   novalidate
 >
-  <AmountFields conversion={Boolean(conversion)} {metadataFailed}>
+  <AmountFields conversion={Boolean(conversion)}>
     {#snippet chain()}<ChainSelector />{/snippet}
     {#snippet sellToken(dropdownAnchor)}<TokenInput type="from" {dropdownAnchor} />{/snippet}
     {#snippet buyToken(dropdownAnchor)}<TokenInput type="to" {dropdownAnchor} />{/snippet}

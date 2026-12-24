@@ -225,16 +225,19 @@
               </button>
             </header>
             <p class="provider-rank">{providerRanking.labels.get(quote.provider)}</p>
-            <dl class="provider-amounts">
-              <div>
-                <dt>{simulated && quote.mode === "exactOut" ? "Simulated sell" : "Sell"}</dt>
-                <dd>{quote.input_amount} {quote.from_symbol}</dd>
-              </div>
-              <div>
-                <dt>{simulated && quote.mode === "exactIn" ? "Simulated buy" : "Buy"}</dt>
-                <dd>{quote.output_amount} {quote.to_symbol}</dd>
-              </div>
-            </dl>
+            {#if quote.provider !== bestPriceProvider}
+              <dl class="provider-amounts">
+                <div>
+                  {#if quote.mode === "exactOut"}
+                    <dt>{simulated ? "Simulated sell" : "Sell"}</dt>
+                    <dd>{quote.input_amount} {quote.from_symbol}</dd>
+                  {:else}
+                    <dt>{simulated ? "Simulated buy" : "Buy"}</dt>
+                    <dd>{quote.output_amount} {quote.to_symbol}</dd>
+                  {/if}
+                </div>
+              </dl>
+            {/if}
             <QuoteCosts {quote} basis={comparisonStore.recommendationBasis} providerCard />
             {#if quote.access_list_comparison}
               <span class="provider-access-list">

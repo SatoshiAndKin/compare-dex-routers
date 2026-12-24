@@ -353,9 +353,10 @@ test("keeps token logos and removes the gap when an image fails", async ({ page 
   const amounts = page
     .getByRole("region", { name: "DEX router quotes" })
     .locator(".amounts strong");
-  await expect(amounts.first().locator("img")).toBeVisible();
-  await expect(amounts.last().locator("img")).toHaveAttribute("hidden", "");
-  await expectCompactSymbol(amounts.last());
+  await expect(amounts.locator("img")).toHaveAttribute("hidden", "");
+  await expectCompactSymbol(amounts);
+  await page.getByRole("button", { name: "Exact Output" }).click();
+  await expect(amounts.locator("img")).toBeVisible();
 });
 
 test("shows a fee-adjusted Coinbase estimate without changing the selected DEX", async ({
@@ -373,6 +374,8 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   await expect(dex.getByRole("img", { name: "Potential better quoted price" })).toBeVisible();
   await expect(dex.getByRole("button", { name: "Connect wallet for gas estimates" })).toBeEnabled();
   await expect(panel.getByText("Mobile trading not verified")).toBeHidden();
+  await expect(dex.locator(".amounts strong")).toHaveText("99.98 USDT");
+  await expect(panel.locator(".amounts strong")).toHaveText("99.1 USDT");
   await expect(panel.getByText("0.88% ($0.88) less value", { exact: true })).toBeVisible();
   await expect(dex.getByText("0.03% ($0.03) more value vs 0x", { exact: true })).toBeVisible();
   await expect(dex).toBeInViewport({ ratio: 1 });

@@ -219,8 +219,10 @@ describe("provider results", () => {
       expect(view.getAllByText("None needed", { exact: false })).toHaveLength(3);
       for (const quote of store.quotes) {
         const row = view.getByRole("article", { name: quote.provider });
-        expect(row).toHaveTextContent(`${quote.input_amount} ${quote.from_symbol}`);
-        expect(row).toHaveTextContent(`${quote.output_amount} ${quote.to_symbol}`);
+        const fixed = mode === "exactIn" ? quote.input_amount : quote.output_amount;
+        const variable = mode === "exactIn" ? quote.output_amount : quote.input_amount;
+        expect(row.querySelector(".provider-amounts")).not.toHaveTextContent(fixed);
+        expect(row.querySelector(".provider-amounts")).toHaveTextContent(variable);
         expect(row).toHaveTextContent(
           `Simulated ${mode === "exactIn" ? "output" : "input"} value: $1,000.00`
         );

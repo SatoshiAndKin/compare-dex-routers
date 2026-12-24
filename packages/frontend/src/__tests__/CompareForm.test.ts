@@ -286,7 +286,7 @@ describe("direct native conversion", () => {
         const request = configure(chainId, symbol, wrapped, unwrap);
         const view = render(CompareForm);
         await tick(18000);
-        const inputName = unwrap ? `YOU SEND W${symbol}` : `YOU RECEIVE W${symbol}`;
+        const inputName = unwrap ? `YOU RECEIVE ${symbol}` : `YOU SEND ${symbol}`;
         expect((view.getByLabelText(inputName) as HTMLInputElement).value).toBe("1.25");
         const action = unwrap ? "Unwrap" : "Wrap";
         await fireEvent.click(
