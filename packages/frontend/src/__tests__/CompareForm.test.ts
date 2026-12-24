@@ -54,6 +54,17 @@ function comparisons() {
   return get.mock.calls.filter(([path]) => path === "/quote");
 }
 describe("mounted comparison lifecycle", () => {
+  it("lets the user set max slippage before the first quote", async () => {
+    const view = render(CompareForm);
+    const control = view.getByRole("button", { name: "Edit slippage" });
+    expect(control).toHaveTextContent("0.50%");
+    await fireEvent.click(control);
+    await fireEvent.click(view.getByRole("button", { name: "0.1%" }));
+    expect(control).toHaveTextContent("0.10%");
+    await tick();
+    expect(comparisons()).toHaveLength(1);
+    expect(comparisons()[0]?.[1]?.params?.query).toMatchObject({ slippageBps: 10 });
+  });
   it.each([
     "slippage",
     "chain",

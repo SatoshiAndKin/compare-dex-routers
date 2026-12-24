@@ -68,7 +68,6 @@
   <VenueComparison
     params={comparisonStore.params}
     {watching}
-    slippageBps={formStore.slippageBps}
     dex={comparisonStore.hasResults ? dexDetails : undefined}
     quotes={comparisonStore.quotes}
     gasAdjustedRate={comparisonStore.gasAdjustedRate}

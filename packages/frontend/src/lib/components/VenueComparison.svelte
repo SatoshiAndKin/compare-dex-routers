@@ -13,14 +13,12 @@
   import QuoteWalletButton from "./QuoteWalletButton.svelte";
   import QuoteRefresh from "./QuoteRefresh.svelte";
   import InfoPopover from "./InfoPopover.svelte";
-  import SlippagePresets from "./SlippagePresets.svelte";
   import AmountCopy from "./AmountCopy.svelte";
   import TokenSymbol from "./TokenSymbol.svelte";
   import PositiveSlippageWarning from "./PositiveSlippageWarning.svelte";
 
   let {
     params,
-    slippageBps,
     quotes,
     gasAdjustedRate,
     nativePriceUsd,
@@ -35,7 +33,6 @@
     onReviewDex,
   }: {
     params: CompareParams | null;
-    slippageBps?: number;
     quotes: Quote[];
     gasAdjustedRate?: QuoteResponse["gas_adjusted_rate"];
     nativePriceUsd?: string;
@@ -393,12 +390,10 @@
   bind:this={overview}
   style:min-height={overviewPending ? `${overviewHeight}px` : undefined}
 >
-  {#if params || dex || slippageBps !== undefined}
+  {#if params || dex || dexRefresh}
     <div class="venue-grid">
       <section aria-label="DEX router quotes" class="venue-card">
-        <header
-          class={["venue-heading", "dex-heading", slippageBps !== undefined && "has-slippage"]}
-        >
+        <header class="venue-heading">
           {@render venueTitle("dex", quoteForDexAge?.provider ?? "Best quote")}
           {@render dexRefresh?.(now, dexAgeTime)}
           <InfoPopover label="About DEX prices">
@@ -429,7 +424,6 @@
               </span>
             {/if}
           </InfoPopover>
-          {#if slippageBps !== undefined}<SlippagePresets />{/if}
         </header>
         {#if bestDex}
           {@render amount(
@@ -437,12 +431,6 @@
             exactOut ? bestDex.from_symbol : bestDex.to_symbol,
             bestDex
           )}
-        {/if}
-        {#if slippageBps !== undefined}
-          <dl class="slippage-field">
-            <dt class="row-label">Max slippage</dt>
-            <dd>{(slippageBps / 100).toFixed(2)}%</dd>
-          </dl>
         {/if}
         {#if bestDex}
           {@render quoteRates(
@@ -717,14 +705,6 @@
       "age   .       ." 1rem / minmax(0, 1fr) 44px 44px;
     align-items: center;
   }
-  .dex-heading.has-slippage {
-    grid-template:
-      "title refresh info settings" minmax(44px, auto)
-      "age   .       .    ." 1rem / minmax(0, 1fr) 44px 44px 44px;
-  }
-  .dex-heading > :global(.slippage-presets) {
-    grid-area: settings;
-  }
   .venue-heading > :global(.info-control) {
     grid-area: info;
   }
@@ -740,7 +720,6 @@
     font-size: 1.125rem;
     margin: 0;
   }
-  .slippage-field,
   .quote-rates,
   .venue-row {
     display: grid;
@@ -750,14 +729,6 @@
     min-height: 1.375rem;
     font-size: 0.9375rem;
     line-height: 1.5;
-  }
-  .slippage-field {
-    margin: 0;
-  }
-  .slippage-field dd {
-    margin: 0;
-    text-align: end;
-    font-variant-numeric: tabular-nums;
   }
   .venue-row {
     min-height: 44px;
@@ -859,7 +830,6 @@
     .amounts strong {
       font-size: 1rem;
     }
-    .slippage-field,
     .quote-rates,
     .venue-row {
       font-size: 0.875rem;

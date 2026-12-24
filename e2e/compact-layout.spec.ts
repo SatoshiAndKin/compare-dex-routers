@@ -353,6 +353,7 @@ async function expectRightAlignedIcons(page: Page, rightEdge: number) {
   }
   for (const icon of [
     page.locator(".settings-btn"),
+    page.locator(".slippage-presets .settings-icon"),
     page.locator(".chain-button .disclosure-chevron"),
     page.locator(".route-header .info-trigger span"),
     page.locator(".amount-group .amount-copy svg"),
@@ -562,7 +563,15 @@ test("keeps precise input and output together through metadata and quote loading
   await expect(page.getByRole("group", { name: "Exchange rate", exact: true })).toHaveCount(0);
   expect(await positions()).toEqual(before);
   const dex = page.getByRole("region", { name: "DEX router quotes" });
-  const slippage = dex.getByRole("button", { name: "Edit slippage" });
+  const slippage = page.getByRole("button", { name: "Edit slippage" });
+  await expect(slippage).toHaveText("Max slippage 0.03% ⚙");
+  await expect(dex.getByRole("button", { name: "Edit slippage" })).toHaveCount(0);
+  const row = await slippage.boundingBox();
+  const actions = await page.locator(".swap-actions").boundingBox();
+  if (!row || !actions) throw new Error("Missing slippage or swap actions");
+  expect(row.height).toBe(44);
+  expect(row.width).toBeLessThan(actions.width);
+  expect(actions.y - row.y - row.height).toBeCloseTo(8, 0);
   await slippage.focus();
   await page.keyboard.press("Enter");
   await expect(
@@ -574,10 +583,6 @@ test("keeps precise input and output together through metadata and quote loading
   await expect(
     page.getByRole("spinbutton", { name: "Custom slippage in basis points" })
   ).toBeHidden();
-  const slippageField = dex.locator(".slippage-field");
-  await expect(slippageField.getByRole("term")).toHaveText("Max slippage");
-  await expect(slippageField.getByRole("definition")).toHaveText("0.03%");
-  await expect(dex.locator(".amounts + .slippage-field")).toBeVisible();
   const total = dex.locator(".amounts strong");
   await expect(total.locator("span").first()).toHaveText(output);
   await expect(total).toHaveText(`${output} ${buySymbol}`);
@@ -599,7 +604,7 @@ test("keeps precise input and output together through metadata and quote loading
   if (!copyIcon) throw new Error("Missing quote copy icon");
   expect(totalsBox.x + totalsBox.width - copyIcon.x - copyIcon.width / 2).toBeCloseTo(22, 0);
   const inset = await dex.evaluate((card) => parseFloat(getComputedStyle(card).paddingRight));
-  for (const row of await dex.locator(".slippage-field dd, .rate-values").all()) {
+  for (const row of await dex.locator(".rate-values").all()) {
     const value = await row.boundingBox();
     if (!value) throw new Error("Missing quote value");
     expect(value.x + value.width).toBeCloseTo(totalsBox.x + totalsBox.width - inset, 0);
@@ -617,7 +622,6 @@ test("keeps precise input and output together through metadata and quote loading
       .getByRole("button", { name: "About DEX prices" })
       .or(dex.getByRole("button", { name: "Refresh DEX quotes" }))
       .or(slippage)
-      .or(slippageField)
       .or(dex.getByRole("link", { name: "Review DEX route ↓" }))
       .evaluateAll((elements) =>
         elements.map((element) => {
@@ -626,7 +630,7 @@ test("keeps precise input and output together through metadata and quote loading
         })
       );
   const controlsBeforeRefresh = await dexControls();
-  expect(controlsBeforeRefresh).toHaveLength(5);
+  expect(controlsBeforeRefresh).toHaveLength(4);
   const refresh = dex.getByRole("button", { name: "Refresh DEX quotes" });
   const status = dex.getByRole("status", { name: "Quote loading status" });
   const timer = dex.getByRole("timer", { name: "DEX quote age" });

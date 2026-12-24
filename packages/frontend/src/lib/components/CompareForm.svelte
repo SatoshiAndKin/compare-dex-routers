@@ -30,6 +30,7 @@
   import ChainSelector from "./ChainSelector.svelte";
   import TokenInput from "./TokenInput.svelte";
   import AmountFields from "./AmountFields.svelte";
+  import SlippagePresets from "./SlippagePresets.svelte";
 
   let {
     wallet,
@@ -426,6 +427,8 @@
 
   {#if conversion}
     <span class="balance-display">Converts 1:1. Network fees apply.</span>
+  {:else}
+    <SlippagePresets />
   {/if}
   <div class="swap-actions">
     <button

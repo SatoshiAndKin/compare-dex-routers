@@ -78,7 +78,11 @@
 
 <div class="slippage-presets">
   <InfoPopover label="Edit slippage" hover={false}>
-    {#snippet icon()}<span class="settings-icon" aria-hidden="true">⚙</span>{/snippet}
+    {#snippet icon()}
+      <span>Max slippage</span>
+      <span class="slippage-value">{(formStore.slippageBps / 100).toFixed(2)}%</span>
+      <span class="settings-icon" aria-hidden="true">⚙</span>
+    {/snippet}
     <strong>Max slippage</strong>
     <span>{formStore.slippageBps} bps · Maximum price movement before the swap fails.</span>
     <div class="slippage-controls">
@@ -132,7 +136,27 @@
 
 <style>
   .slippage-presets {
+    position: relative;
     display: flex;
+    justify-content: end;
+  }
+
+  .slippage-presets :global(.info-trigger) {
+    grid-template-columns: auto 6ch 44px;
+    width: auto;
+    padding-inline-start: var(--card-inset);
+    border: var(--panel-border) solid var(--border-light);
+    background: var(--bg-muted);
+    font: 500 0.9375rem/1.25 system-ui;
+    text-transform: none;
+    letter-spacing: normal;
+  }
+
+  .slippage-value {
+    justify-self: end;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
   }
 
   .settings-icon {

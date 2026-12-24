@@ -71,6 +71,7 @@ test("matches the Details and provider accordions when closed and open", async (
     ".app-header",
     ".trade-options",
     ".amount-group",
+    ".slippage-presets",
     ".swap-actions",
     ".venue-card",
     ".route-header",
@@ -172,9 +173,9 @@ test("keeps venue headings and adjacent icon targets compact with a long warning
         return { x, y, width, height };
       })
     );
-    const [refresh, info, gear] = controls;
+    const [refresh, info] = controls;
     if (!refresh || !info) throw new Error("Expected a refresh and an info button");
-    expect(controls).toHaveLength(panel === dex ? 3 : 2);
+    expect(controls).toHaveLength(2);
     expect(refresh).toMatchObject({ width: 44, height: 44 });
     expect(info).toEqual({ ...refresh, x: refresh.x + 44 });
     if (panel === dex) {
@@ -188,14 +189,6 @@ test("keeps venue headings and adjacent icon targets compact with a long warning
       expect(await age.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
         true
       );
-      const bounds = await header.boundingBox();
-      if (!bounds) throw new Error("Missing DEX header");
-      expect(gear).toEqual({
-        x: bounds.x + bounds.width - 44,
-        y: bounds.y,
-        width: 44,
-        height: 44,
-      });
     }
   }
   expect(await warning.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(

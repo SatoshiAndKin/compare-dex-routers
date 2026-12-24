@@ -81,7 +81,7 @@
       }
     }}
   >
-    {#if icon}{@render icon()}{:else}<span aria-hidden="true">i</span>{/if}
+    {#if icon}{@render icon()}{:else}<span class="info-icon" aria-hidden="true">i</span>{/if}
   </button>
   <span class="info-popover" class:above class:wide {id} hidden={!open}>
     {@render children(closeAndFocusTrigger)}
@@ -110,7 +110,7 @@
     color: var(--text);
     background: var(--bg-hover);
   }
-  .info-trigger span {
+  .info-icon {
     display: grid;
     place-items: center;
     width: 1.25rem;
