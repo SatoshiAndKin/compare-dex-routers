@@ -2,10 +2,11 @@
 export const flashAccount = "0x0090532500000015262f00920024004ce075e704";
 export const flashAccountHash =
   "0x9e897afeef62579cdaa63e29285bfc368224486601d4e189c7a716ffdd3e8df5";
+// FlashAccount prediction generated from Flashprofits f277083f1ecd707b487a98af51ff1c8741d57c47.
 export const flashAccountDeployment = {
-  address: "0xe22100cad9002900f000a500e9110e0000c9df55",
-  salt: "0x0000000000000000000000000000000000000000e9c9f9b520463f01b65108d0",
-  codeHash: "0x65d6a6d5bfa11989b588ec4fbec4be6ef078d91516cf5769b1c06df039ae2742",
+  address: "0xd4443d00003a003a000001c50000cfc62a0d94cc",
+  salt: "0x0000000000000000000000000000000000000000709558d9d46ad703b4cb2f88",
+  codeHash: "0xff0af9457c33c1fd5c68b81ea3bb41c14d37da191a1ff64cdb32f9fcbff4dc3b",
 } as const;
 export const walletFactory = {
   interpreter: "0x1b00f4003dee001b4100cd193e00005d00352789",
