@@ -129,6 +129,49 @@ const simulation = {
   received: 102n,
 } as const;
 
+it("binds Velora BUY to the verified wallet and simulates the approved spend", async () => {
+  vi.mocked(flashprofitsWallet).mockResolvedValue({
+    kind: "executor",
+    account: proxy,
+    interpreter: venue,
+  });
+  vi.mocked(simulateFlashprofitsTrade).mockResolvedValue(simulation);
+  const fetch = mockQuote(
+    {
+      execution: {
+        account: proxy,
+        plan: "0x04",
+        nativeExecutionCost: "0",
+        approvals: [],
+        requiredContracts: [venue],
+      },
+    },
+    true
+  );
+  const [result] = await fetchFlashprofitsPrices(
+    "https://flashprofits.example",
+    request,
+    undefined,
+    directClient() as unknown as PublicClient,
+    3,
+    "velora",
+    proxy
+  );
+  expect(new URL(String(fetch.mock.calls[0]?.[0])).searchParams.get("executionAccount")).toBe(
+    proxy
+  );
+  expect(result).toMatchObject({
+    provider: "velora",
+    success: true,
+    walletExecution: { to: proxy, approval: { spender: proxy } },
+  });
+  expect(simulateFlashprofitsTrade).toHaveBeenCalledWith(
+    expect.objectContaining({
+      inputAmount: 201n,
+    })
+  );
+});
+
 function directClient() {
   return {
     getCode: vi.fn(async () => "0x01"),
@@ -570,10 +613,9 @@ it.each(["0x04", "0x03"])(
     const exactInput = { ...request, mode: "exactIn", inputAmount: 200n } as const;
     const initial = mockQuote({
       maxInputAmount: undefined,
-      walletExecution: { kind: "amountFlow", routeId, guarded: true },
+      walletExecution: { kind: "amountFlow", routeId },
     });
     const fetch = vi.fn(async (url: URL) => {
-      expect(url.searchParams.get("guardedAero")).toBe("true");
       const response = await initial(url);
       if (!url.searchParams.has("executeRoute")) return response;
       expect(url.searchParams.get("executeRoute")).toBe(routeId);

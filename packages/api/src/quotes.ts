@@ -149,7 +149,7 @@ async function requestQuotes(
           preview ? undefined : client,
           params.maxHops,
           veloraProvider,
-          undefined,
+          params.approvalSpender,
           comparison
         ).then(([quote]) => quote)
       : null;

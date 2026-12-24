@@ -298,9 +298,9 @@ CDR simulates each Flashprofits Exact Output candidate and ranks executable
 candidates by verified debit plus gas. A failed simulation leaves the price
 visible and makes that candidate ineligible for execution.
 
-Ethereum Velora BUY prices come from the same Flashprofits quote API. When
-Flashprofits returns an indicative route, CDR displays the price without
-offering a wallet transaction.
+Ethereum Velora BUY uses the same Flashprofits quote API. CDR binds the BUY
+to the verified execution account and simulates the AmountFlow plan. Preview
+requests return a price without a wallet transaction.
 
 The API requests all providers concurrently and delegates wallet simulation to
 Spandex. There is no token storage discovery or ERC-20 balance override. The SDK

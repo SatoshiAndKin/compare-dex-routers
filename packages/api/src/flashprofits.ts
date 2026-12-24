@@ -57,7 +57,7 @@ const walletExecution = z.discriminatedUnion("kind", [
       permit2: address.optional(),
     }),
   }),
-  z.object({ kind: z.literal("amountFlow"), routeId: routeHash, guarded: z.boolean().optional() }),
+  z.object({ kind: z.literal("amountFlow"), routeId: routeHash }),
   z.object({ kind: z.literal("indicative") }),
 ]);
 const candidateRoute = z.object({
@@ -486,12 +486,12 @@ export async function fetchFlashprofitsPrices(
         .catch((error: unknown): WalletBinding => ({ kind: "blocked", reason: setupError(error) }));
     const matchesSpender = (wallet: WalletBinding | undefined) =>
       executionWallet(wallet)?.account.toLowerCase() === approvalSpender?.toLowerCase();
-    const walletLookup = client && onlyProvider !== veloraProvider ? resolveWallet() : undefined;
+    const walletLookup = client ? resolveWallet() : undefined;
     let accountWait: ReturnType<typeof setTimeout> | undefined;
     const wallet =
       walletLookup &&
       (await (
-        approvalSpender
+        approvalSpender || onlyProvider === veloraProvider
           ? walletLookup
           : Promise.race([
               walletLookup,
@@ -522,7 +522,6 @@ export async function fetchFlashprofitsPrices(
     if (client) {
       if (approvalSpender) url.searchParams.set("walletSpender", approvalSpender);
       url.searchParams.set("walletExecution", "true");
-      if (swap.mode === "exactIn") url.searchParams.set("guardedAero", "true");
       url.searchParams.set("walletOwner", swap.swapperAccount);
       url.searchParams.set("slippageBps", String(swap.slippageBps));
     }
@@ -566,7 +565,9 @@ export async function fetchFlashprofitsPrices(
           if (
             client &&
             route.status === "quoted" &&
-            (route.route.walletExecution?.kind === "amountFlow" || route.route.execution != null)
+            (route.route.walletExecution?.kind === "amountFlow" ||
+              route.route.execution != null ||
+              onlyProvider === veloraProvider)
           ) {
             binding = await (flowWallet ?? resolveWallet());
             const execution = executionWallet(binding);
