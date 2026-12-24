@@ -18,7 +18,7 @@ test("reviews the better Future Routing quote and resumes deployment in the trad
     const alternatives = comparison.quotes[0];
     if (!alternatives) throw new Error("Missing fixture quote");
     const nordstern = { ...alternatives, provider: "nordstern", trade_value_usd: "99.95" };
-    const electric = {
+    const highs = {
       ...alternatives,
       provider: "Future Routing",
       output_amount: "100.25",
@@ -30,10 +30,10 @@ test("reviews the better Future Routing quote and resumes deployment in the trad
       setup_gas_cost_usd: step === 0 ? "1.2745270961" : null,
     };
     if (step < 2) {
-      electric.execution = null;
-      electric.simulation_status = "not_run";
-      if (electric.sender)
-        electric.wallet_setup = {
+      highs.execution = null;
+      highs.simulation_status = "not_run";
+      if (highs.sender)
+        highs.wallet_setup = {
           to: ROUTER,
           data: "0x1234",
           contract:
@@ -48,7 +48,7 @@ test("reviews the better Future Routing quote and resumes deployment in the trad
               : { kind: "executor", address: executor, interpreter },
         };
     }
-    comparison.quotes = [nordstern, electric];
+    comparison.quotes = [nordstern, highs];
   });
   await installWallet(
     page,
