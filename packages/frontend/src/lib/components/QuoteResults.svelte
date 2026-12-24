@@ -32,7 +32,8 @@
       comparisonStore.mode,
       comparisonStore.recommendationBasis === "gas_adjusted"
         ? comparisonStore.gasAdjustedRate
-        : undefined
+        : undefined,
+      comparisonStore.usdConversion?.native_price_usd
     )
   );
   const rankingNote = $derived.by(() => {
@@ -196,6 +197,7 @@
             <header class="provider-header">
               <div class="provider-title">
                 <h3 id={titleId}>{quote.provider}</h3>
+                <PositiveSlippageWarning provider={quote.provider} />
                 {#if best}
                   <span
                     role="img"
@@ -216,7 +218,6 @@
               >
                 {selected ? "Selected" : "Select"}
               </button>
-              <PositiveSlippageWarning provider={quote.provider} />
             </header>
             <p class="provider-rank">{providerRanking.labels.get(quote.provider)}</p>
             <dl class="provider-amounts">
@@ -324,7 +325,7 @@
     font-size: 1rem;
     line-height: 1.25;
   }
-  .provider-header > :global(.slippage-warning) {
+  .provider-title > :global(.slippage-warning) {
     position: relative;
     z-index: 1;
   }

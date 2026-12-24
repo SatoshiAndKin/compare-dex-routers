@@ -82,6 +82,7 @@ test("shows compact provider headings, stars and price gaps", async ({ page, isM
     second.output_amount_raw = "6530597679170389473";
     second.provider = "Flashprofits HiGHS";
     for (const quote of quotes) {
+      quote.trade_value_usd = quote.output_amount;
       quote.approval_gas_used = null;
       quote.approval_gas_cost_native = null;
     }
@@ -90,10 +91,21 @@ test("shows compact provider headings, stars and price gaps", async ({ page, isM
   await page.getByText(/Provider results and failures/).click();
   const best = page.getByRole("article", { name: "0x" });
   const second = page.getByRole("article", { name: "Flashprofits HiGHS" });
-  await expect(best.getByRole("heading", { name: "0x" })).toBeVisible();
+  const heading = best.getByRole("heading", { name: "0x" });
+  const warning = best.getByRole("button", { name: "0x: may keep positive slippage" });
+  await expect(heading).toBeVisible();
+  const [nameBounds, warningBounds] = await Promise.all([
+    heading.boundingBox(),
+    warning.boundingBox(),
+  ]);
+  if (!nameBounds || !warningBounds) throw new Error("Expected the router heading and warning");
+  const warningGap = warningBounds.x - (nameBounds.x + nameBounds.width);
+  expect(warningGap).toBeGreaterThanOrEqual(0);
+  expect(warningGap).toBeLessThan(10);
+  expect(warningBounds.width).toBe(44);
   await expect(best.getByRole("img", { name: "Best quoted price" })).toBeVisible();
-  await expect(best).toContainText("<0.01% ahead of Flashprofits HiGHS");
-  await expect(second).toContainText("<0.01% behind 0x");
+  await expect(best).toContainText("<0.01% (<$0.01) ahead of Flashprofits HiGHS");
+  await expect(second).toContainText("<0.01% (<$0.01) behind 0x");
   await expect(second).toContainText("Gas cost: Requires simulation");
   await expect(second).toContainText("6.530597679170389473 USDT");
   for (const card of [best, second]) {
@@ -103,6 +115,9 @@ test("shows compact provider headings, stars and price gaps", async ({ page, isM
     .locator("details.provider-list")
     .screenshot({ path: info.outputPath("providers.png") });
   await second.getByRole("button", { name: "Select Flashprofits HiGHS" }).click();
+  await expect(second.getByRole("button")).toHaveAttribute("aria-pressed", "true");
+  await warning.click();
+  await expect(warning).toHaveAttribute("aria-expanded", "true");
   await expect(second.getByRole("button")).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -167,6 +182,13 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
       if (!approved) return;
       // Value the illustrated USDT output at $1 per token and ETH at $2,000.
       const nativePerUsdt = parseUnits("0.0005", 18);
+      if (comparison.recommendation_basis === "gas_adjusted") {
+        comparison.gas_adjusted_rate = {
+          native_raw_per_token: nativePerUsdt.toString(),
+          native_decimals: 18,
+          token_decimals: 6,
+        };
+      }
       for (const quote of comparison.quotes) {
         quote.trade_value_usd = quote.output_amount;
         const outputNative = (BigInt(quote.output_amount_raw) * nativePerUsdt) / 1_000_000n;
@@ -221,6 +243,7 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
       await expect(providers.getByRole("article").getByRole("heading")).toHaveText(["curve", "0x"]);
       const selected = providers.getByRole("article", { name: "curve" });
       await expect(selected.getByRole("img", { name: "Best simulated route" })).toBeVisible();
+      await expect(selected).toContainText("0.03% ($0.03) ahead of 0x");
       await expect(selected).toContainText("Simulated output value: $99.98");
       await expect(selected).toContainText("Estimated gas cost: $4.80 (0.0024 ETH)");
       await expect(selected).toContainText("Estimated output value after gas: $95.18");

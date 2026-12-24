@@ -314,8 +314,18 @@ describe("provider comparisons", () => {
     store.recommendation = "velora";
     store.recommendationBasis = "raw_amount";
     store.quotes = [
-      makeQuote({ ...preview, provider: "velora", input_amount_raw: "100000000" }),
-      makeQuote({ ...preview, provider: "curve", input_amount_raw: "101000000" }),
+      makeQuote({
+        ...preview,
+        provider: "velora",
+        input_amount_raw: "100000000",
+        trade_value_usd: "100",
+      }),
+      makeQuote({
+        ...preview,
+        provider: "curve",
+        input_amount_raw: "101000000",
+        trade_value_usd: "101",
+      }),
     ];
     const view = render(QuoteResults);
     await fireEvent.click(view.getByText(/Provider results and failures/));
@@ -323,16 +333,19 @@ describe("provider comparisons", () => {
     expect(best.getByRole("heading", { name: "velora" })).toBeVisible();
     expect(best.getByRole("img", { name: "Best quoted price" })).toHaveTextContent("⭐");
     expect(best.queryByText("Best quoted price")).toBeNull();
-    expect(best.getByText("0.99% ahead of curve")).toBeVisible();
+    expect(best.getByText("0.99% ($1.00) ahead of curve")).toBeVisible();
     expect(best.getByText("Requires simulation")).toBeVisible();
     expect(best.queryByText(/Simulated input value/)).toBeNull();
-    expect(view.getByRole("article", { name: "curve" })).toHaveTextContent("1% behind velora");
+    expect(view.getByRole("article", { name: "curve" })).toHaveTextContent(
+      "1% ($1.00) behind velora"
+    );
   });
 
   it("uses simulated values after gas to rank verified routes and compares previews separately", async () => {
     store.mode = "exactIn";
     store.recommendation = "0x";
     store.recommendationBasis = "gas_adjusted";
+    store.usdConversion = { native_price_usd: "2000", source: "defillama", updated_at: 1790461060 };
     store.gasAdjustedRate = {
       native_raw_per_token: "1000000000000000000",
       native_decimals: 18,
@@ -351,11 +364,13 @@ describe("provider comparisons", () => {
         provider: "velora",
         output_amount_raw: "110000000",
         simulation_status: "failed",
+        trade_value_usd: null,
       }),
       makeQuote({
         provider: "relay",
         output_amount_raw: "109999000",
         simulation_status: "not_run",
+        trade_value_usd: null,
       }),
     ];
     const view = render(QuoteResults);
@@ -368,10 +383,10 @@ describe("provider comparisons", () => {
       card("relay"),
     ]);
     expect(within(card("0x")).getByRole("img", { name: "Best simulated route" })).toBeVisible();
-    expect(card("0x")).toHaveTextContent("1.03% ahead of curve");
+    expect(card("0x")).toHaveTextContent("1.03% ($2,000.00) ahead of curve");
     expect(card("0x")).toHaveTextContent("Simulated output value: 99 ETH");
     expect(card("0x")).toHaveTextContent("Estimated gas cost: 1 ETH");
-    expect(card("curve")).toHaveTextContent("1.02% behind 0x");
+    expect(card("curve")).toHaveTextContent("1.02% ($2,000.00) behind 0x");
     expect(card("velora")).toHaveTextContent("<0.01% ahead of relay");
     expect(card("relay")).toHaveTextContent("<0.01% behind velora");
   });
