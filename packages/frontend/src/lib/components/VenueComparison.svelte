@@ -343,26 +343,12 @@
   input: string,
   inputSymbol: string,
   output: string,
-  outputSymbol: string,
-  provider?: string
+  outputSymbol: string
 )}
   {@const rates = formatQuoteRates(input, inputSymbol, output, outputSymbol)}
-  {#if rates || provider}
+  {#if rates}
     <div role="group" aria-label={label} class="quote-rates">
-      {#if rates}
-        <span class="row-label">Rate</span>
-        <div class="rate-values">
-          {#each rates as rate}<span>{rate}</span>{/each}
-        </div>
-      {/if}
-      {#if provider}
-        <div class={["dex-comparison", result && rankedDex.length > 1 && "multiple"]}>
-          <PositiveSlippageWarning {provider} />
-          {#if comparison?.differences.dex}
-            <span>{comparison.differences.dex}</span>
-          {/if}
-        </div>
-      {/if}
+      {#each rates as rate}<span>{rate}</span>{/each}
     </div>
   {/if}
 {/snippet}
@@ -371,17 +357,23 @@
   value: string,
   symbol: string,
   pair: Pick<CompareParams, "chainId" | "from" | "to">,
-  difference?: string
+  venue: "dex" | "coinbase"
 )}
+  {@const difference = comparison?.differences[venue]}
   <div class="amounts">
+    {#if venue === "dex" && bestDex}
+      <PositiveSlippageWarning provider={bestDex.provider} />
+    {/if}
     <strong aria-label={exactOut ? "Sell amount" : "Buy amount"}>
       <span>{value}</span>
       <TokenSymbol chainId={pair.chainId} address={exactOut ? pair.from : pair.to} {symbol} />
     </strong>
     <AmountCopy {value} label={exactOut ? "Copy sell amount" : "Copy buy amount"} />
-    {#if difference !== undefined}
-      <div class="price-difference">{difference}</div>
-    {/if}
+    <div
+      class={["price-difference", venue === "dex" && result && rankedDex.length > 1 && "multiple"]}
+    >
+      {difference}
+    </div>
   </div>
 {/snippet}
 
@@ -429,17 +421,15 @@
           {@render amount(
             exactOut ? bestDex.input_amount : bestDex.output_amount,
             exactOut ? bestDex.from_symbol : bestDex.to_symbol,
-            bestDex
+            bestDex,
+            "dex"
           )}
-        {/if}
-        {#if bestDex}
           {@render quoteRates(
             "DEX average trade price",
             bestDex.input_amount,
             bestDex.from_symbol,
             bestDex.output_amount,
-            bestDex.to_symbol,
-            bestDex.provider
+            bestDex.to_symbol
           )}
           {#if !needsGasEstimate}
             <div class="venue-row">
@@ -540,7 +530,7 @@
                 exactOut ? result.input_amount : result.output_amount,
                 exactOut ? result.input_symbol : result.output_symbol,
                 params,
-                comparison?.differences.coinbase ?? ""
+                "coinbase"
               )}
               {@render quoteRates(
                 "Coinbase average trade price",
@@ -693,8 +683,7 @@
     background: var(--bg-muted);
     overflow-wrap: anywhere;
   }
-  .venue-heading,
-  .amounts {
+  .venue-heading {
     margin-inline-end: calc(-1 * var(--card-inset));
   }
   .venue-heading {
@@ -718,7 +707,6 @@
     font-size: 1.125rem;
     margin: 0;
   }
-  .quote-rates,
   .venue-row {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
@@ -752,67 +740,55 @@
   .dex-actions > :global(button) {
     text-align: end;
   }
-  .dex-comparison {
-    position: relative;
-    display: flex;
-    align-items: center;
-    grid-column: 1 / -1;
-    min-height: 1.375rem;
-  }
-  /* A Coinbase refresh can change the runner-up to a longer router name. */
-  .dex-comparison.multiple {
-    min-height: 2lh;
-  }
-  .dex-comparison > span {
-    margin-inline-start: auto;
-    text-wrap: balance;
-  }
   .amounts {
+    position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
     align-items: center;
-    font-size: 1rem;
-    line-height: 1.25;
+    margin-inline: calc(-1 * var(--card-inset));
+    container-type: inline-size;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
   }
-  .amounts strong {
-    padding-inline-end: var(--control-gap);
+  .amounts > strong {
+    grid-column: 2;
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    justify-content: end;
+    justify-content: center;
     column-gap: 0.25em;
-    font-size: 1.125rem;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
+    font-size: clamp(1rem, 4.6cqi, 1.125rem);
+    line-height: 1.25;
     overflow-wrap: anywhere;
   }
-  .amounts strong > span {
+  .amounts > strong > span {
     min-width: 0;
   }
   .price-difference {
     grid-column: 1 / -1;
-    margin-inline-end: var(--card-inset);
-    text-align: end;
-    font-size: 0.75rem;
-    min-height: 1.5em;
-    color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
+    margin-inline: var(--card-inset);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    min-height: 1lh;
+    text-wrap: balance;
+  }
+  /* A Coinbase refresh can change the runner-up to a longer router name. */
+  .price-difference.multiple {
+    min-height: 2lh;
   }
   .row-label {
     color: var(--text-muted);
   }
-  .rate-values,
-  .dex-comparison,
   .venue-row > span:last-child {
     text-align: right;
   }
   .quote-rates {
-    row-gap: 0;
-    margin-bottom: var(--control-gap);
-    font-variant-numeric: tabular-nums;
-  }
-  .rate-values {
     display: grid;
+    margin-block: var(--control-gap);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
   }
   .trade-link {
     display: inline-flex;
@@ -825,9 +801,7 @@
     h3 {
       font-size: 1rem;
     }
-    .amounts strong {
-      font-size: 1rem;
-    }
+    .price-difference,
     .quote-rates,
     .venue-row {
       font-size: 0.875rem;

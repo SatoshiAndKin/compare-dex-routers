@@ -209,7 +209,7 @@ for (const mode of ["exactIn", "exactOut"] as const) {
     const sell = page.locator("#sell-amount");
     const receive = page.locator("#receive-amount");
     const exact = mode === "exactIn" ? sell : receive;
-    const computed = page.locator(".venue-card .amounts strong");
+    const computed = page.locator(".venue-card .amounts > strong");
     const swap = page.getByRole("button", { name: "Swap tokens" });
     await expect(computed).toContainText("99");
     await expect(page.locator(".amount-group input.amount-input")).toHaveCount(1);
@@ -254,7 +254,7 @@ test("automatically compares a new CRV selection and shows loading", async ({ pa
   );
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
   const sell = page.locator("#sell-amount");
-  const buy = page.locator(".venue-card .amounts strong");
+  const buy = page.locator(".venue-card .amounts > strong");
   await expect(buy).toHaveText("99.98 USDT");
   const positions = () =>
     page.locator("#sell-amount, #receive-amount, .swap-tokens").evaluateAll((elements) =>
@@ -417,7 +417,7 @@ test("keeps precise input and output together through metadata and quote loading
   });
   await page.goto(`/?chainId=1&from=${CRV}&to=${CRVUSD}&amount=${amount}&slippageBps=3`);
   const sell = page.locator("#sell-amount");
-  const receive = page.locator(".venue-card .amounts strong");
+  const receive = page.locator(".venue-card .amounts > strong");
   const copySell = page.getByRole("button", { name: "Copy sell amount" });
   const copyBuy = page.getByRole("button", { name: "Copy buy amount" });
   await expect(sell).toHaveValue(amount);
@@ -583,7 +583,7 @@ test("keeps precise input and output together through metadata and quote loading
   await expect(
     page.getByRole("spinbutton", { name: "Custom slippage in basis points" })
   ).toBeHidden();
-  const total = dex.locator(".amounts strong");
+  const total = dex.locator(".amounts > strong");
   await expect(total.locator("span").first()).toHaveText(output);
   await expect(total).toHaveText(`${output} ${buySymbol}`);
   await expect(dex).not.toContainText(amount);
@@ -597,18 +597,13 @@ test("keeps precise input and output together through metadata and quote loading
   await expect(route.getByText(output, { exact: true })).toHaveCount(0);
   await expect(route.getByRole("group", { name: /trade price/ })).toHaveCount(0);
   const totalsBox = await dex.locator(".amounts").boundingBox();
-  const heading = await dex.getByRole("heading", { name: /0x/ }).boundingBox();
-  if (!heading || !totalsBox) throw new Error("Missing DEX summary");
-  expect(heading.x).toBe(totalsBox.x);
+  if (!totalsBox) throw new Error("Missing DEX summary");
+  const cardBox = await dex.boundingBox();
+  if (!cardBox) throw new Error("Missing DEX card");
+  expect(totalsBox.x + totalsBox.width / 2).toBeCloseTo(cardBox.x + cardBox.width / 2, 0);
   const copyIcon = await copyBuy.locator("svg").boundingBox();
   if (!copyIcon) throw new Error("Missing quote copy icon");
   expect(totalsBox.x + totalsBox.width - copyIcon.x - copyIcon.width / 2).toBeCloseTo(22, 0);
-  const inset = await dex.evaluate((card) => parseFloat(getComputedStyle(card).paddingRight));
-  for (const row of await dex.locator(".rate-values").all()) {
-    const value = await row.boundingBox();
-    if (!value) throw new Error("Missing quote value");
-    expect(value.x + value.width).toBeCloseTo(totalsBox.x + totalsBox.width - inset, 0);
-  }
   const ratesBox = await rates.boundingBox();
   if (!ratesBox) throw new Error("Quote totals and rates must be visible");
   expect(ratesBox.y).toBeGreaterThanOrEqual(totalsBox.y + totalsBox.height);

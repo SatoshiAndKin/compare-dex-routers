@@ -50,7 +50,7 @@ test("keeps token fields compact with one full address and a working copy button
   }
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.goto(`/?chainId=1&from=${FROM}&to=${YFI}&amount=1500&slippageBps=50`);
-  await expect(page.locator(".venue-card .amounts strong")).toContainText("0.75");
+  await expect(page.locator(".venue-card .amounts > strong")).toContainText("0.75");
   await page.screenshot({ path: info.outputPath("token-fields.png"), fullPage: true });
   await expect(page.getByRole("combobox", { name: "From token", exact: true })).toHaveValue("USDC");
   await expect(page.getByRole("combobox", { name: "To token", exact: true })).toHaveValue("YFI");
@@ -548,7 +548,7 @@ for (const mode of ["exactIn", "exactOut"] as const) {
     await expect(from).toHaveValue("USDC");
     await expect(to).toHaveValue("USDT");
     const exact = page.locator(mode === "exactIn" ? "#sell-amount" : "#receive-amount");
-    const quoted = page.locator(".venue-card .amounts strong");
+    const quoted = page.locator(".venue-card .amounts > strong");
     const selectedMode = page.getByRole("button", {
       name: mode === "exactIn" ? "Exact Input" : "Exact Output",
       exact: true,

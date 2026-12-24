@@ -352,12 +352,37 @@ test("keeps token logos and removes the gap when an image fails", async ({ page 
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
   const amounts = page
     .getByRole("region", { name: "DEX router quotes" })
-    .locator(".amounts strong");
+    .locator(".amounts > strong");
   await expect(amounts.locator("img")).toHaveAttribute("hidden", "");
   await expectCompactSymbol(amounts);
   await page.getByRole("button", { name: "Exact Output" }).click();
   await expect(amounts.locator("img")).toBeVisible();
 });
+
+async function expectVenuePrices(venue: Locator) {
+  const gap = await venue.locator(".amounts").evaluate((amounts) => {
+    const heading = amounts.closest("section")?.querySelector("header");
+    if (!heading) throw new Error("Missing venue heading");
+    return amounts.getBoundingClientRect().top - heading.getBoundingClientRect().bottom;
+  });
+  expect(gap).toBeLessThanOrEqual(4);
+  const amount = venue.locator(".amounts > strong");
+  await expectCompactSymbol(amount);
+  const difference = venue.locator(".price-difference");
+  const rates = venue.getByRole("group", { name: /average trade price/ });
+  await expect(rates.getByText("Rate", { exact: true })).toHaveCount(0);
+  await expect(difference).toHaveCSS("text-align", "center");
+  await expect(amount).toHaveCSS("justify-content", "center");
+  const [card, total, comparison, prices] = await Promise.all(
+    [venue, amount, difference, rates].map((element) => element.boundingBox())
+  );
+  if (!card || !total || !comparison || !prices) throw new Error("Missing venue prices");
+  for (const row of [total, comparison]) {
+    expect(row.x + row.width / 2).toBeCloseTo(card.x + card.width / 2, 0);
+  }
+  expect(comparison.y - total.y - total.height).toBeLessThanOrEqual(12);
+  expect(prices.y).toBeGreaterThanOrEqual(comparison.y + comparison.height);
+}
 
 test("shows a fee-adjusted Coinbase estimate without changing the selected DEX", async ({
   page,
@@ -374,8 +399,8 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   await expect(dex.getByRole("img", { name: "Potential better quoted price" })).toBeVisible();
   await expect(dex.getByRole("button", { name: "Connect wallet for gas estimates" })).toBeEnabled();
   await expect(panel.getByText("Mobile trading not verified")).toBeHidden();
-  await expect(dex.locator(".amounts strong")).toHaveText("99.98 USDT");
-  await expect(panel.locator(".amounts strong")).toHaveText("99.1 USDT");
+  await expect(dex.locator(".amounts > strong")).toHaveText("99.98 USDT");
+  await expect(panel.locator(".amounts > strong")).toHaveText("99.1 USDT");
   await expect(panel.getByText("0.88% ($0.88) less value", { exact: true })).toBeVisible();
   await expect(dex.getByText("0.03% ($0.03) more value vs 0x", { exact: true })).toBeVisible();
   await expect(dex).toBeInViewport({ ratio: 1 });
@@ -406,15 +431,7 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   if (viewport.width >= 600) expect(dexBox.y).toBe(coinbaseBox.y);
   else expect(coinbaseBox.y).toBeGreaterThan(dexBox.y);
   for (const venue of [dex, panel]) {
-    const gap = await venue.locator(".amounts").evaluate((amounts) => {
-      const heading = amounts.closest("section")?.querySelector("header");
-      if (!heading) throw new Error("Missing venue heading");
-      return amounts.getBoundingClientRect().top - heading.getBoundingClientRect().bottom;
-    });
-    expect(gap).toBeLessThanOrEqual(4);
-    for (const amount of await venue.locator(".amounts strong").all()) {
-      await expectCompactSymbol(amount);
-    }
+    await expectVenuePrices(venue);
   }
   await expect(panel.getByRole("status", { name: "Coinbase quote status" })).toContainText(
     "Limit only"
@@ -553,19 +570,12 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     await expect(dexStar).toBeVisible();
     await expectStarBeforeName(dexStar, dex.getByText("relay", { exact: true }));
     await expect(coinbaseStar).toHaveCount(0);
-    const rates = dex.getByRole("group", { name: "DEX average trade price" });
     await expect(dex.getByRole("heading", { name: /relay/ })).toBeVisible();
-    const summary = rates.getByText("0.18% ($0.18) more value vs Flashprofits HiGHS", {
+    const summary = dex.getByText("0.18% ($0.18) more value vs Flashprofits HiGHS", {
       exact: true,
     });
     await expect(summary).toBeVisible();
-    await expect(dex.locator(".amounts")).not.toContainText("more value");
-    const rateBox = await rates.locator(".rate-values").boundingBox();
-    const summaryBox = await summary.boundingBox();
-    if (!rateBox || !summaryBox) throw new Error("Missing rate or comparison");
-    expect(summaryBox.y).toBeGreaterThanOrEqual(rateBox.y + rateBox.height);
-    expect(summaryBox.x + summaryBox.width).toBeCloseTo(rateBox.x + rateBox.width, 0);
-    await expect(summary).toHaveCSS("text-align", "right");
+    await expect(summary).toHaveCSS("text-align", "center");
     expect(await reviewTop()).toBe(before);
     dexPending.resolve(undefined);
     await expect(refreshDex).toBeEnabled();

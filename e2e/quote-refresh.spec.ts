@@ -233,7 +233,7 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
       await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
       await expect(approved ? swap : approve).toBeEnabled();
     }
-    const amount = page.locator(".venue-card .amounts strong");
+    const amount = page.locator(".venue-card .amounts > strong");
     await expect(amount).toHaveText("99.98 USDT");
     if (!connected) {
       const route = page.getByRole("region", { name: "Selected DEX route" });
@@ -589,7 +589,7 @@ test("keeps unfunded provider prices visible until a funded refresh can simulate
   await expect(card).toContainText("Insufficient USDC balance.");
   await expect(card).not.toContainText("Connect wallet");
   await expect(page.locator("#sell-amount")).toHaveValue("100");
-  await expect(page.locator(".venue-card .amounts strong")).toHaveText("99.98 USDT");
+  await expect(page.locator(".venue-card .amounts > strong")).toHaveText("99.98 USDT");
   await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);
   await expect(card.getByText(/Estimated output value after gas/)).toHaveCount(0);
   await expect(page.locator(".quote-results")).toHaveAttribute("aria-busy", "false");
