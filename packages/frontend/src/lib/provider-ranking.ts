@@ -9,6 +9,7 @@ export function rankProviderQuotes(
 ) {
   const exactOut = mode === "exactOut";
   const labels = new Map<string, string>();
+  const groups: { simulated: boolean; quotes: Quote[] }[] = [];
   let bestProvider: string | undefined;
   for (const simulated of [true, false]) {
     const group = quotes.filter((quote) => (quote.simulation_status === "succeeded") === simulated);
@@ -24,7 +25,7 @@ export function rankProviderQuotes(
           conversion && quote.gas_cost_native !== null
             ? parseUnits(quote.gas_cost_native, conversion.native_decimals) * tokenUnit
             : 0n;
-        return { provider: quote.provider, value: raw * nativePerToken + (exactOut ? gas : -gas) };
+        return { quote, value: raw * nativePerToken + (exactOut ? gas : -gas) };
       })
       .sort((a, b) => {
         if (a.value === b.value) return 0;
@@ -32,7 +33,8 @@ export function rankProviderQuotes(
       });
     const [leader, second] = ranked;
     if (!leader) continue;
-    bestProvider ??= leader.provider;
+    bestProvider ??= leader.quote.provider;
+    groups.push({ simulated, quotes: simulated ? ranked.map(({ quote }) => quote) : group });
     for (const candidate of ranked) {
       let label = "Only route";
       if (second) {
@@ -44,12 +46,12 @@ export function rankProviderQuotes(
           const direction = first ? "ahead of" : "behind";
           label =
             reference.value === 0n
-              ? `Ranked ${direction} ${reference.provider}`
-              : `${formatPriceDifference(candidate.value, reference.value)} ${direction} ${reference.provider}`;
+              ? `Ranked ${direction} ${reference.quote.provider}`
+              : `${formatPriceDifference(candidate.value, reference.value)} ${direction} ${reference.quote.provider}`;
         }
       }
-      labels.set(candidate.provider, label);
+      labels.set(candidate.quote.provider, label);
     }
   }
-  return { bestProvider, labels };
+  return { bestProvider, groups, labels };
 }

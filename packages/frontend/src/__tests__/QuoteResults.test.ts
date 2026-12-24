@@ -339,6 +339,7 @@ describe("provider comparisons", () => {
       token_decimals: 6,
     };
     store.quotes = [
+      makeQuote({ provider: "curve", output_amount_raw: "100000000", gas_cost_native: "3" }),
       makeQuote({
         output_amount_raw: "99000000",
         gas_cost_native: "1",
@@ -346,7 +347,6 @@ describe("provider comparisons", () => {
         trade_value_native: "99",
         trade_value_usd: null,
       }),
-      makeQuote({ provider: "curve", output_amount_raw: "100000000", gas_cost_native: "3" }),
       makeQuote({
         provider: "velora",
         output_amount_raw: "110000000",
@@ -361,6 +361,12 @@ describe("provider comparisons", () => {
     const view = render(QuoteResults);
     await fireEvent.click(view.getByText(/Provider results and failures/));
     const card = (provider: string) => view.getByRole("article", { name: provider });
+    expect(view.getAllByRole("article")).toEqual([
+      card("0x"),
+      card("curve"),
+      card("velora"),
+      card("relay"),
+    ]);
     expect(within(card("0x")).getByRole("img", { name: "Best simulated route" })).toBeVisible();
     expect(card("0x")).toHaveTextContent("1.03% ahead of curve");
     expect(card("0x")).toHaveTextContent("Simulated output value: 99 ETH");
@@ -368,5 +374,19 @@ describe("provider comparisons", () => {
     expect(card("curve")).toHaveTextContent("1.02% behind 0x");
     expect(card("velora")).toHaveTextContent("<0.01% ahead of relay");
     expect(card("relay")).toHaveTextContent("<0.01% behind velora");
+  });
+  it("sorts simulated exact-output costs lowest first and preserves tied order", async () => {
+    store.mode = "exactOut";
+    store.recommendationBasis = "raw_amount";
+    store.quotes = [
+      makeQuote({ mode: "exactOut", provider: "curve", input_amount_raw: "101000000" }),
+      makeQuote({ mode: "exactOut", provider: "relay", input_amount_raw: "99000000" }),
+      makeQuote({ mode: "exactOut", input_amount_raw: "99000000" }),
+    ];
+    const view = render(QuoteResults);
+    await fireEvent.click(view.getByText(/Provider results and failures/));
+    expect(view.getAllByRole("article")).toEqual(
+      ["relay", "0x", "curve"].map((name) => view.getByRole("article", { name }))
+    );
   });
 });

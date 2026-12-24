@@ -183,11 +183,9 @@
       {#if !walletStore.isConnected && comparisonStore.quotes.some(isPreviewQuote)}
         <QuoteWalletButton label="Connect wallet to simulate routes" />
       {/if}
-      {#each [true, false] as verified}
-        {#if comparisonStore.quotes.some((quote) => (quote.simulation_status === "succeeded") === verified)}
-          <p>{verified ? "Simulated routes" : "Quotes without simulation"}</p>
-        {/if}
-        {#each comparisonStore.quotes.filter((quote) => (quote.simulation_status === "succeeded") === verified) as quote (quote.provider)}
+      {#each providerRanking.groups as { simulated, quotes } (simulated)}
+        <p>{simulated ? "Simulated routes" : "Quotes without simulation"}</p>
+        {#each quotes as quote (quote.provider)}
           {const surplusLabel = $derived(positiveSlippageLabel(quote.provider))}
           {const providerId = $derived(`${providerListId}-${encodeURIComponent(quote.provider)}`)}
           {const descriptionId = $derived(`${providerId}-surplus`)}
@@ -201,7 +199,7 @@
                 {#if best}
                   <span
                     role="img"
-                    aria-label={verified ? "Best simulated route" : "Best quoted price"}
+                    aria-label={simulated ? "Best simulated route" : "Best quoted price"}
                   >
                     ⭐
                   </span>
@@ -223,11 +221,11 @@
             <p class="provider-rank">{providerRanking.labels.get(quote.provider)}</p>
             <dl class="provider-amounts">
               <div>
-                <dt>{verified && quote.mode === "exactOut" ? "Simulated sell" : "Sell"}</dt>
+                <dt>{simulated && quote.mode === "exactOut" ? "Simulated sell" : "Sell"}</dt>
                 <dd>{quote.input_amount} {quote.from_symbol}</dd>
               </div>
               <div>
-                <dt>{verified && quote.mode === "exactIn" ? "Simulated buy" : "Buy"}</dt>
+                <dt>{simulated && quote.mode === "exactIn" ? "Simulated buy" : "Buy"}</dt>
                 <dd>{quote.output_amount} {quote.to_symbol}</dd>
               </div>
             </dl>

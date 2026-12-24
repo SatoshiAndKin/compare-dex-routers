@@ -204,6 +204,7 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
       await expect(page.locator(".quote-refresh-spinner")).toHaveCount(0);
     }
     if (approved) {
+      await expect(providers.getByRole("article").getByRole("heading")).toHaveText(["curve", "0x"]);
       const selected = providers.getByRole("article", { name: "curve" });
       await expect(selected.getByRole("img", { name: "Best simulated route" })).toBeVisible();
       await expect(selected).toContainText("Simulated output value:");
