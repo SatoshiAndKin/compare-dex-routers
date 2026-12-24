@@ -16,7 +16,7 @@
     "@sentry/svelte": "^11.28.0",
     "@walletconnect/ethereum-provider": "2.26.2",
     "openapi-fetch": "^0.17.0",
-    "svelte": "^5.62.0",
+    "svelte": "^5.63.0",
     "viem": "2.58.14"
   },
   "devDependencies": {

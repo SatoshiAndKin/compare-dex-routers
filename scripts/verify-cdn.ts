@@ -1,6 +1,13 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import swaggerPackage from "swagger-ui-dist/package.json" with { type: "json" };
 import { docsAssets, docsAssetUrl } from "../packages/api/src/docs-assets.js";
+
+if (swaggerPackage.version !== docsAssets.version) {
+  throw new Error(
+    `Swagger UI package ${swaggerPackage.version} does not match CDN pin ${docsAssets.version}. Update the version and SRI hashes in packages/api/src/docs-assets.ts together.`
+  );
+}
 
 async function download(url: string): Promise<Buffer> {
   const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });

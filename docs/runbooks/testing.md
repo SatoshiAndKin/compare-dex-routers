@@ -12,6 +12,9 @@ Run `pnpm run typecheck`, `pnpm run lint`, `pnpm run format:check`, `pnpm test`,
 `pnpm run dead-code`, `pnpm run duplicates`, and `pnpm run dead-flags`.
 `pnpm run verify:cdn` compares Swagger's pinned npm archive, CDN bytes, and
 committed SHA-384 hashes. It checks both CSS and JavaScript.
+Update the `swagger-ui-dist` package and the version and both hashes in
+`packages/api/src/docs-assets.ts` in the same PR. Routine Swagger UI upgrades
+use a manual PR so these pins stay in sync.
 
 For optional local checks, use `pnpm run lint:fix` or `pnpm run format`
 to apply fixes. Use `pnpm run test:coverage` for the coverage report.

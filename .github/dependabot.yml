@@ -13,6 +13,12 @@ updates:
     ignore:
       - dependency-name: typescript
         versions: [">=6.0.0"]
+      # Update the Swagger UI package, CDN pin, and SRI hashes together.
+      - dependency-name: swagger-ui-dist
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
     patterns:
       - '*'
     multi-ecosystem-group: weekly-dependencies
