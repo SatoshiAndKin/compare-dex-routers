@@ -334,8 +334,8 @@
     min-width: 4.5rem;
     min-height: 44px;
     padding: 0 0.375rem;
-    border: 0;
-    background: transparent;
+    border: 1px solid var(--accent);
+    background: var(--bg-muted);
     color: var(--accent);
     font: inherit;
     font-size: 0.8125rem;
@@ -344,7 +344,20 @@
     text-transform: none;
     cursor: pointer;
   }
+  .select-provider:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+  .select-provider[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--text-inverse);
+  }
+  .select-provider[aria-pressed="true"]:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
   .select-provider:disabled {
+    border-color: var(--border-light);
+    background: var(--bg-muted);
+    color: var(--text-muted);
     cursor: default;
   }
   .select-provider::after {
