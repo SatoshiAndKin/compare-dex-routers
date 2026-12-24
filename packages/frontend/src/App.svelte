@@ -259,6 +259,7 @@
   .header-actions {
     display: flex;
     align-items: center;
+    gap: var(--control-gap);
   }
 
   .github-link {
@@ -270,7 +271,7 @@
     padding: 0;
     background: transparent;
     color: var(--text, #000);
-    border: 0;
+    border: var(--control-border);
     cursor: pointer;
     flex-shrink: 0;
     text-decoration: none;
@@ -294,7 +295,7 @@
     padding: 0;
     background: transparent;
     color: var(--text, #000);
-    border: 0;
+    border: var(--control-border);
     cursor: pointer;
     flex-shrink: 0;
     font-size: 1.125rem;

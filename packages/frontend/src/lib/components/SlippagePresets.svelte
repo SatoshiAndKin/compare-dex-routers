@@ -145,7 +145,6 @@
     grid-template-columns: auto 6ch 44px;
     width: auto;
     padding-inline-start: var(--card-inset);
-    border: var(--panel-border) solid var(--border-light);
     background: var(--bg-muted);
     font: 500 0.9375rem/1.25 system-ui;
     text-transform: none;
@@ -180,7 +179,7 @@
   .slippage-btn {
     padding: 0.25rem 0.5rem;
     background: var(--bg-muted, #f0f0f0);
-    border: 1px solid var(--border-light);
+    border: var(--control-border);
     cursor: pointer;
     font-size: 0.85rem;
     font-family: inherit;
@@ -212,7 +211,7 @@
   .slippage-custom-input {
     width: 76px;
     padding: 0.25rem 0.5rem;
-    border: 1px solid var(--border-light);
+    border: var(--control-border);
     background: var(--bg-input, #fff);
     color: var(--text, #000);
     font-size: 0.85rem;

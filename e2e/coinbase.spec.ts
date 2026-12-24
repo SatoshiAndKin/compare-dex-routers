@@ -177,7 +177,7 @@ test("keeps venue headings and adjacent icon targets compact with a long warning
     if (!refresh || !info) throw new Error("Expected a refresh and an info button");
     expect(controls).toHaveLength(2);
     expect(refresh).toMatchObject({ width: 44, height: 44 });
-    expect(info).toEqual({ ...refresh, x: refresh.x + 44 });
+    expect(info).toEqual({ ...refresh, x: refresh.x + 48 });
     const age = header.getByRole("timer");
     await expect(header).toHaveCSS("height", "44px");
     await expect(age).toBeVisible();

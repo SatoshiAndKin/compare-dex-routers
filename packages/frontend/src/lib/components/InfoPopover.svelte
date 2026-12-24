@@ -101,7 +101,6 @@
     width: 44px;
     height: 44px;
     padding: 0;
-    border: 0;
     background: transparent;
     color: var(--text-muted);
   }

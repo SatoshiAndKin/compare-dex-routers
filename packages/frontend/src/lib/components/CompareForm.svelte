@@ -469,7 +469,7 @@
     place-items: center;
     width: 1.5rem;
     height: 1.5rem;
-    border: 1px solid var(--border-light);
+    border: var(--control-border);
     background: var(--bg-card);
   }
   .swap-tokens:focus {
@@ -485,7 +485,6 @@
   }
   button.balance-display {
     min-width: 0;
-    border: 0;
     background: transparent;
     padding: 0 0.375rem;
     text-align: right;
@@ -502,7 +501,7 @@
   .balance-shortcuts {
     display: flex;
     align-items: center;
-    gap: 0.125rem;
+    gap: var(--control-gap);
   }
   .balance-shortcuts {
     flex: none;
@@ -523,7 +522,7 @@
     padding: 0.25rem 0.5rem;
     background: transparent;
     color: var(--text);
-    border: 1px solid var(--border-light);
+    border: var(--control-border);
     cursor: pointer;
     font-size: 0.9375rem;
     font-weight: 600;

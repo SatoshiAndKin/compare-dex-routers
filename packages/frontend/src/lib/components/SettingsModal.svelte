@@ -621,7 +621,7 @@
 
   .modal-close {
     background: transparent;
-    border: none;
+    border: 1px solid currentColor;
     color: var(--bg, #fff);
     font-size: 1.5rem;
     cursor: pointer;
@@ -780,7 +780,6 @@
     grid-row: 1;
     min-inline-size: 44px;
     background: transparent;
-    border: none;
     color: var(--text-muted, #666);
     font-size: 0.875rem;
     padding: 0.25rem;
@@ -916,7 +915,6 @@
 
   .local-token-remove-btn {
     background: transparent;
-    border: none;
     color: var(--text-muted, #666);
     font-size: 0.875rem;
     padding: 0.25rem;
@@ -990,7 +988,7 @@
   }
 
   .flashbots-link:hover {
-    text-decoration: none;
+    color: var(--accent-hover);
   }
 
   .flashbots-link:focus {

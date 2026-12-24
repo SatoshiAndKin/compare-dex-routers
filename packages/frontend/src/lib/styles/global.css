@@ -72,6 +72,7 @@ html {
   --section-gap: 0.5rem;
   --card-inset: 0.75rem;
   --panel-border: 1px;
+  --control-border: 1px solid color-mix(in srgb, var(--text-muted) 60%, var(--bg-muted));
   font-size: 16px;
 }
 
@@ -318,7 +319,7 @@ input::placeholder {
   font-weight: 600;
 }
 .modal-link:hover {
-  text-decoration: none;
+  color: var(--accent-hover);
 }
 
 /* Chain-specific content */
@@ -674,7 +675,7 @@ button {
   font-weight: 600;
   padding: 0.625rem 1rem;
   cursor: pointer;
-  border: 2px solid var(--border);
+  border: var(--control-border);
   background: var(--bg-card);
   color: var(--text);
   text-transform: uppercase;
@@ -1310,7 +1311,7 @@ button:focus {
 }
 
 .accordion {
-  border: 1px solid var(--border-light);
+  border: var(--control-border);
   background: var(--bg-muted);
   overflow-wrap: anywhere;
 }
@@ -1344,7 +1345,7 @@ button:focus {
   flex-direction: column;
   gap: var(--section-gap);
   padding: var(--card-inset);
-  border-top: 1px solid var(--border-light);
+  border-top: var(--control-border);
 }
 
 /* Field Display */
@@ -1614,6 +1615,13 @@ select {
 }
 button {
   font-weight: 700;
+}
+a[href] {
+  text-decoration: underline;
+}
+a[href],
+button {
+  text-underline-offset: 0.15em;
 }
 button:focus-visible,
 a:focus-visible {

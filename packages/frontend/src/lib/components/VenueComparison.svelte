@@ -690,6 +690,7 @@
     position: relative;
     display: grid;
     grid-template: "title refresh info" minmax(44px, auto) / minmax(0, 1fr) 44px 44px;
+    column-gap: var(--control-gap);
     align-items: center;
   }
   .venue-heading > :global(.info-control) {
@@ -746,6 +747,7 @@
     grid-template-columns: 44px minmax(0, 1fr) 44px;
     align-items: center;
     margin-inline: calc(-1 * var(--card-inset));
+    margin-block-start: var(--control-gap);
     container-type: inline-size;
     text-align: center;
     font-variant-numeric: tabular-nums;

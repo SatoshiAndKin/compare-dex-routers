@@ -519,7 +519,7 @@ test("keeps precise input and output together through metadata and quote loading
     if (!infoIcon || !copyIcon) throw new Error("Missing token icons");
     if (side === "From")
       expect(copyIcon.x + copyIcon.width / 2).toBeCloseTo(infoIcon.x + infoIcon.width / 2, 0);
-    expect(chevron.x + chevron.width / 2).toBeCloseTo(infoIcon.x + infoIcon.width / 2 - 44, 0);
+    expect(chevron.x + chevron.width / 2).toBeCloseTo(infoIcon.x + infoIcon.width / 2 - 48, 0);
     const label = panel.locator(".selected-symbol");
     await expect(label).toHaveText(symbol);
     expect(

@@ -25,7 +25,6 @@
     height: 44px;
     padding: 0;
     background: transparent;
-    border: 0;
     color: var(--text, #000);
     cursor: pointer;
     font-size: 1.125rem;

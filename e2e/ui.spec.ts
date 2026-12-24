@@ -1,8 +1,33 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
 
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
+
+async function expectVisibleControls(page: Page) {
+  const controls = page.locator(
+    'button:visible, a[href]:visible, summary:visible, [role="option"]:visible, .token-input-field:visible, .amount-input:visible'
+  );
+  const unmarked = await controls.evaluateAll((elements) =>
+    elements.flatMap((element) => {
+      // Disclosures and the floating swap switch draw their boxes on the panel and icon.
+      const box = element.matches(".disclosure-summary")
+        ? element.parentElement
+        : element.matches(".swap-tokens")
+          ? element.firstElementChild
+          : element;
+      if (!box) throw new Error("Missing control box");
+      const style = getComputedStyle(box);
+      const bordered = ["top", "right", "bottom", "left"].every(
+        (side) => parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0
+      );
+      const outlined = parseFloat(style.outlineWidth) > 0 && style.outlineOffset.startsWith("-");
+      if (bordered || outlined || style.textDecorationLine.includes("underline")) return [];
+      return [element.getAttribute("aria-label") ?? element.textContent?.trim()];
+    })
+  );
+  expect(unmarked).toEqual([]);
+}
 
 test("uses one trailing chevron for pickers and disclosures", async ({ page }) => {
   await fixture(page, (comparison) => {
@@ -53,6 +78,7 @@ test("uses one trailing chevron for pickers and disclosures", async ({ page }) =
   await assertChevron(tokenPicker, false);
   await token.fill("eth");
   await expect(page.getByRole("option").first()).toBeVisible();
+  await expectVisibleControls(page);
   await assertChevron(tokenPicker, true);
   await token.press("Escape");
   await assertChevron(tokenPicker, false);
@@ -155,13 +181,19 @@ for (const theme of ["light", "dark"] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true
     );
+    await expectVisibleControls(page);
     await page.screenshot({ path: info.outputPath(`trade-${theme}.png`), fullPage: true });
+    await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Select wallet provider" })).toBeVisible();
+    await expectVisibleControls(page);
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Open settings" }).click();
     const settings = page.getByRole("dialog", { name: "Settings" });
     await expect(
       settings.getByText("Enabled lists update once per day while this page is open.")
     ).toBeVisible();
     await expect(settings.getByRole("button", { name: "Close settings" })).toBeFocused();
+    await expectVisibleControls(page);
     await page.keyboard.press("Shift+Tab");
     await expect(settings.getByRole("link", { name: "Read Flashbots Protect docs" })).toBeFocused();
     await page.keyboard.press("Tab");

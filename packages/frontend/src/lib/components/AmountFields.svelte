@@ -211,6 +211,7 @@
     position: relative;
     display: grid;
     grid-template-columns: 3.25rem minmax(0, 1fr);
+    row-gap: var(--control-gap);
     min-width: 0;
     padding: var(--control-gap) var(--card-inset);
     background: var(--bg-muted);
@@ -251,6 +252,7 @@
     grid-column: 1 / -1;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 44px;
+    column-gap: var(--control-gap);
     /* Keep the input padding inside the card inset so the amount aligns with its label. */
     margin-inline-start: calc(-1 * var(--card-inset));
   }
@@ -260,10 +262,16 @@
     width: 100%;
     padding: 0 var(--card-inset);
     border: 0;
+    outline: var(--control-border);
+    outline-offset: -1px;
     background: transparent;
     color: var(--text);
     font: 650 1.375rem/1.2 system-ui;
     font-variant-numeric: tabular-nums;
+  }
+  input.amount-input:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
   @media (max-width: 600px) {
     .amount-input-row input.amount-input {
@@ -291,7 +299,6 @@
   .mode-btn {
     padding: 0.25rem 0.375rem;
     background: var(--bg-card);
-    border: 0;
     cursor: pointer;
     font-size: 0.9375rem;
     font-weight: 600;

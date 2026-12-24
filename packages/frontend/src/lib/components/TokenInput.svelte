@@ -576,7 +576,6 @@
     padding: 0;
     color: var(--text-muted);
     background: transparent;
-    border: none;
     cursor: pointer;
   }
   .copy-address-button:hover {
@@ -618,6 +617,7 @@
     position: static;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 44px;
+    column-gap: var(--control-gap);
     width: 100%;
     min-height: 44px;
   }
@@ -627,7 +627,10 @@
     align-items: center;
     min-width: 0;
     margin: 0;
-    padding: 0;
+    padding-inline-start: var(--control-gap);
+    outline: var(--control-border);
+    outline-offset: -1px;
+    cursor: pointer;
     font: inherit;
     letter-spacing: inherit;
     text-transform: none;
@@ -707,7 +710,6 @@
     min-width: 44px;
     height: 44px;
     padding: 0;
-    border: none;
     border-radius: 0;
     background: transparent;
     color: var(--text, #000);

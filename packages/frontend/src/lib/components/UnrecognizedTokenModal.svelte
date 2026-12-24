@@ -202,7 +202,6 @@
 
   .modal-close {
     background: none;
-    border: none;
     font-size: 1.5rem;
     cursor: pointer;
     padding: 0 0.25rem;

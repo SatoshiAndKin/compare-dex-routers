@@ -294,8 +294,7 @@
     font: inherit;
     color: var(--text);
     background: var(--bg-card);
-    border: 0;
-    border-bottom: 1px solid var(--border-light);
+    border: var(--control-border);
     padding: 0.5rem;
     cursor: pointer;
   }

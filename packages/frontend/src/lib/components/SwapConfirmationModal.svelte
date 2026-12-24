@@ -261,7 +261,6 @@
 
   .close-btn {
     background: none;
-    border: none;
     font-size: 1.5rem;
     cursor: pointer;
     padding: 0.1rem 0.4rem;

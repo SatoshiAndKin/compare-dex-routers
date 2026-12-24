@@ -154,7 +154,7 @@
     gap: var(--control-gap);
     padding: 0.5rem 15px 0.5rem var(--card-inset);
     background: var(--bg-muted);
-    border: 1px solid var(--border-light);
+    border: var(--control-border);
     cursor: pointer;
     font: inherit;
     font-size: 0.9375rem;
@@ -183,7 +183,7 @@
     width: 100%;
     min-height: 44px;
     padding: 0.4rem 0.5rem;
-    border: 1px solid var(--border-light);
+    border: var(--control-border);
     background: var(--bg-input, #fff);
     color: var(--text, #000);
     font: inherit;

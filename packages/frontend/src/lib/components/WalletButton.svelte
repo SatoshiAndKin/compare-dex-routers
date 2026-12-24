@@ -164,7 +164,7 @@
     font-weight: 600;
     font-family: inherit;
     cursor: pointer;
-    border: 0;
+    border-color: var(--accent);
     background: var(--accent, #0055ff);
     color: var(--text-inverse, #fff);
     transition: background 0.1s;
@@ -198,7 +198,6 @@
     line-height: 1;
     cursor: pointer;
     background: transparent;
-    border: 0;
     color: var(--text-muted, #666);
     transition: background 0.1s;
   }
