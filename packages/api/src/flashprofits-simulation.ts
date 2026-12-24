@@ -211,7 +211,6 @@ function checkTradeAmounts(args: {
   inputAmount: bigint;
   outputAmount: bigint;
   nativeExecutionCost: bigint;
-  strictOutput?: boolean;
   allowNativeRefund?: boolean;
 }) {
   const { amounts, wallet, swap, inputAmount, outputAmount, nativeExecutionCost } = args;
@@ -236,7 +235,7 @@ function checkTradeAmounts(args: {
     sent > maximum ||
     (swap.mode === "exactIn" && sent < inputAmount) ||
     received <= 0n ||
-    (args.strictOutput ? received !== minimum : received < minimum)
+    received < minimum
   )
     throw new Error("Simulated trade amounts differ from the request");
   return { sent, received };
@@ -251,7 +250,6 @@ export async function simulateFlashprofitsTrade(args: {
   nativeExecutionCost: bigint;
   assets: Address[];
   approvals: Pair[];
-  strictOutput?: boolean;
   venueDirect?: boolean;
   allowIntermediateRefunds?: boolean;
   setup?: ReadonlyArray<{ to: Address; data: Hex }>;
@@ -417,7 +415,6 @@ export async function simulateFlashprofitsTrade(args: {
     inputAmount,
     outputAmount,
     nativeExecutionCost,
-    strictOutput: args.strictOutput,
     allowNativeRefund: refundOnly.has(gasPayer),
   });
   const effects = keccak256(

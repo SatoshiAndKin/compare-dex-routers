@@ -15,8 +15,7 @@ function fixture({
   received = 30n,
   loggedReceived = 30n,
   spent = 10n,
-  strictOutput = false,
-  targetOutput = strictOutput,
+  targetOutput = false,
   extraApproval = false,
   logsAvailable = true,
   plannedAllowance,
@@ -33,7 +32,6 @@ function fixture({
   received?: bigint;
   loggedReceived?: bigint;
   spent?: bigint;
-  strictOutput?: boolean;
   targetOutput?: boolean;
   extraApproval?: boolean;
   logsAvailable?: boolean;
@@ -216,7 +214,6 @@ function fixture({
     venueDirect: coldCap !== undefined,
     inputAmount: coldCap ?? 10n,
     outputAmount: 30n,
-    strictOutput,
     nativeExecutionCost: 0n,
     assets: intermediateDelta === undefined ? [input, output] : [input, intermediate, output],
     allowIntermediateRefunds,
@@ -351,19 +348,9 @@ describe("Flashprofits wallet simulation", () => {
   );
 
   it("accepts exact receipt at the maximum spend", async () => {
-    await expect(fixture({ strictOutput: true }).simulation).resolves.toMatchObject({
+    await expect(fixture({ targetOutput: true }).simulation).resolves.toMatchObject({
       received: 30n,
     });
-  });
-
-  it.each([
-    { loggedReceived: 29n, received: 29n },
-    { loggedReceived: 31n, received: 31n },
-    { spent: 11n },
-  ])("rejects an exact-output amount or spend mismatch %o", async (options) => {
-    await expect(fixture({ strictOutput: true, ...options }).simulation).rejects.toThrow(
-      "Simulated trade amounts differ from the request"
-    );
   });
 
   it.each([
