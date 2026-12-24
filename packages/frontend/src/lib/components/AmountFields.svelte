@@ -94,8 +94,9 @@
         type="button"
         onclick={() => setMode("exactIn")}
         aria-pressed={isExactIn}
+        title="Recommended"
       >
-        Exact Input
+        <span aria-hidden="true">⭐</span> Exact Input
       </button>
       <button
         class={["trade-button mode-btn", { active: !isExactIn }]}
@@ -290,6 +291,10 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(max-content, 1fr));
     gap: var(--section-gap);
+  }
+
+  .mode-btn span {
+    font-size: 0.75rem;
   }
 
   @media (max-width: 375px) {

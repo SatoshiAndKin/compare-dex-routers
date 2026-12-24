@@ -553,6 +553,9 @@ for (const mode of ["exactIn", "exactOut"] as const) {
       name: mode === "exactIn" ? "Exact Input" : "Exact Output",
       exact: true,
     });
+    const exactInput = page.getByRole("button", { name: "Exact Input", exact: true });
+    await expect(exactInput).toHaveAccessibleDescription("Recommended");
+    await expect(exactInput.getByText("⭐")).toBeVisible();
     await expect(exact).toHaveValue(mode === "exactIn" ? sellAmount : buyAmount);
     await expect(quoted).toContainText(mode === "exactIn" ? buyAmount : sellAmount);
     const compare = page.getByRole("button", { name: "Compare Quotes", exact: true });
