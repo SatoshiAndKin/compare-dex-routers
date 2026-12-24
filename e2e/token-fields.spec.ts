@@ -596,33 +596,38 @@ for (const mode of ["exactIn", "exactOut"] as const) {
   });
 }
 
-test("keeps fields and amounts fixed when addresses appear and clear", async ({ page }, info) => {
-  await fixture(page);
-  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}`);
-  const from = page.getByRole("combobox", { name: "From token", exact: true });
-  const to = page.getByRole("combobox", { name: "To token", exact: true });
-  await expect(from).toHaveValue("USDC");
-  await expect(to).toHaveValue("USDT");
-  await page.evaluate(() => document.fonts.ready);
-
-  const positions = () =>
-    page.locator(".compare-form").evaluate((form) =>
-      [
-        ...form.querySelectorAll(
-          ".amount-fields, .mode-toggle-row, .amount-group, .swap-seam > button"
-        ),
-      ].map((element) => {
-        const rect = element.getBoundingClientRect();
-        return { top: rect.top + window.scrollY, height: rect.height };
-      })
-    );
-  const viewport = page.viewportSize();
-  if (!viewport) throw new Error("The address layout check requires a viewport");
-  for (const width of viewport.width <= 600 ? [viewport.width, 320] : [viewport.width]) {
+for (const narrow of [false, true]) {
+  test(`keeps fields and amounts fixed when addresses appear and clear at ${narrow ? "320px" : "the default viewport"}`, async ({
+    page,
+    isMobile,
+  }, info) => {
+    test.skip(narrow && !isMobile, "The narrow viewport covers mobile WebKit");
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("The address layout check requires a viewport");
+    const width = narrow ? 320 : viewport.width;
     await page.setViewportSize({ width, height: viewport.height });
-    await from.click();
+    await fixture(page);
+    await page.goto(`/?chainId=1&from=${FROM}&to=${TO}`);
+    const from = page.getByRole("combobox", { name: "From token", exact: true });
+    const to = page.getByRole("combobox", { name: "To token", exact: true });
+    await expect(from).toHaveValue("USDC");
+    await expect(to).toHaveValue("USDT");
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+
+    const positions = () =>
+      page.locator(".compare-form").evaluate((form) =>
+        [
+          ...form.querySelectorAll(
+            ".amount-fields, .mode-toggle-row, .amount-group, .swap-seam > button"
+          ),
+        ].map((element) => {
+          const rect = element.getBoundingClientRect();
+          return { top: rect.top + window.scrollY, height: rect.height };
+        })
+      );
     await from.press("Backspace");
-    await to.click();
     await to.press("Backspace");
     await expect(from).toHaveValue("");
     await expect(to).toHaveValue("");
@@ -640,17 +645,11 @@ test("keeps fields and amounts fixed when addresses appear and clear", async ({ 
       expect(await positions()).toEqual(empty);
     }
     await page.screenshot({ path: info.outputPath(`selected-addresses-${width}.png`) });
-    await from.click();
     await from.press("Backspace");
+    await expect(from).toHaveValue("");
     expect(await positions()).toEqual(empty);
-    await to.click();
     await to.press("Backspace");
+    await expect(to).toHaveValue("");
     expect(await positions()).toEqual(empty);
-
-    // Restore both fields before checking the next viewport.
-    await from.fill("USDC");
-    await page.getByRole("option").filter({ hasText: FROM }).click();
-    await to.fill("USDT");
-    await page.getByRole("option").filter({ hasText: TO }).click();
-  }
-});
+  });
+}
