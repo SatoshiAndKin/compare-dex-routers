@@ -110,7 +110,7 @@
   </div>
 
   <div class="token-pair">
-    <div class="amount-group" bind:this={sellField} class:active={isExactIn}>
+    <div class="amount-group" bind:this={sellField}>
       <div class="amount-heading">
         <span class="amount-label">{conversion ? "Send" : "Sell"}</span>
       </div>
@@ -145,7 +145,7 @@
       </div>
     {/if}
 
-    <div class="amount-group" bind:this={buyField} class:active={!isExactIn}>
+    <div class="amount-group" bind:this={buyField}>
       <div class="amount-heading">
         <span class="amount-label">{conversion ? "Receive" : "Buy"}</span>
       </div>
@@ -211,20 +211,18 @@
     position: relative;
     display: grid;
     grid-template-columns: 3.25rem minmax(0, 1fr);
-    row-gap: var(--control-gap);
+    row-gap: var(--section-gap);
     min-width: 0;
-    padding: var(--control-gap) var(--card-inset);
-    background: var(--bg-muted);
+    padding: var(--section-gap) var(--card-inset);
+    background: var(--panel-bg);
     border: var(--panel-border) solid var(--border-light);
-  }
-  .amount-group.active {
-    border-color: var(--border);
   }
   .amount-heading {
     display: flex;
     flex-direction: column;
     justify-content: center;
     min-height: 44px;
+    padding-inline-start: var(--section-gap);
   }
   .amount-group > :global(.balance-display),
   .amount-group > :global(.balance-actions) {
@@ -253,24 +251,22 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) 44px;
     column-gap: var(--control-gap);
-    /* Keep the input padding inside the card inset so the amount aligns with its label. */
-    margin-inline-start: calc(-1 * var(--card-inset));
   }
 
   input.amount-input {
     min-width: 0;
     width: 100%;
-    padding: 0 var(--card-inset);
+    padding: 0 var(--section-gap);
     border: 0;
-    outline: var(--control-border);
+    outline: var(--input-border);
     outline-offset: -1px;
-    background: transparent;
+    background: var(--bg-input);
     color: var(--text);
     font: 650 1.375rem/1.2 system-ui;
     font-variant-numeric: tabular-nums;
   }
   input.amount-input:focus {
-    outline: 2px solid var(--accent);
+    outline-width: 2px;
     outline-offset: -2px;
   }
   @media (max-width: 600px) {

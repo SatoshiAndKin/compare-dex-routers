@@ -7,7 +7,7 @@
 </script>
 
 <button
-  class="theme-toggle"
+  class="theme-toggle icon-button"
   type="button"
   onclick={() => themeStore.cycle()}
   aria-label={themeStore.ariaLabel}

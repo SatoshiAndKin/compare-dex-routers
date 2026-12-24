@@ -77,7 +77,7 @@
 </script>
 
 <div class="slippage-presets">
-  <InfoPopover label="Edit slippage" hover={false}>
+  <InfoPopover label="Edit slippage" hover={false} iconOnly={false}>
     {#snippet icon()}
       <span>Max slippage</span>
       <span class="slippage-value">{(formStore.slippageBps / 100).toFixed(2)}%</span>
@@ -214,7 +214,7 @@
   .slippage-custom-input {
     width: 76px;
     padding: 0.25rem 0.5rem;
-    border: var(--control-border);
+    border: var(--input-border);
     background: var(--bg-input, #fff);
     color: var(--text, #000);
     font-size: 0.85rem;

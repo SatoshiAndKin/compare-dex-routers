@@ -699,17 +699,14 @@
     min-width: 0;
     border: var(--panel-border) solid var(--border-light);
     padding: var(--section-gap) var(--card-inset);
-    background: var(--bg-muted);
+    background: var(--panel-bg);
     overflow-wrap: anywhere;
   }
   .venue-heading {
     margin-inline-end: calc(-1 * var(--card-inset));
-  }
-  .venue-heading {
     position: relative;
     display: grid;
     grid-template: "title refresh info" minmax(44px, auto) / minmax(0, 1fr) 44px 44px;
-    column-gap: var(--control-gap);
     align-items: center;
   }
   .venue-heading > :global(.info-control) {
@@ -766,7 +763,6 @@
     grid-template-columns: 44px minmax(0, 1fr) 44px;
     align-items: center;
     margin-inline: calc(-1 * var(--card-inset));
-    margin-block-start: var(--control-gap);
     container-type: inline-size;
     text-align: center;
     font-variant-numeric: tabular-nums;
@@ -805,7 +801,7 @@
   }
   .quote-rates {
     display: grid;
-    margin-block: var(--control-gap);
+    margin-block-start: var(--control-gap);
     font-size: 0.9375rem;
     line-height: 1.5;
     text-align: center;

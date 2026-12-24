@@ -24,6 +24,7 @@
 
 <div class="hop-limit">
   <button
+    class="icon-button"
     type="button"
     aria-label="Decrease hop limit"
     disabled={current <= MIN_QUOTE_HOPS}
@@ -61,6 +62,7 @@
     }}
   />
   <button
+    class="icon-button"
     type="button"
     aria-label="Increase hop limit"
     disabled={current >= MAX_QUOTE_HOPS}
@@ -91,11 +93,18 @@
   button,
   input[type="text"] {
     padding: 0;
-    border: 2px solid var(--border);
-    background: var(--bg-input);
+    background: transparent;
     color: var(--text);
     font-size: 1rem;
     text-align: center;
+  }
+
+  input[type="text"] {
+    border: var(--input-border);
+    background: var(--bg-input);
+  }
+  button {
+    font-size: 1.375rem;
   }
 
   button,

@@ -20,7 +20,7 @@
 
 <button
   type="button"
-  class="amount-copy"
+  class="amount-copy icon-button"
   aria-label={label}
   title={status || label}
   disabled={!value}

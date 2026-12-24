@@ -422,7 +422,7 @@
   {#snippet clearButton()}
     <button
       type="button"
-      class="clear-token-button"
+      class="clear-token-button icon-button"
       aria-label={type === "from" ? "Clear from token" : "Clear to token"}
       onmousedown={handleClearMousedown}
       onclick={clearToken}
@@ -441,7 +441,7 @@
           <span class="selected-token-address">{currentToken.address}</span>
           <button
             type="button"
-            class="copy-address-button"
+            class="copy-address-button icon-button"
             aria-label={`Copy ${type} token address`}
             title={copied ? "Copied" : copyFailed ? "Retry copy" : "Copy address"}
             onclick={copyAddress}
@@ -627,8 +627,9 @@
     align-items: center;
     min-width: 0;
     margin: 0;
-    padding-inline-start: var(--control-gap);
-    outline: var(--control-border);
+    padding-inline-start: var(--section-gap);
+    background: var(--bg-input);
+    outline: var(--input-border);
     outline-offset: -1px;
     cursor: pointer;
     font: inherit;

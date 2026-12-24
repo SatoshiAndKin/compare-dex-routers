@@ -65,7 +65,7 @@
     </div>
     <button
       type="button"
-      class="disconnect-btn"
+      class="disconnect-btn icon-button"
       onclick={() => walletStore.disconnect()}
       aria-label="Disconnect"
       title="Disconnect"

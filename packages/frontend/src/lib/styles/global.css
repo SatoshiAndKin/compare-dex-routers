@@ -5,8 +5,9 @@
   --bg-card: #fffdf8;
   --bg-hover: #e7eafa;
   --bg-muted: #eeedf7;
-  --bg-input: #ffffff;
+  --bg-input: #f5f8ff;
   --bg-secondary: var(--bg-muted);
+  --panel-bg: var(--bg-card);
   --text: #17233e;
   --text-muted: #4d5670;
   --text-inverse: #ffffff;
@@ -39,6 +40,7 @@
   --bg-hover: #243453;
   --bg-muted: #1a2644;
   --bg-input: #0d1630;
+  --panel-bg: var(--bg-muted);
   --text: #f8f4e8;
   --text-muted: #b8c6df;
   --text-inverse: #091329;
@@ -72,6 +74,7 @@ html {
   --section-gap: 0.5rem;
   --card-inset: 0.75rem;
   --panel-border: 1px;
+  --input-border: 1px solid var(--border);
   --control-border: 1px solid color-mix(in srgb, var(--text-muted) 60%, var(--bg-muted));
   font-size: 16px;
 }
@@ -139,7 +142,7 @@ select {
   font-size: 0.875rem;
   background: var(--bg-input);
   color: var(--text);
-  border: 2px solid var(--border);
+  border: var(--input-border);
 }
 input:focus,
 select:focus {
@@ -1311,8 +1314,8 @@ button:focus {
 }
 
 .accordion {
-  border: var(--control-border);
-  background: var(--bg-muted);
+  border: var(--panel-border) solid var(--border-light);
+  background: var(--panel-bg);
   overflow-wrap: anywhere;
 }
 
@@ -1345,7 +1348,7 @@ button:focus {
   flex-direction: column;
   gap: var(--section-gap);
   padding: var(--card-inset);
-  border-top: var(--control-border);
+  border-top: var(--panel-border) solid var(--border-light);
 }
 
 /* Field Display */
@@ -1622,6 +1625,9 @@ a[href] {
 a[href],
 button {
   text-underline-offset: 0.15em;
+}
+.icon-button {
+  border: 0;
 }
 button:focus-visible,
 a:focus-visible {

@@ -164,7 +164,7 @@
         href="https://github.com/SatoshiAndKin/compare-dex-routers"
         target="_blank"
         rel="noopener noreferrer"
-        class="github-link"
+        class="github-link icon-button"
         title="View on GitHub"
         aria-label="View on GitHub"
       >
@@ -176,7 +176,7 @@
       </a>
       <button
         type="button"
-        class="settings-btn"
+        class="settings-btn icon-button"
         aria-label="Open settings"
         aria-expanded={settingsStore.isSettingsOpen}
         onclick={() => settingsStore.openSettings()}
@@ -271,7 +271,6 @@
     padding: 0;
     background: transparent;
     color: var(--text, #000);
-    border: var(--control-border);
     cursor: pointer;
     flex-shrink: 0;
     text-decoration: none;
@@ -295,7 +294,6 @@
     padding: 0;
     background: transparent;
     color: var(--text, #000);
-    border: var(--control-border);
     cursor: pointer;
     flex-shrink: 0;
     font-size: 1.125rem;

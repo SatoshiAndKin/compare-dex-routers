@@ -50,9 +50,20 @@ test("contains focused inputs in the trade form, dropdown, and settings", async 
   await fixture(page);
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=1`);
 
-  await expectFocusWithin(page.locator("#sell-amount"), ".amount-group");
+  const checkInset = async (field: Locator) => {
+    const gap = await field.evaluate((input) => {
+      const panel = input.closest(".amount-group");
+      if (!panel) throw new Error("Missing amount panel");
+      const style = getComputedStyle(panel);
+      const inset = parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth);
+      return input.getBoundingClientRect().left - panel.getBoundingClientRect().left - inset;
+    });
+    expect(gap).toBeCloseTo(0, 0);
+    await expectFocusWithin(field, ".amount-group");
+  };
+  await checkInset(page.locator("#sell-amount"));
   await page.getByRole("button", { name: "Exact Output" }).click();
-  await expectFocusWithin(page.locator("#receive-amount"), ".amount-group");
+  await checkInset(page.locator("#receive-amount"));
   await page.getByRole("button", { name: "Exact Input" }).click();
   for (const name of ["From token", "To token"]) {
     await expectFocusWithin(
@@ -471,8 +482,8 @@ test("keeps precise input and output together through metadata and quote loading
   const sellInput = await sell.boundingBox();
   const buyPicker = await buyPanel.getByRole("combobox", { name: "To token" }).boundingBox();
   if (!sellInput || !buyPicker) throw new Error("Missing controls beside the switch");
-  expect(sellInput.y + sellInput.height).toBeCloseTo(sellBox.y + sellBox.height - 5, 0);
-  expect(buyPicker.y).toBeCloseTo(buyBox.y + 5, 0);
+  expect(sellInput.y + sellInput.height).toBeCloseTo(sellBox.y + sellBox.height - 9, 0);
+  expect(buyPicker.y).toBeCloseTo(buyBox.y + 9, 0);
   const routeInfo = page.getByRole("button", { name: "Selected route details" });
   await expect(routeInfo).toBeVisible();
   const infoBounds = await routeInfo.boundingBox();

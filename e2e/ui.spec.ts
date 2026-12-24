@@ -10,12 +10,12 @@ async function expectVisibleControls(page: Page) {
   );
   const unmarked = await controls.evaluateAll((elements) =>
     elements.flatMap((element) => {
-      // Disclosures and the floating swap switch draw their boxes on the panel and icon.
-      const box = element.matches(".disclosure-summary")
-        ? element.parentElement
-        : element.matches(".swap-tokens")
-          ? element.firstElementChild
-          : element;
+      if (element.matches(".icon-button")) {
+        return getComputedStyle(element).borderWidth === "0px"
+          ? []
+          : [element.getAttribute("aria-label")];
+      }
+      const box = element.matches(".disclosure-summary") ? element.parentElement : element;
       if (!box) throw new Error("Missing control box");
       const style = getComputedStyle(box);
       const bordered = ["top", "right", "bottom", "left"].every(
@@ -182,6 +182,14 @@ for (const theme of ["light", "dark"] as const) {
       true
     );
     await expectVisibleControls(page);
+    const input = page.locator("#sell-amount");
+    const panel = page.locator(".amount-group").first();
+    const background = await panel.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const border = await panel.evaluate((el) => getComputedStyle(el).borderColor);
+    for (const field of [input, panel.locator(".token-input-field")]) {
+      await expect(field).not.toHaveCSS("background-color", background);
+      await expect(field).not.toHaveCSS("outline-color", border);
+    }
     await page.screenshot({ path: info.outputPath(`trade-${theme}.png`), fullPage: true });
     await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Select wallet provider" })).toBeVisible();

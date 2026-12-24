@@ -98,7 +98,12 @@
     >
       <div class="modal-header">
         <h2 id="swap-modal-title" class="modal-title">Confirm Swap</h2>
-        <button type="button" class="close-btn" onclick={handleCancel} aria-label="Cancel swap">
+        <button
+          type="button"
+          class="close-btn icon-button"
+          onclick={handleCancel}
+          aria-label="Cancel swap"
+        >
           ×
         </button>
       </div>

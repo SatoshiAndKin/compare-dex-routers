@@ -364,7 +364,7 @@
     {#snippet reverse(reverseTrade)}
       <button
         type="button"
-        class="swap-tokens"
+        class="swap-tokens icon-button"
         aria-label="Swap tokens"
         title="Swap tokens"
         disabled={!formStore.fromToken ||
@@ -456,12 +456,11 @@
     width: var(--swap-switch-size);
     height: var(--swap-switch-size);
     padding: 0;
-    font-size: 1.125rem;
+    font-size: 1.375rem;
     line-height: 1;
     letter-spacing: 0;
-    border: 0;
     background: transparent;
-    color: var(--text-muted);
+    color: var(--accent);
   }
   /* The visible button fits between the text lines inside the larger tap target. */
   .swap-tokens span {
@@ -469,8 +468,7 @@
     place-items: center;
     width: 1.5rem;
     height: 1.5rem;
-    border: var(--control-border);
-    background: var(--bg-card);
+    background: var(--bg);
   }
   .swap-tokens:focus {
     outline: none;

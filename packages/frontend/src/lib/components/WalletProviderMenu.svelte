@@ -162,7 +162,12 @@
     >
       <div class="modal-header">
         <h2 class="modal-title">Connect Wallet</h2>
-        <button type="button" class="close-btn" onclick={closeMenu} aria-label="Close wallet menu">
+        <button
+          type="button"
+          class="close-btn icon-button"
+          onclick={closeMenu}
+          aria-label="Close wallet menu"
+        >
           ×
         </button>
       </div>

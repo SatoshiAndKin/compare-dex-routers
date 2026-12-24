@@ -5,12 +5,14 @@
     label,
     children,
     icon,
+    iconOnly = true,
     hover = true,
     wide = false,
   }: {
     label: string;
     children: Snippet<[() => void]>;
     icon?: Snippet;
+    iconOnly?: boolean;
     hover?: boolean;
     wide?: boolean;
   } = $props();
@@ -68,7 +70,7 @@
 >
   <button
     type="button"
-    class="info-trigger"
+    class={["info-trigger", iconOnly && "icon-button"]}
     bind:this={trigger}
     aria-label={label}
     aria-expanded={open}
