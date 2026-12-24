@@ -613,3 +613,52 @@ it.each(["0x04", "0x03"])(
     }
   }
 );
+
+it("deploys the shared interpreter once when both wallet and route require it", async () => {
+  const interpreter = {
+    to: input,
+    data: "0x01",
+    contract: {
+      kind: "shared",
+      address: venue,
+      label: "interpreter",
+      code_hash: oldHead,
+      deployer_code_hash: oldHead,
+    },
+  } as const;
+  const helper = {
+    ...interpreter,
+    data: "0x02",
+    contract: { ...interpreter.contract, address: output, label: "callback" },
+  } as const;
+  mockQuote({
+    execution: {
+      account: proxy,
+      plan: "0x04",
+      nativeExecutionCost: "0",
+      approvals: [],
+      requiredContracts: [venue, output],
+    },
+  });
+  vi.mocked(flashprofitsWallet).mockResolvedValue({
+    kind: "setup",
+    action: interpreter,
+    planned: {
+      wallet: { kind: "executor", account: proxy, interpreter: venue },
+      steps: [interpreter],
+    },
+  });
+  vi.mocked(flashprofitsRouteSetups).mockResolvedValue([{ ...interpreter }, helper]);
+  vi.mocked(simulateFlashprofitsTrade).mockResolvedValue(simulation);
+  const [result] = await fetchFlashprofitsPrices(
+    "https://flashprofits.example",
+    request,
+    undefined,
+    directClient() as unknown as PublicClient
+  );
+  expect(result).toMatchObject({ wallet_setup: interpreter });
+  expect(vi.mocked(simulateFlashprofitsTrade).mock.calls[0]?.[0].setup).toEqual([
+    { to: input, data: interpreter.data },
+    { to: input, data: helper.data },
+  ]);
+});
