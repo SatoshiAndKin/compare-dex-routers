@@ -43,8 +43,15 @@ test("approval retains its provider through refresh, then cancellation follows t
   await page.locator("details.provider-list summary").click();
   await page.getByRole("button", { name: "Select 0x" }).click();
   const dex = page.getByRole("region", { name: "DEX router quotes" });
-  await expect(dex.locator(".selected-price")).toContainText("Selected 0x");
-  await expect(dex.locator(".selected-price")).toContainText("99.95 USDT");
+  await expect(dex.getByRole("heading")).toHaveText("0x");
+  await expect(dex.getByRole("heading").getByRole("img")).toHaveCount(0);
+  await expect(dex.locator(".amounts > strong")).toHaveText("99.95 USDT");
+  await expect(dex.locator(".selected-price")).toHaveCount(0);
+  await expect(dex.locator(".price-difference")).toContainText("less value vs curve");
+  await expect(dex.getByRole("group", { name: "DEX average trade price" })).toContainText(
+    "1 USDC = 0.9995 USDT"
+  );
+  await expect(dex.getByRole("button", { name: "0x: may keep positive slippage" })).toBeVisible();
   const info = dex.getByRole("button", { name: "About DEX prices and route details" });
   await info.click();
   await expect(dex.getByRole("link", { name: ROUTER })).toHaveAttribute(
@@ -67,7 +74,8 @@ test("approval retains its provider through refresh, then cancellation follows t
   await expect(page.getByRole("button", { name: "Select curve" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
-  await expect(page.locator(".selected-price")).toHaveCount(0);
+  await expect(dex.getByRole("heading")).toContainText("curve");
+  await expect(dex.getByRole("heading").getByRole("img")).toBeVisible();
 });
 
 test("a worse refreshed DeFiLlama price warns before the wallet receives the swap", async ({

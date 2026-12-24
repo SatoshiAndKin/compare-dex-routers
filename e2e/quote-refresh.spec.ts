@@ -24,6 +24,23 @@ for (const [mode, provider, amount] of [
       "aria-pressed",
       "true"
     );
+    const other = provider === "curve" ? "0x" : "curve";
+    await page.getByRole("button", { name: `Select ${other}` }).click();
+    await expect(dex.getByRole("heading")).toHaveText(other);
+    await expect(dex.getByRole("heading").getByRole("img")).toHaveCount(0);
+    await expect(dex.locator(".amounts > strong")).toHaveText(
+      mode === "exactIn" ? "99.95 USDT" : "99.98 USDC"
+    );
+    await expect(dex.locator(".price-difference")).toContainText(
+      `${mode === "exactIn" ? "less value" : "higher cost"} vs ${provider}`
+    );
+    await expect(dex.locator(".selected-price")).toHaveCount(0);
+    await expect(
+      page.getByRole("article", { name: provider }).getByRole("img", { name: "Best quoted price" })
+    ).toBeVisible();
+    await dex.getByRole("button", { name: "Show best quoted price" }).click();
+    await expect(dex.getByRole("heading")).toContainText(provider);
+    await expect(dex.getByRole("heading").getByRole("img")).toBeVisible();
   });
 }
 

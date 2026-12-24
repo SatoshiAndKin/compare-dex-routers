@@ -405,8 +405,10 @@ The DEX age uses the displayed quote's pricing block timestamp. When the provide
 omits its pricing block, the API uses the chain head observed when the comparison
 started. If a block lookup fails, the age uses the time the browser requested
 that quote. The display age is informational.
-The DEX card shows trade actions for the selected route. It shows the selected
-router and amount beside those actions when they differ from the best price.
+The DEX card shows trade actions for the selected route. A manual selection or
+active wallet workflow sets the displayed router, price, rates, gas and quote age.
+The star stays with the best price. The card compares a lower-ranked choice
+with the best available quote.
 The info button shows the selected route, simulation status, gas costs and
 approval details. It links available token, pool and contract addresses to
 the explorer for the quote chain. The server

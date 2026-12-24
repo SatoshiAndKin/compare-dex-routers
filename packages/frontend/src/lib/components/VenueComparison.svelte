@@ -21,6 +21,7 @@
     params,
     quotes,
     recommendation,
+    selectedProvider,
     gasAdjustedRate,
     nativePriceUsd,
     dexRefreshDisabled = false,
@@ -38,6 +39,7 @@
     params: CompareParams | null;
     quotes: Quote[];
     recommendation?: string | null;
+    selectedProvider?: string | null;
     gasAdjustedRate?: QuoteResponse["gas_adjusted_rate"];
     nativePriceUsd?: string;
     dexRefreshDisabled?: boolean;
@@ -84,7 +86,7 @@
   }
 
   async function reviewDex(): Promise<void> {
-    if (!bestDex?.wallet_setup || !onReviewDex?.(bestDex.provider)) {
+    if (!displayedDex?.wallet_setup || !onReviewDex?.(displayedDex.provider)) {
       dexPopover.show();
       return;
     }
@@ -191,7 +193,6 @@
     if (!trade) return [];
     return quotes.filter(
       (quote) =>
-        quote.simulation_status !== "failed" &&
         quote.chainId === trade.chainId &&
         quote.from.toLowerCase() === trade.from.toLowerCase() &&
         quote.to.toLowerCase() === trade.to.toLowerCase() &&
@@ -200,30 +201,32 @@
     );
   });
 
-  const rankedDex = $derived.by(() => {
+  const pricedDex = $derived.by(() => {
     const nativePerToken = BigInt(gasAdjustedRate?.native_raw_per_token ?? "1");
     const tokenUnit = 10n ** BigInt(gasAdjustedRate?.token_decimals ?? 0);
     // Use the same unrounded integer scale as the API recommendation.
-    const ranked = matchingDex
-      .flatMap((quote) => {
-        const rawAmount = BigInt(quote[amountField]);
-        if (rawAmount <= 0n) return [];
-        const value = rawAmount * nativePerToken;
-        const gas =
-          gasAdjustedRate &&
-          quote.simulation_status === "succeeded" &&
-          quote.gas_cost_native !== null
-            ? parseUnits(quote.gas_cost_native, gasAdjustedRate.native_decimals) * tokenUnit
-            : null;
-        return [
-          {
-            quote,
-            amount: exactOut ? value + (gas ?? 0n) : value - (gas ?? 0n),
-            provider: quote.provider,
-            gasKnown: gas !== null,
-          },
-        ];
-      })
+    return matchingDex.flatMap((quote) => {
+      const rawAmount = BigInt(quote[amountField]);
+      if (rawAmount <= 0n) return [];
+      const value = rawAmount * nativePerToken;
+      const gas =
+        gasAdjustedRate && quote.simulation_status === "succeeded" && quote.gas_cost_native !== null
+          ? parseUnits(quote.gas_cost_native, gasAdjustedRate.native_decimals) * tokenUnit
+          : null;
+      return [
+        {
+          quote,
+          amount: exactOut ? value + (gas ?? 0n) : value - (gas ?? 0n),
+          provider: quote.provider,
+          gasKnown: gas !== null,
+        },
+      ];
+    });
+  });
+
+  const rankedDex = $derived.by(() => {
+    const ranked = pricedDex
+      .filter(({ quote }) => quote.simulation_status !== "failed")
       .sort((left, right) => {
         const order = comparePrices(left.amount, right.amount);
         if (order !== 0) return order;
@@ -234,18 +237,27 @@
       ? ranked.filter((route) => route.gasKnown)
       : ranked;
   });
-  const bestDex = $derived(rankedDex[0]?.quote ?? null);
+  const displayedRoute = $derived(
+    selectedProvider ? pricedDex.find((route) => route.provider === selectedProvider) : rankedDex[0]
+  );
+  const displayedDex = $derived(displayedRoute?.quote ?? null);
   const betterUnverified = $derived(
-    bestDex &&
-      bestDex.simulation_status !== "succeeded" &&
+    displayedDex &&
+      displayedDex === rankedDex[0]?.quote &&
+      displayedDex.simulation_status !== "succeeded" &&
       rankedDex.some(({ quote }) => quote.simulation_status === "succeeded")
   );
   const dexIncludesGas = $derived(rankedDex.some((route) => route.gasKnown));
   $effect(() => {
-    if (bestDex) lastDexQuote = bestDex;
+    if (displayedDex) lastDexQuote = displayedDex;
   });
   const quoteForDexAge = $derived(
-    bestDex ?? (lastDexQuote && quotes.includes(lastDexQuote) ? lastDexQuote : null)
+    displayedDex ??
+      (lastDexQuote &&
+      quotes.includes(lastDexQuote) &&
+      (!selectedProvider || lastDexQuote.provider === selectedProvider)
+        ? lastDexQuote
+        : null)
   );
   const dexBlock = $derived(quoteForDexAge?.quote_block);
   const dexRequestTime = $derived(
@@ -253,9 +265,9 @@
   );
   const dexAgeTime = $derived(dexBlock ? dexBlock.timestamp * 1000 : dexRequestTime);
   const adjustedDexAmount = $derived(
-    gasAdjustedRate && rankedDex[0]?.gasKnown
+    gasAdjustedRate && displayedRoute?.gasKnown
       ? formatUnits(
-          rankedDex[0].amount / BigInt(gasAdjustedRate.native_raw_per_token),
+          displayedRoute.amount / BigInt(gasAdjustedRate.native_raw_per_token),
           gasAdjustedRate.token_decimals
         )
       : null
@@ -267,6 +279,7 @@
 
   const comparison = $derived.by(() => {
     const [dex, nextDex] = stale ? [] : rankedDex;
+    const shown = stale ? undefined : displayedRoute;
 
     const coinbaseDecimals = exactOut ? result?.input_decimals : result?.output_decimals;
     const coinbaseAmount =
@@ -298,8 +311,28 @@
       });
     }
     const shortfall = exactOut ? "higher cost" : "less value";
+    const order = coinbase ? comparePrices(coinbase.amount, dex.amount) : 1;
+    if (
+      shown &&
+      shown !== dex &&
+      (shown.quote.simulation_status === "failed" || comparePrices(shown.amount, dex.amount) !== 0)
+    ) {
+      const reference = coinbase && order < 0 ? coinbase : dex;
+      const difference = comparePrices(shown.amount, reference.amount);
+      const label = difference > 0 ? shortfall : exactOut ? "lower cost" : "more value";
+      const priceGap = gap(shown.amount, reference.amount, dex);
+      return {
+        winner: order <= 0 ? "coinbase" : null,
+        provisional: order === 0 && !dex.gasKnown,
+        label: order === 0 ? "Tied quoted price" : "Better quoted price",
+        differences: {
+          dex: difference === 0 ? "" : `${priceGap} ${label} vs ${reference.provider}`,
+          coinbase:
+            coinbase && order > 0 ? `${gap(coinbase.amount, dex.amount, dex)} ${shortfall}` : "",
+        },
+      };
+    }
     if (coinbase) {
-      const order = comparePrices(coinbase.amount, dex.amount);
       if (order === 0)
         return {
           winner: "tie",
@@ -378,8 +411,8 @@
 )}
   {@const difference = comparison?.differences[venue]}
   <div class="amounts">
-    {#if venue === "dex" && bestDex}
-      <PositiveSlippageWarning provider={bestDex.provider} />
+    {#if venue === "dex" && displayedDex}
+      <PositiveSlippageWarning provider={displayedDex.provider} />
     {/if}
     <strong aria-label={exactOut ? "Sell amount" : "Buy amount"}>
       <span>{value}</span>
@@ -437,22 +470,22 @@
           </InfoPopover>
         </header>
         <div bind:this={prices} style:min-height={overviewPending ? `${priceHeight}px` : undefined}>
-          {#if bestDex}
+          {#if displayedDex}
             {#if betterUnverified}
               <div class="unverified-price">Better quote · Unverified</div>
             {/if}
             {@render amount(
-              exactOut ? bestDex.input_amount : bestDex.output_amount,
-              exactOut ? bestDex.from_symbol : bestDex.to_symbol,
-              bestDex,
+              exactOut ? displayedDex.input_amount : displayedDex.output_amount,
+              exactOut ? displayedDex.from_symbol : displayedDex.to_symbol,
+              displayedDex,
               "dex"
             )}
             {@render quoteRates(
               "DEX average trade price",
-              bestDex.input_amount,
-              bestDex.from_symbol,
-              bestDex.output_amount,
-              bestDex.to_symbol
+              displayedDex.input_amount,
+              displayedDex.from_symbol,
+              displayedDex.output_amount,
+              displayedDex.to_symbol
             )}
             {#if !needsGasEstimate}
               <div class="venue-row">
@@ -460,7 +493,7 @@
                 {#if adjustedDexAmount !== null}
                   <span>
                     ≈ {adjustedDexAmount}
-                    {exactOut ? bestDex.from_symbol : bestDex.to_symbol}
+                    {exactOut ? displayedDex.from_symbol : displayedDex.to_symbol}
                   </span>
                 {:else if watching}
                   <span class="venue-status">{dexRefreshing ? "Estimating…" : "Unavailable"}</span>
@@ -483,7 +516,11 @@
         </div>
         {#snippet actions()}
           <div
-            class={["dex-actions", needsGasEstimate && "gas-action", !bestDex && "pending-price"]}
+            class={[
+              "dex-actions",
+              needsGasEstimate && "gas-action",
+              !displayedDex && "pending-price",
+            ]}
           >
             {#if quoteForDexAge && dex && (!walletStore.isConnected || quoteForDexAge.wallet_setup)}
               <button class="trade-button" type="button" onclick={reviewDex}>

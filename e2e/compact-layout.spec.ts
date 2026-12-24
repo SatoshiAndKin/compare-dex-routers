@@ -327,6 +327,21 @@ test("uses the DEX block timestamp and falls back to the request time", async ({
   await expect(timer).toHaveText(/^1[56]s ago$/);
   const heading = dex.getByRole("heading");
   await expect(heading).toContainText("curve");
+  await page.locator("details.provider-list summary").click();
+  await page.getByRole("button", { name: "Select 0x" }).click();
+  await expect(heading).toHaveText("0x");
+  await expect(timer).toHaveText(/^[01]s ago$/);
+  await expect(dex.locator(".amounts > strong")).toHaveText("99.95 USDT");
+  await expect(dex.getByRole("button", { name: "Copy buy amount" })).toBeEnabled();
+  await expect(
+    page.getByRole("article", { name: "curve" }).locator(".provider-amounts")
+  ).toContainText("99.98 USDT");
+  await expect(page.getByRole("article", { name: "0x" }).locator(".provider-amounts")).toHaveCount(
+    0
+  );
+  await dex.getByRole("button", { name: "About DEX prices" }).click();
+  await expect(dex.getByText("Quote age uses pricing block 124.")).toBeVisible();
+  await page.keyboard.press("Escape");
   await refresh.click();
   await expect(refresh).toBeEnabled();
   await expect(timer).toHaveText(/^1[56]s ago$/);

@@ -75,6 +75,7 @@
     providers={comparisonStore.hasResults ? providerList : undefined}
     quotes={comparisonStore.quotes}
     recommendation={comparisonStore.recommendation}
+    selectedProvider={comparisonStore.workflowProvider ?? comparisonStore.selectedProvider}
     gasAdjustedRate={rankingRate}
     nativePriceUsd={comparisonStore.usdConversion?.native_price_usd}
     dexRefreshDisabled={refreshDisabled}
@@ -88,9 +89,9 @@
       return true;
     }}
   >
-    {#snippet dexInfo(close, bestPriceProvider)}
+    {#snippet dexInfo(close, displayedProvider)}
       {#if comparisonStore.activeQuote}
-        {#if comparisonStore.activeQuote.provider !== bestPriceProvider}
+        {#if comparisonStore.activeQuote.provider !== displayedProvider}
           <strong>Selected route · {comparisonStore.activeQuote.provider}</strong>
         {/if}
         <QuoteDetails
@@ -127,13 +128,13 @@
   </VenueComparison>
 </div>
 
-{#snippet dexActions(bestPriceProvider: string | null, actions: Snippet)}
+{#snippet dexActions(displayedProvider: string | null, actions: Snippet)}
   <div class="quote-body">
     {#if comparisonStore.activeQuote}
       <QuoteCard
         quote={comparisonStore.activeQuote}
         {actions}
-        showSelected={comparisonStore.activeQuote.provider !== bestPriceProvider}
+        showSelected={comparisonStore.activeQuote.provider !== displayedProvider}
         refreshing={comparisonStore.isLoading}
       />
     {:else}
@@ -157,7 +158,7 @@
     </div>{/if}
   {#if comparisonStore.recommendation && (comparisonStore.activeProvider !== comparisonStore.recommendation || comparisonStore.routeChoiceRequired)}
     <div class="route-choice">
-      {#if comparisonStore.recommendation !== bestPriceProvider}
+      {#if comparisonStore.recommendation !== displayedProvider}
         <span>
           {recommendedVerified ? "Recommended" : "Best quoted price"}: {comparisonStore.recommendation}
         </span>
@@ -187,7 +188,7 @@
   {/if}
 {/snippet}
 
-{#snippet providerList(bestPriceProvider: string | null)}
+{#snippet providerList(displayedProvider: string | null)}
   <details class="provider-list accordion">
     <summary class="disclosure-summary">
       <span>
@@ -236,7 +237,7 @@
               </button>
             </header>
             <p class="provider-rank">{providerRanking.labels.get(quote.provider)}</p>
-            {#if quote.provider !== bestPriceProvider}
+            {#if quote.provider !== displayedProvider}
               <dl class="provider-amounts">
                 <div>
                   {#if quote.mode === "exactOut"}

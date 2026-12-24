@@ -126,7 +126,10 @@ describe("provider results", () => {
     }
     await fireEvent.click(within(list).getByRole("button", { name: "Select curve" }));
     const active = within(selectedRoute).getByRole("group", { name: "Quote from curve" });
-    expect(within(active).getByText("curve", { exact: true })).toBeVisible();
+    expect(within(dex).getByRole("heading")).toHaveTextContent("curve");
+    expect(within(active).queryByText("curve", { exact: true })).toBeNull();
+    expect(dex.querySelector(".amounts")).not.toHaveTextContent("nordstern");
+    expect(dex.querySelector(".amounts .slippage-warning")).toBeNull();
     expect(within(active).queryByRole("button", { name: /positive slippage/ })).toBeNull();
     expect(store.recommendation).toBe("nordstern");
   });
