@@ -447,7 +447,7 @@ describe("Venue price winners and mobile availability", () => {
       within(dex).getByRole("button", { name: "Connect wallet for gas estimates" })
     ).toBeEnabled();
     expect(within(dex).queryByText("Potential best")).toBeNull();
-    expect(within(dex).getByText("Curve").parentElement).toHaveTextContent(
+    expect(within(dex).getByText("5.26% more value vs 0x").parentElement).toHaveTextContent(
       "Curve has 5.26% more value vs 0x"
     );
     await view.rerender({
@@ -478,7 +478,7 @@ describe("Venue price winners and mobile availability", () => {
       stale: false,
     });
     expect(view.queryByText(/% more value/)).toBeNull();
-    expect(view.getByText("0x").parentElement).toHaveTextContent(/^0x$/);
+    expect(view.getByText("0x", { exact: true })).toBeVisible();
   });
   it("marks both venues when prices tie", async () => {
     const response = reply("0");

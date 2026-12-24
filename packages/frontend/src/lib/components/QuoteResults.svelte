@@ -16,6 +16,8 @@
   import { rankProviderQuotes } from "../provider-ranking.js";
   import { positiveSlippageLabel } from "../positive-slippage.js";
 
+  let { watching = false }: { watching?: boolean } = $props();
+
   const refreshDisabled = $derived(!formStore.canSubmit || transactionStore.busy);
   const providerListId = $props.id();
   let routeDetailsOpen = $state(false);
@@ -65,6 +67,7 @@
 <div class="quote-results" aria-busy={comparisonStore.isLoading}>
   <VenueComparison
     params={comparisonStore.params}
+    {watching}
     slippageBps={formStore.slippageBps}
     dex={comparisonStore.hasResults ? dexDetails : undefined}
     quotes={comparisonStore.quotes}
@@ -88,6 +91,7 @@
       <QuoteRefresh
         label="Refresh DEX quotes"
         timerLabel="DEX quote age"
+        compactAge
         updatedAt={ageTime}
         {now}
         loading={comparisonStore.isLoading}
@@ -124,6 +128,7 @@
         recommendationBasis={comparisonStore.recommendationBasis}
         usdConversion={comparisonStore.usdConversion}
         {rankingNote}
+        {watching}
         bind:routeDetailsOpen
       />
     {:else}
@@ -181,7 +186,7 @@
       <DisclosureChevron />
     </summary>
     <div class="details-content">
-      {#if !walletStore.isConnected && comparisonStore.quotes.some(isPreviewQuote)}
+      {#if !watching && !walletStore.isConnected && comparisonStore.quotes.some(isPreviewQuote)}
         <QuoteWalletButton label="Connect wallet to simulate routes" />
       {/if}
       {#each providerRanking.groups as { simulated, quotes } (simulated)}

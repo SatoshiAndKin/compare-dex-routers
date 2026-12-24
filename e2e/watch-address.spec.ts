@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import {
   decodeFunctionData,
   encodeAbiParameters,
@@ -20,8 +20,36 @@ const watched = "0x1234567890123456789012345678901234567890";
 const replacement = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd";
 const wrapped = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
 
+async function watchQuoteFixture(page: Page) {
+  await fixture(page, (comparison) => {
+    const [best, preview] = comparison.quotes;
+    if (!best || !preview) throw new Error("Expected two provider quotes");
+    if (best.sender === replacement) {
+      comparison.recommendation = null;
+      comparison.recommendation_basis = "none";
+      for (const quote of comparison.quotes) {
+        quote.simulation_status = "failed";
+        quote.execution = null;
+      }
+    }
+    if (best.sender !== watched) return;
+    comparison.gas_adjusted_rate = {
+      native_raw_per_token: "500000000000000",
+      native_decimals: 18,
+      token_decimals: 6,
+    };
+    best.output_amount = "0.99";
+    best.output_amount_raw = "990000";
+    best.gas_cost_native = "0.000005";
+    preview.simulation_status = "not_run";
+    preview.sender = null;
+    preview.execution = null;
+    preview.gas_cost_native = null;
+  });
+}
+
 test("resolves an ENS name and watches its full address without connecting", async ({ page }) => {
-  await fixture(page);
+  await watchQuoteFixture(page);
   const releaseLookup = deferred<undefined>();
   const releaseCanceledLookup = deferred<undefined>();
   const resolver = mainnet.contracts.ensUniversalResolver.address;
@@ -84,10 +112,12 @@ test("resolves an ENS name and watches its full address without connecting", asy
   await expect(page.getByText(watched, { exact: true })).toBeVisible();
   await expect(page.getByLabel("From token balance")).toContainText("Balance: 12.5 USDC");
   const request = page.waitForRequest(
-    (request) => new URL(request.url()).pathname === "/api/quote"
+    (request) => new URL(request.url()).searchParams.get("sender") === watched
   );
   await page.getByRole("button", { name: "Compare Quotes" }).click();
-  expect(new URL((await request).url()).searchParams.has("sender")).toBe(false);
+  await request;
+  await expect(page.getByText("≈ 0.98 USDT", { exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("sender")).toBe(false);
   await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);
 
   await connect.click();
@@ -111,8 +141,8 @@ test("resolves an ENS name and watches its full address without connecting", asy
   await expect(page.getByText(replacement, { exact: true })).toHaveCount(0);
 });
 
-test("watches a full address without using it as a quote sender or wallet", async ({ page }) => {
-  await fixture(page);
+test("simulates a watched address while keeping wallet actions disabled", async ({ page }) => {
+  await watchQuoteFixture(page);
   const releaseBalances = deferred<undefined>();
   const reads: { token: string; owner: string }[] = [];
   const senders: (string | null)[] = [];
@@ -186,8 +216,12 @@ test("watches a full address without using it as a quote sender or wallet", asyn
   await expect(page.getByRole("button", { name: "Use 25% of sell balance" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Approve token spending" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);
-  await expect.poll(() => senders.length).toBeGreaterThan(0);
-  expect(senders.every((sender) => sender === null)).toBe(true);
+  const dex = page.getByRole("region", { name: "DEX router quotes" });
+  await expect(dex.getByText("≈ 0.98 USDT", { exact: true })).toBeVisible();
+  await expect(dex.getByRole("button", { name: "Connect wallet for gas estimates" })).toHaveCount(
+    0
+  );
+  expect(senders).toContain(watched);
 
   await connect.click();
   await expectAccordion(manage, details);
@@ -197,6 +231,12 @@ test("watches a full address without using it as a quote sender or wallet", asyn
   await expect(page.getByText(replacement, { exact: true })).toBeVisible();
   await expect(sell).toContainText("Balance: 3 USDC");
   await expect(buy).toContainText("Balance unavailable");
+  await expect(dex.getByText("Unavailable", { exact: true })).toBeVisible();
+  await expect(dex.getByRole("button", { name: "Connect wallet for gas estimates" })).toHaveCount(
+    0
+  );
+  expect(senders).toContain(replacement);
+  expect(senders.at(-1)).toBeNull();
 
   await connect.click();
   await manage.click();

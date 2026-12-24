@@ -3,6 +3,7 @@
    * CompareForm — container assembling all form components.
    * Calls the comparison API and updates the comparison store on submit.
    */
+  import type { Address } from "viem";
   import { isRateLimited, RATE_LIMIT_MESSAGE } from "../rate-limit.js";
   import { formStore } from "../stores/formStore.svelte.js";
   import {
@@ -32,8 +33,9 @@
   let {
     wallet,
     metadataFailed = false,
-    watching = false,
-  }: { wallet?: Snippet; metadataFailed?: boolean; watching?: boolean } = $props();
+    watchAddress = null,
+  }: { wallet?: Snippet; metadataFailed?: boolean; watchAddress?: Address | null } = $props();
+  const watching = $derived(watchAddress !== null && !walletStore.address);
 
   const AUTO_COMPARE_DELAY_MS = 600;
   const SELL_BALANCE_PERCENTAGES = [25, 50, 75] as const;
@@ -68,6 +70,7 @@
 
   $effect(() => {
     const params = currentParams();
+    void watchAddress;
     const isConversion = Boolean(formStore.nativeConversion);
     void preferencesStore.skipPositiveSlippage;
     const walletChain = walletStore.chainId;
@@ -134,6 +137,10 @@
     }
     updateUrl(params);
     preferencesStore.saveForChain(params.chainId);
+    if (!params.sender && watchAddress) {
+      await comparisonStore.compareWatched(params, watchAddress);
+      return;
+    }
     const token = formStore.fromToken;
     const output = formStore.toToken;
     if (

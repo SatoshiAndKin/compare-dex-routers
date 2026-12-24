@@ -6,6 +6,7 @@
     updatedAt,
     now,
     disabled = false,
+    compactAge = false,
     form,
     onRefresh,
   }: {
@@ -15,6 +16,7 @@
     updatedAt: number | null;
     now: number;
     disabled?: boolean;
+    compactAge?: boolean;
     form?: string;
     onRefresh?: () => void;
   } = $props();
@@ -22,10 +24,10 @@
   const age = $derived.by(() => {
     if (updatedAt === null) return "—";
     const seconds = Math.max(0, Math.floor((now - updatedAt) / 1000));
-    if (seconds < 60) return `${seconds}s ago`;
+    if (seconds < 60) return `${seconds}s`;
     const minutes = Math.floor(seconds / 60);
-    if (minutes < 60) return `${minutes}:${String(seconds % 60).padStart(2, "0")} ago`;
-    return `${Math.floor(minutes / 60)}h ago`;
+    if (minutes < 60) return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+    return `${Math.floor(minutes / 60)}h`;
   });
 </script>
 
@@ -55,7 +57,7 @@
   </svg>
 </button>
 <span class="quote-age" role="timer" aria-label={timerLabel}>
-  {age}
+  {age}{#if updatedAt !== null}<span class={{ compactAge }}>{" ago"}</span>{/if}
 </span>
 
 <style>
@@ -84,5 +86,10 @@
     min-width: 9ch;
     font: 0.6875rem monospace;
     white-space: nowrap;
+  }
+  @container (max-width: 19rem) {
+    .compactAge {
+      display: none;
+    }
   }
 </style>

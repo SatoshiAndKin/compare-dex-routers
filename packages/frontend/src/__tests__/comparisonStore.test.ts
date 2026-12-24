@@ -46,6 +46,23 @@ describe("one comparison response", () => {
     expect(store.activeQuote?.provider).toBe("0x");
     expect(store.selectedProvider).toBeNull();
   });
+  it("keeps the costs of a watched simulation without providing an executable route", async () => {
+    const data = makeComparison();
+    get.mockResolvedValueOnce({ data, response: new Response() });
+    await store.compareWatched(params, SENDER);
+
+    expect(get).toHaveBeenCalledExactlyOnceWith("/quote", {
+      params: { query: { ...params, sender: SENDER } },
+      signal: expect.any(AbortSignal),
+    });
+    expect(store.params?.sender).toBeUndefined();
+    expect(store.activeQuote).toMatchObject({
+      sender: null,
+      execution: null,
+      simulation_status: "succeeded",
+      gas_cost_native: data.quotes[0]?.gas_cost_native,
+    });
+  });
   it("records the start of a single-provider refresh for only that quote", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(1_000);

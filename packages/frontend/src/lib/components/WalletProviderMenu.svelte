@@ -224,7 +224,9 @@
         <div class="details-content" id={watchId} hidden={!watchExpanded}>
           {#if watchExpanded}
             <form class="watch-form" onsubmit={submitWatch}>
-              <p>View token balances on the selected network. Connect a wallet to trade.</p>
+              <p>
+                View balances and estimate swap costs for this address. Connect a wallet to trade.
+              </p>
               <label for="{watchId}-address">Wallet address or ENS name</label>
               <input
                 bind:this={watchInput}

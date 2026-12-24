@@ -379,7 +379,10 @@ depth estimate. DEX previews with no wallet use the quoted amounts. When gas
 estimates are available, exact-input trades rank by output value less gas.
 Target-output trades rank by input cost plus gas. DEX gas estimates cover the
 swap and required approvals. The API supplies the native conversion rate that
-it uses for its recommendation. The cards can compare quotes without complete gas
+it uses for its recommendation. Watch mode asks the quote API to simulate using
+the watched address and displays estimates without enabling wallet actions. If no
+route simulates, the browser retains quoted prices and shows the gas estimate as
+unavailable. The cards can compare quotes without complete gas
 estimates at their quoted amounts and identify a potential winner. A DEX lead
 names the next-best route, which can be another DEX or Coinbase. A margin
 versus a runner-up with missing gas is provisional. Both venues get a star
