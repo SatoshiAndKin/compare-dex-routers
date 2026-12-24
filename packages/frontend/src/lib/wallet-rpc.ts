@@ -71,7 +71,7 @@ const feeAbi = [
   },
 ] as const;
 
-/** Fee reads always use the connected wallet and current chain state. */
+/** Use current chain state from the connected wallet or the watched network. */
 export async function transactionFees(
   provider: EIP1193Provider,
   tx: WalletTransaction,
