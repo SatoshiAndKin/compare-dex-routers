@@ -482,9 +482,8 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     await expect(dexStar).toBeVisible();
     await expect(coinbaseStar).toHaveCount(0);
     const rates = dex.getByRole("group", { name: "DEX average trade price" });
-    const summary = rates.getByText("relay has 0.18% more value vs Flashprofits HiGHS", {
-      exact: true,
-    });
+    await expect(dex.locator("header").getByText("relay", { exact: true })).toBeVisible();
+    const summary = rates.getByText("0.18% more value vs Flashprofits HiGHS", { exact: true });
     await expect(summary).toBeVisible();
     await expect(dex.locator(".amounts")).not.toContainText("more value");
     const rateBox = await rates.locator(".rate-values").boundingBox();

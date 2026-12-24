@@ -401,9 +401,9 @@ describe("Venue price winners and mobile availability", () => {
         stale: false,
       });
       const dex = view.getByRole("region", { name: "DEX router quotes" });
-      expect((await within(dex).findByText(lead)).parentElement).toHaveTextContent(
-        `0x has ${lead}`
-      );
+      const rates = within(dex).getByRole("group", { name: "DEX average trade price" });
+      expect(within(dex).getByText("0x", { exact: true })).toBeVisible();
+      expect(await within(rates).findByText(lead, { exact: true })).toBeVisible();
       expect(within(dex).getByText(amount)).toBeVisible();
     }
   );
@@ -447,9 +447,9 @@ describe("Venue price winners and mobile availability", () => {
       within(dex).getByRole("button", { name: "Connect wallet for gas estimates" })
     ).toBeEnabled();
     expect(within(dex).queryByText("Potential best")).toBeNull();
-    expect(within(dex).getByText("5.26% more value vs 0x").parentElement).toHaveTextContent(
-      "Curve has 5.26% more value vs 0x"
-    );
+    expect(within(dex).getByText("Curve", { exact: true })).toBeVisible();
+    const rates = within(dex).getByRole("group", { name: "DEX average trade price" });
+    expect(within(rates).getByText("5.26% more value vs 0x", { exact: true })).toBeVisible();
     await view.rerender({
       quotes: [quote(), { ...noGas, output_amount: "3700", output_amount_raw: "3700000000" }],
     });

@@ -335,7 +335,7 @@
         <div class="dex-comparison">
           <PositiveSlippageWarning {provider} />
           {#if comparison?.differences.dex}
-            <span>{provider} has <span>{comparison.differences.dex}</span></span>
+            <span>{comparison.differences.dex}</span>
           {/if}
         </div>
       {/if}
