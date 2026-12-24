@@ -17,11 +17,12 @@ test("reviews the better Future Routing quote and resumes deployment in the trad
   await fixture(page, (comparison) => {
     const alternatives = comparison.quotes[0];
     if (!alternatives) throw new Error("Missing fixture quote");
-    const nordstern = { ...alternatives, provider: "nordstern" };
+    const nordstern = { ...alternatives, provider: "nordstern", trade_value_usd: "99.95" };
     const electric = {
       ...alternatives,
       provider: "Future Routing",
       output_amount: "100.25",
+      trade_value_usd: "100.25",
       output_amount_raw: "100250000",
       gas_cost_native: null,
       net_value_native: null,
@@ -95,7 +96,9 @@ test("reviews the better Future Routing quote and resumes deployment in the trad
     region.getByRole("group", { name: "Quote from nordstern", exact: true })
   ).toBeVisible();
   const dex = page.getByRole("region", { name: "DEX router quotes" });
-  await expect(dex.getByText("0.3% more value vs nordstern", { exact: true })).toBeVisible();
+  await expect(
+    dex.getByText("0.3% ($0.30) more value vs nordstern", { exact: true })
+  ).toBeVisible();
   await review.click();
   await expect(
     region.getByRole("group", { name: "Quote from Future Routing", exact: true })

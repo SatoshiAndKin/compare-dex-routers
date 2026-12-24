@@ -522,7 +522,7 @@
     color: var(--text);
     border: 1px solid var(--border-light);
     cursor: pointer;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     font-weight: 600;
     font-family: inherit;
     line-height: 1.2;

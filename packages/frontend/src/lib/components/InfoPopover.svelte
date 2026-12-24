@@ -113,11 +113,11 @@
   .info-trigger span {
     display: grid;
     place-items: center;
-    width: 1rem;
-    height: 1rem;
+    width: 1.25rem;
+    height: 1.25rem;
     border: 1px solid currentColor;
     border-radius: 50%;
-    font: 600 0.75rem/1 system-ui;
+    font: 600 0.875rem/1 system-ui;
     text-transform: none;
     letter-spacing: 0;
   }

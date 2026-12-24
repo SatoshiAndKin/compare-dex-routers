@@ -375,18 +375,18 @@
   .amount-group {
     position: relative;
     display: grid;
-    grid-template-columns: 3rem minmax(0, 1fr);
+    grid-template-columns: 3.25rem minmax(0, 1fr);
     min-width: 0;
     padding-inline: var(--card-inset);
     background: var(--bg-muted);
-    border: 1px solid var(--border-light);
+    border: var(--panel-border) solid var(--border-light);
   }
   .amount-group.active {
     border-color: var(--border);
   }
   .amount-meta {
     font-size: 0.6875rem;
-    line-height: 1.1;
+    line-height: 1;
     color: var(--text-muted);
   }
   .amount-heading {
@@ -404,7 +404,7 @@
   }
 
   .amount-label {
-    font-size: 0.875rem;
+    font-size: 1rem;
     line-height: 1.25;
     color: var(--text-muted);
     margin: 0;
@@ -494,7 +494,7 @@
     background: transparent;
     border: 0;
     cursor: pointer;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     font-weight: 600;
     font-family: inherit;
     color: var(--text, #000);
@@ -519,7 +519,13 @@
     z-index: 1;
     position: relative;
   }
-  @media (max-width: 374px) {
+  @media (max-width: 375px) {
+    .amount-group {
+      grid-template-columns: 2.5rem minmax(0, 1fr);
+    }
+    .amount-label {
+      font-size: 0.875rem;
+    }
     .trade-options {
       grid-template-columns: minmax(0, 1fr);
     }

@@ -224,7 +224,7 @@
   h1 {
     margin: 0;
     line-height: 1.15;
-    font-size: clamp(1.25rem, 3vw, 1.75rem);
+    font-size: clamp(1.375rem, 5.8vw, 1.875rem);
     color: var(--text);
     font-family: inherit;
   }
@@ -236,8 +236,13 @@
       margin-left: auto;
     }
   }
+  @media (max-width: 375px) {
+    h1 {
+      font-size: 1.25rem;
+    }
+  }
   .app {
-    max-width: 42rem;
+    max-width: 45rem;
     margin: 0 auto;
   }
 

@@ -160,7 +160,7 @@
     width: 100%;
     height: 44px;
     padding: 0 0.25rem;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     font-weight: 600;
     font-family: inherit;
     cursor: pointer;

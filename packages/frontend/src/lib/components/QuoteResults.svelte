@@ -72,6 +72,7 @@
     dex={comparisonStore.hasResults ? dexDetails : undefined}
     quotes={comparisonStore.quotes}
     gasAdjustedRate={comparisonStore.gasAdjustedRate}
+    nativePriceUsd={comparisonStore.usdConversion?.native_price_usd}
     dexRefreshDisabled={refreshDisabled}
     stale={comparisonStore.venuePricesStale}
     dexRefreshing={comparisonStore.isLoading}
@@ -324,7 +325,7 @@
   }
   .provider-title h3 {
     margin: 0;
-    font-size: 1rem;
+    font-size: 1.125rem;
     line-height: 1.25;
   }
   .provider-title > :global(.slippage-warning) {
@@ -374,7 +375,7 @@
   .provider-rank,
   .provider-access-list {
     margin: 0;
-    font-size: 0.8125rem;
+    font-size: 0.9375rem;
     color: var(--text-muted);
   }
   .provider-amounts {
@@ -394,6 +395,7 @@
   }
   .provider-amounts dd {
     margin: 0;
+    font-size: 0.9375rem;
     font-weight: 600;
     text-align: end;
   }

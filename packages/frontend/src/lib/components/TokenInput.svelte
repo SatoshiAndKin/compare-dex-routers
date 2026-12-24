@@ -627,7 +627,7 @@
     align-items: center;
     min-width: 0;
     margin: 0;
-    padding-inline: 0.25rem;
+    padding: 0;
     font: inherit;
     letter-spacing: inherit;
     text-transform: none;
@@ -670,6 +670,12 @@
     font-weight: 650;
     line-height: 1.125;
   }
+  @media (max-width: 375px) {
+    .selected-symbol {
+      font-size: 0.9375rem;
+      letter-spacing: -0.02em;
+    }
+  }
   .token-name:has(.selected-symbol) .token-input:not(:focus) {
     color: transparent;
   }
@@ -687,6 +693,9 @@
     min-width: 0;
   }
   .token-input-field > :global(.disclosure-chevron) {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-inline: 0.75rem;
     color: var(--text-muted);
   }
 
@@ -785,7 +794,7 @@
 
   .autocomplete-name {
     color: var(--text-muted, #666);
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
   }
 
   .autocomplete-addr {

@@ -295,6 +295,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    padding-inline: calc(var(--card-inset) + var(--panel-border));
   }
 
   .route-info {
@@ -390,7 +391,7 @@
   }
 
   .route-status {
-    font-size: 0.75rem;
+    font-size: 0.9375rem;
     color: var(--text-muted);
   }
 

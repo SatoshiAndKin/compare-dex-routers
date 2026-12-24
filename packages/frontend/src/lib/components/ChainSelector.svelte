@@ -146,7 +146,7 @@
     width: 11rem;
     max-width: 100%;
   }
-  @media (max-width: 374px) {
+  @media (max-width: 375px) {
     .chain-selector {
       width: 100%;
     }
@@ -163,7 +163,7 @@
     border: 1px solid var(--border-light);
     cursor: pointer;
     font: inherit;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     color: var(--text, #000);
     text-align: left;
     text-transform: none;

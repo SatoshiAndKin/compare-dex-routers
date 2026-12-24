@@ -442,6 +442,10 @@ test("keeps precise input and output together through metadata and quote loading
   if (!sellInput || !buyPicker) throw new Error("Missing controls beside the switch");
   expect(sellInput.y + sellInput.height).toBeCloseTo(sellBox.y + sellBox.height - 1, 0);
   expect(buyPicker.y).toBeCloseTo(buyBox.y + 1, 0);
+  const routeInfo = page.getByRole("button", { name: "Selected route details" });
+  await expect(routeInfo).toBeVisible();
+  const infoBounds = await routeInfo.boundingBox();
+  if (!infoBounds) throw new Error("Missing quote details icon");
   for (const [panel, side, symbol] of [
     [sellPanel, "From", sellSymbol],
     [buyPanel, "To", buySymbol],
@@ -462,11 +466,25 @@ test("keeps precise input and output together through metadata and quote loading
     expect(textStart).toBeCloseTo(labelBounds.x, 0);
     expect(value.height).toBeGreaterThanOrEqual(44);
     expect(token.height).toBeGreaterThanOrEqual(44);
+    const info = await panel
+      .getByRole("button", { name: `${side === "From" ? "Sell" : "Buy"} token details` })
+      .boundingBox();
+    const copy = await panel.locator(".amount-copy").boundingBox();
+    const chevron = await panel.locator(".disclosure-chevron").boundingBox();
+    if (!info || !copy || !chevron) throw new Error("Missing token icons");
+    expect(info.x).toBeCloseTo(infoBounds.x, 0);
+    expect(copy.x).toBeCloseTo(info.x, 0);
+    expect(chevron.y + chevron.height / 2).toBeCloseTo(info.y + info.height / 2, 0);
+    expect(chevron.x + chevron.width / 2).toBeCloseTo(info.x - 22, 0);
     const label = panel.locator(".selected-symbol");
     await expect(label).toHaveText(symbol);
-    expect(await label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
-      true
-    );
+    expect(
+      await label.evaluate((element) => {
+        const text = document.createRange();
+        text.selectNodeContents(element);
+        return element.scrollWidth <= element.clientWidth && text.getClientRects().length <= 2;
+      })
+    ).toBe(true);
   }
   const connect = page.getByRole("button", { name: "Connect wallet", exact: true });
   await expect(connect).toBeInViewport({ ratio: 1 });

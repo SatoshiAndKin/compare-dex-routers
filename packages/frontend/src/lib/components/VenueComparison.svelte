@@ -8,7 +8,8 @@
   import { preferencesStore } from "../stores/preferencesStore.svelte.js";
   import { walletStore } from "../stores/walletStore.svelte.js";
   import { settingsStore } from "../stores/settingsStore.svelte.js";
-  import { formatPriceDifference, formatQuoteRates } from "../quote-rates.js";
+  import { formatQuoteRates } from "../quote-rates.js";
+  import { formatQuoteGap } from "../provider-ranking.js";
   import QuoteWalletButton from "./QuoteWalletButton.svelte";
   import QuoteRefresh from "./QuoteRefresh.svelte";
   import InfoPopover from "./InfoPopover.svelte";
@@ -21,6 +22,7 @@
     slippageBps,
     quotes,
     gasAdjustedRate,
+    nativePriceUsd,
     dexRefreshDisabled = false,
     stale,
     dexRefreshing = false,
@@ -35,6 +37,7 @@
     slippageBps?: number;
     quotes: Quote[];
     gasAdjustedRate?: QuoteResponse["gas_adjusted_rate"];
+    nativePriceUsd?: string;
     dexRefreshDisabled?: boolean;
     stale: boolean;
     dexRefreshing?: boolean;
@@ -266,6 +269,15 @@
           }
         : null;
 
+    // Coinbase has no trade USD field. Use the DEX quote to price the same token.
+    function gap(amount: bigint, baseline: bigint, reference: typeof dex) {
+      return formatQuoteGap(amount, baseline, {
+        tradeValue: reference.quote.trade_value_usd,
+        tradeAmount: reference.amount,
+        rate: dex.gasKnown || reference.gasKnown ? gasAdjustedRate : undefined,
+        nativePrice: nativePriceUsd,
+      });
+    }
     const shortfall = exactOut ? "higher cost" : "less value";
     if (coinbase) {
       const order = comparePrices(coinbase.amount, dex.amount);
@@ -282,7 +294,7 @@
           provisional: false,
           label: "Better quoted price",
           differences: {
-            dex: `${formatPriceDifference(dex.amount, coinbase.amount)} ${shortfall} vs Coinbase`,
+            dex: `${gap(dex.amount, coinbase.amount, dex)} ${shortfall} vs Coinbase`,
             coinbase: "",
           },
         };
@@ -294,7 +306,7 @@
         : coinbase;
     const lead =
       runnerUp && runnerUp.amount > 0n && runnerUp.amount !== dex.amount
-        ? `${formatPriceDifference(dex.amount, runnerUp.amount)} ${exactOut ? "lower cost" : "more value"} vs ${runnerUp.provider}${dex.gasKnown && !runnerUp.gasKnown ? " (gas unknown)" : ""}`
+        ? `${gap(dex.amount, runnerUp.amount, runnerUp === nextDex ? nextDex : dex)} ${exactOut ? "lower cost" : "more value"} vs ${runnerUp.provider}${dex.gasKnown && !runnerUp.gasKnown ? " (gas unknown)" : ""}`
         : "";
     return {
       winner: "dex",
@@ -302,9 +314,7 @@
       label: coinbase ? "Better quoted price" : "Best available quote",
       differences: {
         dex: lead,
-        coinbase: coinbase
-          ? `${formatPriceDifference(coinbase.amount, dex.amount)} ${shortfall}`
-          : "",
+        coinbase: coinbase ? `${gap(coinbase.amount, dex.amount, dex)} ${shortfall}` : "",
       },
     };
   });
@@ -332,7 +342,7 @@
         </div>
       {/if}
       {#if provider}
-        <div class="dex-comparison">
+        <div class={["dex-comparison", result && rankedDex.length > 1 && "multiple"]}>
           <PositiveSlippageWarning {provider} />
           {#if comparison?.differences.dex}
             <span>{comparison.differences.dex}</span>
@@ -638,13 +648,13 @@
   }
   .venue-status {
     color: var(--text-muted);
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     overflow-wrap: anywhere;
   }
   .coinbase-status {
     min-height: 1.5em;
     color: var(--text-muted);
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     overflow-wrap: anywhere;
   }
   .dex-actions,
@@ -695,7 +705,7 @@
   }
   .venue-card {
     min-width: 0;
-    border: 1px solid var(--border-light);
+    border: var(--panel-border) solid var(--border-light);
     padding: var(--control-gap) var(--card-inset);
     background: var(--bg-muted);
     overflow-wrap: anywhere;
@@ -748,7 +758,7 @@
     line-height: 1;
   }
   h3 {
-    font-size: 1rem;
+    font-size: 1.125rem;
     margin: 0;
   }
   .amounts > div,
@@ -760,7 +770,7 @@
     align-items: baseline;
     gap: var(--section-gap);
     min-height: 1.375rem;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     line-height: 1.5;
   }
   .slippage-field {
@@ -790,6 +800,10 @@
     align-items: center;
     grid-column: 1 / -1;
     min-height: 1.375rem;
+  }
+  /* A Coinbase refresh can change the runner-up to a longer router name. */
+  .dex-comparison.multiple {
+    min-height: 2lh;
   }
   .dex-comparison > span {
     margin-inline-start: auto;
@@ -828,8 +842,19 @@
     display: inline-flex;
     align-items: center;
     min-height: 44px;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     color: var(--text);
+  }
+  @media (max-width: 375px) {
+    h3 {
+      font-size: 1rem;
+    }
+    .amounts > div,
+    .slippage-field,
+    .quote-rates,
+    .venue-row {
+      font-size: 0.875rem;
+    }
   }
   @media (min-width: 600px) {
     .venue-grid {

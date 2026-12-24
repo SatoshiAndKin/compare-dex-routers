@@ -365,8 +365,8 @@ describe("Venue price winners and mobile availability", () => {
     }
   );
   it.each([
-    ["exactIn", "0.008", "≈ 3784 USDC", "2.88% more value vs Curve"],
-    ["exactOut", "0.02", "≈ 2.02 ETH", "3.86% lower cost vs Curve"],
+    ["exactIn", "0.008", "≈ 3784 USDC", "2.88% ($106.00) more value vs Curve"],
+    ["exactOut", "0.02", "≈ 2.02 ETH", "3.86% ($162.00) lower cost vs Curve"],
   ] as const)(
     "ranks the %s winner and runner-up by price including gas",
     async (mode, gas, amount, lead) => {
@@ -385,6 +385,7 @@ describe("Venue price winners and mobile availability", () => {
       });
       const view = renderVenue({
         params: trade,
+        nativePriceUsd: "2000",
         quotes: [
           makeQuote({
             ...best,

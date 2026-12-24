@@ -91,6 +91,8 @@ test("shows compact provider headings, price gaps and visible Select buttons", a
     }
   });
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  const summary = page.getByRole("region", { name: "DEX router quotes" });
+  await expect(summary).toContainText("<0.01% (<$0.01) more value vs Flashprofits HiGHS");
   await page.getByText(/Provider results and failures/).click();
   const best = page.getByRole("article", { name: "0x" });
   const second = page.getByRole("article", { name: "Flashprofits HiGHS" });

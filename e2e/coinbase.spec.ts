@@ -3,7 +3,17 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { expectAccordion, expectJoinedContent } from "./accordion.js";
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
-import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
+import {
+  FROM,
+  TO,
+  SENDER,
+  deferred,
+  type makeComparison,
+} from "../packages/frontend/src/__tests__/quote-fixture.js";
+
+function priceUsdt({ quotes }: ReturnType<typeof makeComparison>) {
+  for (const quote of quotes) quote.trade_value_usd = quote.output_amount;
+}
 
 test("reviews the selected DEX route during a delayed refresh", async ({ page, isMobile }) => {
   const refresh = deferred<undefined>();
@@ -122,7 +132,7 @@ test("keeps venue headings and adjacent icon targets compact with a long warning
       expect(ageBox.x).toBe(titleBox.x);
       expect(ageBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
       expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(refresh.x);
-      await expect(heading).toHaveCSS("font-size", "16px");
+      await expect(heading).toHaveCSS("font-size", isMobile ? "16px" : "18px");
       expect(await age.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
         true
       );
@@ -306,7 +316,7 @@ test("keeps token logos and removes the gap when an image fails", async ({ page 
 test("shows a fee-adjusted Coinbase estimate without changing the selected DEX", async ({
   page,
 }) => {
-  await fixture(page);
+  await fixture(page, priceUsdt);
   await mockCoinbase(page);
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
   const panel = page.getByRole("region", { name: "Coinbase Advanced estimate" });
@@ -318,8 +328,8 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   await expect(dex.getByRole("img", { name: "Potential better quoted price" })).toBeVisible();
   await expect(dex.getByRole("button", { name: "Connect wallet for gas estimates" })).toBeEnabled();
   await expect(panel.getByText("Mobile trading not verified")).toBeHidden();
-  await expect(panel.getByText("0.88% less value", { exact: true })).toBeVisible();
-  await expect(dex.getByText("0.03% more value vs 0x", { exact: true })).toBeVisible();
+  await expect(panel.getByText("0.88% ($0.88) less value", { exact: true })).toBeVisible();
+  await expect(dex.getByText("0.03% ($0.03) more value vs 0x", { exact: true })).toBeVisible();
   const boxes = await page.locator(".venue-card").evaluateAll((cards) =>
     cards.map((card) => {
       const rect = card.getBoundingClientRect();
@@ -381,8 +391,10 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   expect(await feePosition()).toEqual(beforeFee);
   await expect(dex.getByRole("img", { name: "Better quoted price" })).toHaveText("⭐");
   await expect(panel.getByRole("img", { name: "Better quoted price" })).toHaveCount(0);
-  await expect(panel.getByText("0.02% less value", { exact: true })).toBeVisible();
-  await expect(dex.getByText("0.02% more value vs Coinbase", { exact: true })).toBeVisible();
+  await expect(panel.getByText("0.02% ($0.02) less value", { exact: true })).toBeVisible();
+  await expect(
+    dex.getByText("0.02% ($0.02) more value vs Coinbase", { exact: true })
+  ).toBeVisible();
   await expect(dex.getByText(/less value/)).toHaveCount(0);
   const link = panel.getByRole("link", { name: "Open Coinbase Advanced ↗" });
   await expect(link).toHaveAttribute(
@@ -443,8 +455,10 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     const [electric, relay] = comparison.quotes;
     if (!electric || !relay) throw new Error("Missing fixture quotes");
     electric.provider = "Flashprofits HiGHS";
+    electric.trade_value_usd = electric.output_amount;
     relay.provider = "relay";
     relay.output_amount = "100.13";
+    relay.trade_value_usd = relay.output_amount;
     relay.output_amount_raw = "100130000";
     comparison.recommendation = relay.provider;
   });
@@ -478,7 +492,9 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     await expect(coinbaseStar).toHaveCount(0);
     const rates = dex.getByRole("group", { name: "DEX average trade price" });
     await expect(dex.getByRole("heading", { name: /relay/ })).toBeVisible();
-    const summary = rates.getByText("0.18% more value vs Flashprofits HiGHS", { exact: true });
+    const summary = rates.getByText("0.18% ($0.18) more value vs Flashprofits HiGHS", {
+      exact: true,
+    });
     await expect(summary).toBeVisible();
     await expect(dex.locator(".amounts")).not.toContainText("more value");
     const rateBox = await rates.locator(".rate-values").boundingBox();
@@ -670,7 +686,7 @@ test("ages both prices and only updates them on request", async ({ page }) => {
   const start = new Date("2026-01-01T00:00:00Z");
   await page.clock.install({ time: start });
   await page.clock.pauseAt(start.getTime() + 60_000);
-  await fixture(page);
+  await fixture(page, priceUsdt);
   await mockCoinbase(page);
   let quoteRequests = 0;
   let estimateRequests = 0;
@@ -688,7 +704,7 @@ test("ages both prices and only updates them on request", async ({ page }) => {
   const dex = page.getByRole("region", { name: "DEX router quotes" });
   const dexRefresh = dex.locator("header").getByRole("button", { name: "Refresh DEX quotes" });
   const dexTimer = dex.getByRole("timer", { name: "DEX quote age" });
-  const dexLead = dex.getByText("0.03% more value vs 0x", { exact: true });
+  const dexLead = dex.getByText("0.03% ($0.03) more value vs 0x", { exact: true });
   const rates = panel.getByRole("group", { name: "Coinbase average trade price" });
   await expect(rates).toContainText("1 USDC = 0.991 USDT");
   await expect(dexLead).toBeVisible();
