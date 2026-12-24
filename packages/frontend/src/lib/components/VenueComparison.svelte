@@ -325,8 +325,20 @@
   });
 </script>
 
-{#snippet winnerStar(label: string, provisional: boolean)}
-  <span role="img" aria-label={provisional ? `Potential ${label.toLowerCase()}` : label}> ⭐ </span>
+{#snippet venueTitle(venue: "dex" | "coinbase", name: string)}
+  <h3 class="venue-title">
+    {#if comparison?.winner === venue || comparison?.winner === "tie"}
+      <span
+        role="img"
+        aria-label={comparison.provisional
+          ? `Potential ${comparison.label.toLowerCase()}`
+          : comparison.label}
+      >
+        ⭐
+      </span>
+    {/if}
+    <span>{name}</span>
+  </h3>
 {/snippet}
 
 {#snippet quoteRates(
@@ -387,12 +399,7 @@
         <header
           class={["venue-heading", "dex-heading", slippageBps !== undefined && "has-slippage"]}
         >
-          <h3 class="venue-title">
-            <span>{quoteForDexAge?.provider ?? "Best quote"}</span>
-            {#if comparison?.winner === "dex" || comparison?.winner === "tie"}
-              {@render winnerStar(comparison.label, comparison.provisional)}
-            {/if}
-          </h3>
+          {@render venueTitle("dex", quoteForDexAge?.provider ?? "Best quote")}
           {@render dexRefresh?.(now, dexAgeTime)}
           <InfoPopover label="About DEX prices">
             {#if dexIncludesGas}
@@ -487,7 +494,7 @@
       {#if params}
         <section aria-label="Coinbase Advanced estimate" class="venue-card coinbase-estimate">
           <header class="venue-heading">
-            <h3 class="venue-title">Coinbase Advanced</h3>
+            {@render venueTitle("coinbase", "Coinbase Advanced")}
             <QuoteRefresh
               label="Refresh estimate"
               timerLabel="Coinbase estimate age"
@@ -496,11 +503,6 @@
               {loading}
               onRefresh={() => revision++}
             />
-            <span class="winner-slot">
-              {#if comparison?.winner === "coinbase" || comparison?.winner === "tie"}
-                {@render winnerStar(comparison.label, comparison.provisional)}
-              {/if}
-            </span>
             <InfoPopover label="About the Coinbase estimate">
               <strong>Mobile trading not verified</strong>
               <span>
@@ -711,26 +713,14 @@
     position: relative;
     display: grid;
     grid-template:
-      "title title  refresh info" 44px
-      "age   winner .       ." 1rem / max-content minmax(0, 1fr) 44px 44px;
-    align-items: center;
-    min-height: 44px;
-  }
-  .dex-heading {
-    grid-template:
       "title refresh info" minmax(44px, auto)
       "age   .       ." 1rem / minmax(0, 1fr) 44px 44px;
+    align-items: center;
   }
   .dex-heading.has-slippage {
     grid-template:
       "title refresh info settings" minmax(44px, auto)
       "age   .       .    ." 1rem / minmax(0, 1fr) 44px 44px 44px;
-  }
-  .dex-heading .venue-title {
-    display: flex;
-    align-items: center;
-    gap: var(--control-gap);
-    overflow-wrap: anywhere;
   }
   .dex-heading > :global(.slippage-presets) {
     grid-area: settings;
@@ -740,14 +730,11 @@
   }
   .venue-title {
     grid-area: title;
-    overflow-wrap: normal;
+    display: flex;
+    align-items: center;
+    gap: var(--control-gap);
+    overflow-wrap: anywhere;
     line-height: 1.2;
-  }
-  .winner-slot {
-    grid-area: winner;
-    padding-inline-start: 0.25rem;
-    font-size: 0.6875rem;
-    line-height: 1;
   }
   h3 {
     font-size: 1.125rem;

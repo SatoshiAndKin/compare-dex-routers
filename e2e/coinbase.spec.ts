@@ -134,7 +134,7 @@ test("keeps venue headings and adjacent icon targets compact with a long warning
     const heading = panel.getByRole("heading", { name: new RegExp(label) });
     const header = panel.locator("header");
     await expect(heading).toBeVisible();
-    const title = panel === dex ? heading.getByText(label, { exact: true }) : heading;
+    const title = heading.getByText(label, { exact: true });
     const lines = await title.evaluate((element) => {
       const range = document.createRange();
       range.selectNodeContents(element);
@@ -531,6 +531,16 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     const coinbaseStar = coinbase.getByRole("img", { name: "Better quoted price" });
     const dexStar = dex.getByRole("img", { name: "Potential better quoted price" });
     await expect(coinbaseStar).toBeVisible();
+    const expectStarBeforeName = async (star: Locator, name: Locator) => {
+      const [icon, title] = await Promise.all([star.boundingBox(), name.boundingBox()]);
+      if (!icon || !title) throw new Error("Missing winner heading");
+      expect(icon.x + icon.width).toBeLessThanOrEqual(title.x);
+      expect(icon.y + icon.height / 2).toBeCloseTo(title.y + title.height / 2, 0);
+    };
+    await expectStarBeforeName(
+      coinbaseStar,
+      coinbase.getByText("Coinbase Advanced", { exact: true })
+    );
 
     const review = dex.getByRole("link", { name: /Review DEX route/ });
     const reviewTop = () =>
@@ -550,6 +560,7 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     expect(await reviewTop()).toBe(before);
     coinbasePending.resolve(undefined);
     await expect(dexStar).toBeVisible();
+    await expectStarBeforeName(dexStar, dex.getByText("relay", { exact: true }));
     await expect(coinbaseStar).toHaveCount(0);
     const rates = dex.getByRole("group", { name: "DEX average trade price" });
     await expect(dex.getByRole("heading", { name: /relay/ })).toBeVisible();
