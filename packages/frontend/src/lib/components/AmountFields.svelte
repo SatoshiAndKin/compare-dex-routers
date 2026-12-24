@@ -240,6 +240,10 @@
     margin: 0;
   }
 
+  .amount-token,
+  .amount-input-row {
+    margin-inline-end: calc(-1 * var(--card-inset));
+  }
   .amount-token {
     min-width: 0;
   }

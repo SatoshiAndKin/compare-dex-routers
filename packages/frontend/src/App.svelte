@@ -251,7 +251,7 @@
     align-items: center;
     justify-content: space-between;
     margin-bottom: var(--section-gap);
-    padding-inline: calc(var(--card-inset) + var(--panel-border));
+    padding-inline: calc(var(--card-inset) + var(--panel-border)) var(--panel-border);
     gap: var(--section-gap);
     flex-wrap: wrap;
   }
@@ -259,9 +259,6 @@
   .header-actions {
     display: flex;
     align-items: center;
-  }
-  .header-actions > :global(.theme-toggle) {
-    padding-inline-start: 1rem;
   }
 
   .github-link {
@@ -294,7 +291,7 @@
     justify-content: center;
     width: 44px;
     height: 44px;
-    padding: 0 1rem 0 0;
+    padding: 0;
     background: transparent;
     color: var(--text, #000);
     border: 0;

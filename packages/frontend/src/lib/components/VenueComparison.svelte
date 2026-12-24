@@ -703,24 +703,28 @@
     background: var(--bg-muted);
     overflow-wrap: anywhere;
   }
+  .venue-heading,
+  .amounts {
+    margin-inline-end: calc(-1 * var(--card-inset));
+  }
   .venue-heading {
     position: relative;
     display: grid;
     grid-template:
-      "title title  refresh info" 22px
-      "age   winner refresh info" 22px / max-content minmax(0, 1fr) 44px 44px;
+      "title title  refresh info" 44px
+      "age   winner .       ." 1rem / max-content minmax(0, 1fr) 44px 44px;
     align-items: center;
     min-height: 44px;
   }
   .dex-heading {
     grid-template:
-      "title refresh info" minmax(22px, auto)
-      "age   refresh info" 22px / minmax(0, 1fr) 44px 44px;
+      "title refresh info" minmax(44px, auto)
+      "age   .       ." 1rem / minmax(0, 1fr) 44px 44px;
   }
   .dex-heading.has-slippage {
     grid-template:
-      "title refresh info settings" minmax(22px, auto)
-      "age   refresh info settings" 22px / minmax(0, 1fr) 44px 44px 44px;
+      "title refresh info settings" minmax(44px, auto)
+      "age   .       .    ." 1rem / minmax(0, 1fr) 44px 44px 44px;
   }
   .dex-heading .venue-title {
     display: flex;
@@ -728,31 +732,8 @@
     gap: var(--control-gap);
     overflow-wrap: anywhere;
   }
-  /* Center the icons on the title line while keeping the full 44px hit areas. */
-  .venue-heading > :global(button),
-  .venue-heading :global(.info-trigger) {
-    align-content: start;
-    padding-block-start: 1px;
-  }
-  .venue-heading > :global(button) {
-    padding-inline-start: var(--section-gap);
-  }
-  .venue-heading.has-slippage > :global(button) {
-    padding-inline-start: 1rem;
-  }
-  .venue-heading:not(.has-slippage) > :global(.info-control) > :global(.info-trigger) {
-    padding-inline-end: var(--section-gap);
-  }
-  .dex-heading.has-slippage > :global(.slippage-presets) :global(.info-trigger) {
-    padding-inline-end: 1rem;
-  }
-  .dex-heading > :global(button),
-  .dex-heading > :global(.info-control) {
-    align-self: start;
-  }
   .dex-heading > :global(.slippage-presets) {
     grid-area: settings;
-    align-self: start;
   }
   .venue-heading > :global(.info-control) {
     grid-area: info;
@@ -838,6 +819,7 @@
     line-height: 1.25;
   }
   .amounts strong {
+    padding-inline-end: var(--control-gap);
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -853,6 +835,7 @@
   }
   .price-difference {
     grid-column: 1 / -1;
+    margin-inline-end: var(--card-inset);
     text-align: end;
     font-size: 0.75rem;
     min-height: 1.5em;

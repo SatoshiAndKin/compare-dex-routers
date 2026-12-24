@@ -699,9 +699,6 @@
     color: var(--text-muted);
   }
 
-  .token-info :global(.info-trigger) {
-    padding-inline-end: 1rem;
-  }
   .clear-token-button {
     display: inline-flex;
     align-items: center;

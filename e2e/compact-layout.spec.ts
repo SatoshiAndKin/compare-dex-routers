@@ -1,4 +1,4 @@
-import { test, expect, type Locator } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { fixture } from "./fixtures.js";
 import { deferred, FROM, TO } from "../packages/frontend/src/__tests__/quote-fixture.js";
 
@@ -337,6 +337,32 @@ test("uses the DEX block timestamp and falls back to the request time", async ({
   await expect(dex.getByText(/Quote age uses the request time/)).toBeVisible();
 });
 
+async function expectRightAlignedIcons(page: Page, rightEdge: number) {
+  const actions = page.locator(".header-actions > :is(button, a)");
+  await expect(actions).toHaveCount(3);
+  for (const action of await actions.all()) {
+    const offset = await action.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(button);
+      const icon =
+        button.querySelector("svg")?.getBoundingClientRect() ?? text.getBoundingClientRect();
+      return icon.x + icon.width / 2 - box.x - box.width / 2;
+    });
+    expect(offset).toBeCloseTo(0, 0);
+  }
+  for (const icon of [
+    page.locator(".settings-btn"),
+    page.locator(".chain-button .disclosure-chevron"),
+    page.locator(".route-header .info-trigger span"),
+    page.locator(".amount-group .amount-copy svg"),
+  ]) {
+    const bounds = await icon.boundingBox();
+    if (!bounds) throw new Error("Missing right-aligned icon");
+    expect(rightEdge - bounds.x - bounds.width / 2).toBeCloseTo(23, 0);
+  }
+}
+
 test("keeps precise input and output together through metadata and quote loading", async ({
   page,
   context,
@@ -450,6 +476,8 @@ test("keeps precise input and output together through metadata and quote loading
   await expect(routeInfo).toBeVisible();
   const infoBounds = await routeInfo.boundingBox();
   if (!infoBounds) throw new Error("Missing quote details icon");
+  const rightEdge = sellBox.x + sellBox.width;
+  await expectRightAlignedIcons(page, rightEdge);
   for (const [panel, side, symbol] of [
     [sellPanel, "From", sellSymbol],
     [buyPanel, "To", buySymbol],
@@ -482,6 +510,7 @@ test("keeps precise input and output together through metadata and quote loading
     const chevron = await panel.locator(".disclosure-chevron").boundingBox();
     if (!info || !copy || !chevron) throw new Error("Missing token icons");
     expect(info.x).toBeCloseTo(infoBounds.x, 0);
+    expect(rightEdge - info.x - info.width).toBeCloseTo(1, 0);
     if (side === "From") expect(copy.x).toBeCloseTo(info.x, 0);
     expect(chevron.y + chevron.height / 2).toBeCloseTo(info.y + info.height / 2, 0);
     const infoIcon = await panel.locator(".info-trigger span").boundingBox();
@@ -489,7 +518,7 @@ test("keeps precise input and output together through metadata and quote loading
     if (!infoIcon || !copyIcon) throw new Error("Missing token icons");
     if (side === "From")
       expect(copyIcon.x + copyIcon.width / 2).toBeCloseTo(infoIcon.x + infoIcon.width / 2, 0);
-    expect(chevron.x + chevron.width / 2).toBeCloseTo(infoIcon.x + infoIcon.width / 2 - 36, 0);
+    expect(chevron.x + chevron.width / 2).toBeCloseTo(infoIcon.x + infoIcon.width / 2 - 44, 0);
     const label = panel.locator(".selected-symbol");
     await expect(label).toHaveText(symbol);
     expect(
@@ -566,10 +595,14 @@ test("keeps precise input and output together through metadata and quote loading
   const heading = await dex.getByRole("heading", { name: /0x/ }).boundingBox();
   if (!heading || !totalsBox) throw new Error("Missing DEX summary");
   expect(heading.x).toBe(totalsBox.x);
-  for (const row of await dex.locator(".amounts button, .slippage-field dd, .rate-values").all()) {
+  const copyIcon = await copyBuy.locator("svg").boundingBox();
+  if (!copyIcon) throw new Error("Missing quote copy icon");
+  expect(totalsBox.x + totalsBox.width - copyIcon.x - copyIcon.width / 2).toBeCloseTo(22, 0);
+  const inset = await dex.evaluate((card) => parseFloat(getComputedStyle(card).paddingRight));
+  for (const row of await dex.locator(".slippage-field dd, .rate-values").all()) {
     const value = await row.boundingBox();
     if (!value) throw new Error("Missing quote value");
-    expect(value.x + value.width).toBeCloseTo(totalsBox.x + totalsBox.width, 0);
+    expect(value.x + value.width).toBeCloseTo(totalsBox.x + totalsBox.width - inset, 0);
   }
   const ratesBox = await rates.boundingBox();
   if (!ratesBox) throw new Error("Quote totals and rates must be visible");

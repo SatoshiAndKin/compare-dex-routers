@@ -295,12 +295,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding-inline: calc(var(--card-inset) + var(--panel-border));
+    padding-inline: calc(var(--card-inset) + var(--panel-border)) var(--panel-border);
   }
 
-  .route-header > :global(.info-control) > :global(.info-trigger) {
-    padding-inline-end: 1rem;
-  }
   .route-info {
     display: flex;
     flex-wrap: wrap;

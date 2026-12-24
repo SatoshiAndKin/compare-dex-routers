@@ -151,8 +151,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0.5rem var(--card-inset);
+    gap: var(--control-gap);
+    padding: 0.5rem 15px 0.5rem var(--card-inset);
     background: var(--bg-muted);
     border: 1px solid var(--border-light);
     cursor: pointer;

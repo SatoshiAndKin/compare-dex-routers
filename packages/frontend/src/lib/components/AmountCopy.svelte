@@ -54,7 +54,7 @@
   .amount-copy {
     display: grid;
     place-items: center;
-    padding: 0 1rem 0 0;
+    padding: 0;
     border: 0;
     background: transparent;
     color: var(--text-muted);

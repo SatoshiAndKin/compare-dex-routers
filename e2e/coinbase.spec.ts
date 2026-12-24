@@ -146,16 +146,25 @@ test("keeps venue headings and adjacent icon targets compact with a long warning
       buttons.map((button) => {
         const icon = button.firstElementChild?.getBoundingClientRect();
         if (!icon) throw new Error("Missing heading icon");
-        return { x: icon.x + icon.width / 2, y: icon.y + icon.height / 2 };
+        const box = button.getBoundingClientRect();
+        return {
+          x: icon.x + icon.width / 2,
+          y: icon.y + icon.height / 2,
+          offsetX: icon.x + icon.width / 2 - box.x - box.width / 2,
+          offsetY: icon.y + icon.height / 2 - box.y - box.height / 2,
+        };
       })
     );
+    const panelBounds = await panel.boundingBox();
+    const lastIcon = centers.at(-1);
+    if (!panelBounds || !lastIcon) throw new Error("Missing rightmost heading icon");
+    expect(panelBounds.x + panelBounds.width - lastIcon.x).toBeCloseTo(23, 0);
     const titleBounds = await heading.boundingBox();
     if (!titleBounds) throw new Error("Missing heading");
     for (const center of centers) {
-      expect(Math.abs(center.y - (titleBounds.y + titleBounds.height / 2))).toBeLessThan(1);
-    }
-    for (let i = 1; i < centers.length; i++) {
-      expect(centers[i].x - centers[i - 1].x).toBeCloseTo(36, 0);
+      expect(center.offsetX).toBeCloseTo(0, 0);
+      expect(center.offsetY).toBeCloseTo(0, 0);
+      expect(center.y).toBeCloseTo(titleBounds.y + titleBounds.height / 2, 0);
     }
     const controls = await header.getByRole("button").evaluateAll((buttons) =>
       buttons.map((button) => {
@@ -400,6 +409,9 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   const viewport = page.viewportSize();
   const [dexBox, coinbaseBox] = boxes;
   if (!viewport || !dexBox || !coinbaseBox) throw new Error("Missing comparison layout");
+  if (viewport.width >= 390) {
+    await expect(page.locator(".chain-button")).toHaveCSS("height", "44px");
+  }
   if (viewport.width >= 600) expect(dexBox.y).toBe(coinbaseBox.y);
   else expect(coinbaseBox.y).toBeGreaterThan(dexBox.y);
   for (const venue of [dex, panel]) {
