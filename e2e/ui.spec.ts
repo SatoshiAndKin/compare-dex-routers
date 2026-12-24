@@ -265,12 +265,18 @@ for (const injected of [false, true]) {
         contentType: "text/html",
         body: `<!doctype html>
           <meta name="viewport" content="width=device-width, initial-scale=1">
-          <iframe title="Trade app" src="/"></iframe>`,
+          <iframe title="Trade app" src="/?chainId=1&amp;from=${FROM}&amp;to=${TO}&amp;amount=100"></iframe>`,
       })
     );
     await page.goto("/test-host");
     const app = page.frameLocator('iframe[title="Trade app"]');
-    await app.getByRole("button", { name: /Connect Wallet/i, exact: true }).click();
+    await expect(
+      app.getByRole("button", { name: "Connect wallet for gas estimates", exact: true })
+    ).toBeVisible();
+    await app
+      .getByRole("form", { name: "Swap", exact: true })
+      .getByRole("button", { name: "Connect wallet", exact: true })
+      .click();
     const providers = app.getByRole("list", { name: "Available wallet providers" });
     await expect(providers.getByRole("button")).toHaveCount(injected ? 1 : 0);
     if (injected) {
