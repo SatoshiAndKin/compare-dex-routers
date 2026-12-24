@@ -2,6 +2,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    bail: process.env.CI ? 1 : 0,
     pool: "threads",
     isolate: true,
     retry: 2,

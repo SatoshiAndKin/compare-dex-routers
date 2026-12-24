@@ -24,6 +24,7 @@ export default defineConfig({
   testIgnore: "**/*.fork.spec.ts",
   fullyParallel: false,
   workers: process.env.CI ? ciWorkerCount() : 1,
+  maxFailures: process.env.CI ? 1 : 0,
   retries: 0,
   timeout: 30_000,
   expect: { timeout: 10_000 },
