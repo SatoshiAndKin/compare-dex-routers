@@ -82,6 +82,10 @@ The UI must also show the updated balances after confirmation. Each test resets
 its fork state. Quote services remain live dependencies; a missing
 required route fails the test. The fork suite runs locally, not in GitHub CI.
 
+Run `pnpm test:fork -- --chains 1 --grep "Velora Exact Output"` to verify a
+Spandex BUY against the Ethereum fork. The test approves the WETH cap, executes
+the API transaction and checks both balance changes against the simulation.
+
 ## Local production rollout
 
 Install Docker Compose and `docker-rollout`. Start the isolated fixture with:

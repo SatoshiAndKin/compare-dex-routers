@@ -23,10 +23,11 @@ import { InvalidQuoteAmount, type QuoteParams } from "./quote.js";
 import type { QuoteResponse, QuoteResult, ProviderFailure } from "./quote-response.js";
 import { redact, redactText } from "./redaction.js";
 import { captureSwapSimulation, type AccessListResult } from "./access-list-comparison.js";
+import { priceVeloraBuy } from "./velora-buy.js";
 import { createApprovalGasEstimator } from "./approval-gas.js";
 import type { BlockedTokenlistSnapshot, BlockDetails } from "./blocked-tokenlist.js";
 import { fetchZeroXPrice, logZeroXFailure, type ZeroXPrice } from "./zero-x-price.js";
-import { fetchFlashprofitsPrices, veloraProvider, type FlashprofitsPrice } from "./flashprofits.js";
+import { fetchFlashprofitsPrices, type FlashprofitsPrice } from "./flashprofits.js";
 import {
   compareDefiLlamaPrice,
   getQuoteUsdPrices,
@@ -53,12 +54,26 @@ type QuoteSimulation =
       "success" | "outputAmount" | "gasUsed" | "approvalGasUsed"
     >
   | Extract<SimulationResult, { success: false }>;
-type PricedQuote = ProviderQuote & {
+export type PricedQuote = ProviderQuote & {
+  maxInputAmount?: bigint;
+  walletExecution?: QuoteResult["execution"];
   simulation: QuoteSimulation | null;
   simulationReason: string | null;
   preview: boolean;
   compareAccessList?: () => Promise<AccessListResult | null>;
 };
+
+function logProviderFailure(quote: Quote) {
+  if (!quote.success && quote.provider === "0x" && quote.error?.details) {
+    const details = quote.error.details as {
+      status?: unknown;
+      upstreamRequestId?: unknown;
+    };
+    if (typeof details.status === "number") {
+      logZeroXFailure(details.status, details.upstreamRequestId);
+    }
+  }
+}
 
 function usable(quote: ProviderQuote, minimumOutput: bigint): boolean {
   return quote.success && quote.inputAmount > 0n && quote.outputAmount >= minimumOutput;
@@ -120,7 +135,6 @@ async function requestQuotes(
   const baseConfig = preview ? previewConfig : config;
   const externalProvider =
     requestedProvider === "0x" ||
-    requestedProvider === veloraProvider ||
     baseConfig.aggregators.some((provider) => provider.name() === requestedProvider);
   const wants = (provider: string) => !requestedProvider || requestedProvider === provider;
   const flashprofits =
@@ -140,96 +154,94 @@ async function requestQuotes(
     preview && zeroXApiKey && swap.mode === "exactIn" && wants("0x")
       ? fetchZeroXPrice(zeroXApiKey, swap, deadline)
       : null;
-  const veloraBuy =
-    flashprofitsUrl && swap.mode === "targetOut" && wants(veloraProvider)
-      ? fetchFlashprofitsPrices(
-          flashprofitsUrl,
-          swap,
-          signal,
-          preview ? undefined : client,
-          params.maxHops,
-          veloraProvider,
-          undefined,
-          comparison
-        ).then(([quote]) => quote)
-      : null;
+  const requested = baseConfig.aggregators.filter((provider) => wants(provider.name()));
   const tradeConfig = {
     ...baseConfig,
-    aggregators: baseConfig.aggregators.filter((provider) => wants(provider.name())),
+    aggregators: requested.filter(
+      (provider) => exactOutput === null || (swap.chainId === 1 && provider.name() === "velora")
+    ),
   };
-  const quotes =
-    exactOutput === null && tradeConfig.aggregators.length
-      ? await Promise.all(
-          await prepareQuotes({
-            config: tradeConfig,
-            swap,
-            signal,
-            mapFn: async (quote): Promise<PricedQuote> => {
-              if (!quote.success && quote.provider === "0x" && quote.error?.details) {
-                const details = quote.error.details as {
-                  status?: unknown;
-                  upstreamRequestId?: unknown;
-                };
-                if (typeof details.status === "number") {
-                  logZeroXFailure(details.status, details.upstreamRequestId);
-                }
-              }
-              if (preview || !usable(quote, minimumOutput))
-                return { ...quote, simulation: null, simulationReason, preview };
-              try {
-                const captured =
-                  comparison && quote.success
-                    ? captureSwapSimulation(
-                        client,
-                        { ...quote.txData, from: swap.swapperAccount },
-                        comparison
-                      )
-                    : undefined;
-                const simulated = await simulateQuote({
-                  client: captured?.client ?? client,
-                  swap,
-                  quote,
-                });
-                const simulation = simulated.simulation;
-                if (simulation.success && simulation.outputAmount < minimumOutput)
-                  return {
-                    ...quote,
-                    simulation: {
-                      success: false,
-                      error: new Error("Simulated output is below the requested amount"),
-                    },
-                    simulationReason: null,
-                    preview: false,
-                  };
+  const quotes = tradeConfig.aggregators.length
+    ? await Promise.all(
+        await prepareQuotes({
+          config: tradeConfig,
+          swap,
+          signal,
+          mapFn: async (quote): Promise<PricedQuote> => {
+            logProviderFailure(quote);
+            if (swap.mode === "targetOut" && quote.success) {
+              if (quote.provider !== "velora")
                 return {
-                  ...quote,
-                  simulation,
-                  simulationReason: null,
+                  success: false,
+                  provider: quote.provider,
+                  error: new Error("Unsupported Exact Output provider"),
+                  simulation: null,
+                  simulationReason,
                   preview,
-                  ...(captured &&
-                    simulation.success && {
-                      compareAccessList: () => captured.compare(simulation.gasUsed),
-                    }),
                 };
-              } catch (error) {
+              return priceVeloraBuy(quote, swap, {
+                config: tradeConfig,
+                client: preview ? undefined : client,
+                comparison,
+                spender: params.approvalSpender,
+                signal,
+              });
+            }
+            if (preview || !usable(quote, minimumOutput))
+              return { ...quote, simulation: null, simulationReason, preview };
+            try {
+              const captured =
+                comparison && quote.success
+                  ? captureSwapSimulation(
+                      client,
+                      { ...quote.txData, from: swap.swapperAccount },
+                      comparison
+                    )
+                  : undefined;
+              const simulated = await simulateQuote({
+                client: captured?.client ?? client,
+                swap,
+                quote,
+              });
+              const simulation = simulated.simulation;
+              if (simulation.success && simulation.outputAmount < minimumOutput)
                 return {
                   ...quote,
                   simulation: {
                     success: false,
-                    error: error instanceof Error ? error : new Error(String(error)),
+                    error: new Error("Simulated output is below the requested amount"),
                   },
                   simulationReason: null,
                   preview: false,
                 };
-              }
-            },
-          })
-        )
-      : [];
+              return {
+                ...quote,
+                simulation,
+                simulationReason: null,
+                preview,
+                ...(captured &&
+                  simulation.success && {
+                    compareAccessList: () => captured.compare(simulation.gasUsed),
+                  }),
+              };
+            } catch (error) {
+              return {
+                ...quote,
+                simulation: {
+                  success: false,
+                  error: error instanceof Error ? error : new Error(String(error)),
+                },
+                simulationReason: null,
+                preview: false,
+              };
+            }
+          },
+        })
+      )
+    : [];
   if (indicativePrice)
     quotes.push({ ...(await indicativePrice), simulation: null, simulationReason, preview: true });
-  const [flashprofitsQuotes, veloraQuote] = await Promise.all([flashprofits, veloraBuy]);
-  for (const quote of [...(flashprofitsQuotes ?? []), ...(veloraQuote ? [veloraQuote] : [])]) {
+  for (const quote of (await flashprofits) ?? []) {
     const walletSimulation = quote.success ? quote.walletSimulation : undefined;
     const walletSimulationError =
       quote.success && "walletSimulationError" in quote ? quote.walletSimulationError : undefined;
@@ -250,8 +262,8 @@ async function requestQuotes(
   const failures: ProviderFailure[] =
     exactOutput === null
       ? []
-      : tradeConfig.aggregators
-          .filter((provider) => !veloraBuy || provider.name() !== veloraProvider)
+      : requested
+          .filter((provider) => !tradeConfig.aggregators.includes(provider))
           .map((provider) => ({
             provider: provider.name(),
             stage: "quote",
@@ -309,7 +321,7 @@ async function requestQuotes(
             : quote.inputAmount;
         const [quoteBlock, approvalGasUsed, accessListComparison] = await Promise.all([
           metadata.quoteBlock(pricingBlockNumber(quote)),
-          "walletSimulation" in quote && quote.simulation?.success
+          ("walletSimulation" in quote || "walletExecution" in quote) && quote.simulation?.success
             ? quote.simulation.approvalGasUsed
             : quote.preview || !("txData" in quote)
               ? null

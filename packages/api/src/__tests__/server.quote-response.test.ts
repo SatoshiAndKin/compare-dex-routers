@@ -1,4 +1,5 @@
 import http from "node:http";
+import { encodeFunctionData, parseAbi, zeroAddress, zeroHash } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QuoteResponseSchema } from "../quote-response.js";
 import type { Quote, SimulatedQuote, SwapParams } from "@spandex/core";
@@ -24,7 +25,9 @@ vi.mock("@spandex/core", async (original) => ({
     mapFn: (quote: Quote) => Promise<unknown>;
   }) =>
     (
-      (await (args.swap.swapperAccount === PREVIEW && args.swap.outputToken === WETH
+      (await (args.swap.mode === "exactIn" &&
+      args.swap.swapperAccount === PREVIEW &&
+      args.swap.outputToken === WETH
         ? mocks.rate(args)
         : mocks.quotes(args))) as Array<Quote | Promise<Quote>>
     )
@@ -143,6 +146,199 @@ const flashprofitsRouters = [
   { id: "amount-flow-highs", name: "Flashprofits HiGHS" },
   { id: "single-hop-direct", name: "Flashprofits Direct" },
 ];
+
+const augustus = "0x6a000f20005980200259b80c5102003040001068";
+function buy(output = 10n ** 18n, cap = 1_005_000n, input = 1_000_000n) {
+  const data = encodeFunctionData({
+    abi: parseAbi([
+      "function swapExactAmountOutOnUniswapV3((address,address,uint256,uint256,uint256,bytes32,address,bytes),uint256,bytes) payable",
+    ]),
+    args: [[FROM, WETH, cap, output, input, zeroHash, zeroAddress, "0x1234"], 0n, "0x"],
+  });
+  return {
+    ...quote("velora", input, output),
+    details: { priceRoute: { blockNumber: 98 } },
+    txData: { to: augustus, data, value: 0n },
+    approval: { token: FROM, spender: augustus },
+  };
+}
+
+const buyParams = { mode: "exactOut", provider: "velora" };
+const buyResult = {
+  effects: "0xab",
+  gas: 600000n,
+  gasPrice: 1000000000n,
+  gasUsed: 110000n,
+  approvalGasUsed: 41234n,
+  approvalReset: true,
+  setupGasUsed: 0n,
+  sent: 999992n,
+  received: 10n ** 18n,
+} as const;
+
+describe("Velora BUY through Spandex", () => {
+  it("previews Exact Output without a Flashprofits quote or wallet transaction", async () => {
+    vi.stubEnv("FLASHPROFITS_BASE_URL", "https://flashprofits.example");
+    const original = globalThis.fetch;
+    const upstream = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((url, options) =>
+        String(url).startsWith("https://flashprofits.example")
+          ? Promise.resolve(Response.json({ tokens: [] }))
+          : original(url, options)
+      );
+    mocks.quotes.mockResolvedValue([buy()]);
+    const { body } = await call({ ...buyParams, sender: "", to: WETH });
+    expect(mocks.quotes).toHaveBeenCalledWith(
+      expect.objectContaining({
+        swap: expect.objectContaining({
+          mode: "targetOut",
+          outputAmount: 10n ** 18n,
+          swapperAccount: PREVIEW,
+        }),
+      })
+    );
+    expect(
+      mocks.quotes.mock.calls[0]?.[0].config.aggregators.map((a: { name: () => string }) =>
+        a.name()
+      )
+    ).toEqual(["velora"]);
+    expect(upstream.mock.calls.some(([url]) => String(url).includes("/api/v2/swap-quote"))).toBe(
+      false
+    );
+    expect(body.quotes).toMatchObject([
+      {
+        provider: "velora",
+        simulation_status: "not_run",
+        execution: null,
+        max_input_amount_raw: "1005000",
+      },
+    ]);
+  });
+
+  it("uses the simulated spend, exact approval cap and verified transaction", async () => {
+    const simulation = await import("../wallet-simulation.js");
+    const simulate = vi.spyOn(simulation, "simulateWalletTrade").mockResolvedValue(buyResult);
+    mocks.quotes.mockResolvedValue([buy()]);
+    const { body } = await call(buyParams);
+    expect(simulate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        inputAmount: 1005000n,
+        venueDirect: true,
+        swap: expect.objectContaining({ swapperAccount: SENDER, outputAmount: 10n ** 18n }),
+      })
+    );
+    const result = QuoteResponseSchema.parse(body);
+    expect(result.recommendation).toBe("velora");
+    expect(result.quotes[0]).toMatchObject({
+      input_amount_raw: "999992",
+      max_input_amount_raw: "1005000",
+      output_amount_raw: "1000000000000000000",
+      approval_gas_used: "41234",
+      simulation_status: "succeeded",
+      execution: {
+        to: augustus,
+        approval: { token: FROM, spender: augustus },
+        approval_reset: true,
+        wallet_simulation: { effects: "0xab" },
+      },
+    });
+  });
+
+  it("accepts a generic native BUY only when its value funds the exact cap", async () => {
+    const native = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
+    const data = encodeFunctionData({
+      abi: parseAbi([
+        "function swapExactAmountOut(address,(address,address,uint256,uint256,uint256,bytes32,address),uint256,bytes,bytes) payable",
+      ]),
+      args: [
+        ROUTER,
+        [native, WETH, 1005000n, 10n ** 18n, 1000000n, zeroHash, SENDER],
+        0n,
+        "0x",
+        "0x1234",
+      ],
+    });
+    const simulation = await import("../wallet-simulation.js");
+    const simulate = vi
+      .spyOn(simulation, "simulateWalletTrade")
+      .mockResolvedValue({ ...buyResult, approvalReset: false, approvalGasUsed: 0n });
+    const candidate = (value: bigint) => ({
+      ...buy(),
+      approval: undefined,
+      txData: { to: augustus, data, value },
+    });
+    mocks.quotes
+      .mockResolvedValueOnce([candidate(1005000n)])
+      .mockResolvedValueOnce([candidate(1005001n)]);
+    const params = { ...buyParams, from: native };
+    const { body } = await call(params);
+    expect(body.quotes[0]).toMatchObject({
+      approval_gas_used: "0",
+      execution: { value: "1005000", approval: null, data },
+    });
+    expect((await call(params)).body.quotes).toEqual([]);
+    expect(simulate).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a larger shortfall indicative without retrying", async () => {
+    const simulation = await import("../wallet-simulation.js");
+    vi.spyOn(simulation, "simulateWalletTrade").mockRejectedValue(
+      new simulation.WalletOutputShortfall(2n)
+    );
+    mocks.quotes.mockResolvedValue([buy()]);
+    const { body } = await call(buyParams);
+    expect(mocks.quotes).toHaveBeenCalledTimes(1);
+    expect(body.recommendation).toBeNull();
+    expect(body.quotes[0]).toMatchObject({ simulation_status: "failed", execution: null });
+  });
+
+  it.each(["short", "overCap", "recovered"])(
+    "limits a one-unit shortfall retry and preserves the original cap (%s)",
+    async (outcome) => {
+      const simulation = await import("../wallet-simulation.js");
+      const short = new simulation.WalletOutputShortfall(1n);
+      const simulate = vi.spyOn(simulation, "simulateWalletTrade").mockRejectedValueOnce(short);
+      if (outcome === "short") simulate.mockRejectedValueOnce(short);
+      else simulate.mockResolvedValueOnce(buyResult);
+      const next =
+        outcome === "overCap"
+          ? buy(10n ** 18n + 1n, 1006500n, 1004000n)
+          : buy(10n ** 18n + 1n, 1002500n);
+      mocks.quotes.mockResolvedValueOnce([buy()]).mockResolvedValueOnce([next]);
+      const { body } = await call(buyParams);
+      expect(mocks.quotes).toHaveBeenCalledTimes(2);
+      expect(mocks.quotes.mock.calls[1]?.[0].swap).toMatchObject({
+        outputAmount: 10n ** 18n + 1n,
+        slippageBps: 25,
+      });
+      expect(simulate).toHaveBeenCalledTimes(outcome === "overCap" ? 1 : 2);
+      if (outcome === "recovered") {
+        expect(body.recommendation).toBe("velora");
+        expect(body.quotes[0]).toMatchObject({
+          execution: { data: next.txData.data },
+          max_input_amount_raw: "1002500",
+          output_amount_raw: "1000000000000000000",
+        });
+      } else {
+        expect(body.recommendation).toBeNull();
+        expect(body.quotes[0]).toMatchObject({ simulation_status: "failed", execution: null });
+      }
+    }
+  );
+
+  it.each([
+    buy(10n ** 18n, 1005001n),
+    buy(10n ** 18n - 1n),
+    { ...buy(), approval: { token: FROM, spender: ROUTER } },
+    { ...buy(), txData: { ...buy().txData, to: ROUTER } },
+  ])("rejects inconsistent Velora calldata or approvals", async (candidate) => {
+    mocks.quotes.mockResolvedValue([candidate]);
+    const { body } = await call(buyParams);
+    expect(body.quotes).toEqual([]);
+    expect(body.failures).toMatchObject([{ provider: "velora", stage: "quote" }]);
+  });
+});
 
 describe("unified quote contract", () => {
   it("returns pricing and reference block timestamps for the same comparison", async () => {
@@ -439,24 +635,22 @@ describe("unified quote contract", () => {
         account: ROUTER,
         interpreter: TO,
       });
-      const simulation = await import("../flashprofits-simulation.js");
+      const simulation = await import("../wallet-simulation.js");
       vi.spyOn(wallet, "flashprofitsRouteSetups").mockResolvedValue([]);
-      vi.spyOn(simulation, "simulateFlashprofitsTrade").mockImplementation(
-        async ({ inputAmount }) => {
-          if (highsFails && inputAmount === 1_005_000n) throw new Error("HiGHS swap reverted");
-          return {
-            effects: "0x",
-            gas: 60_000n,
-            gasPrice: 1_000_000_000n,
-            gasUsed: 50_000n,
-            approvalGasUsed: 0n,
-            approvalReset: false,
-            setupGasUsed: 0n,
-            sent: inputAmount === 1_005_000n ? 1_004_000n : 1_002_000n,
-            received: 10n ** 18n,
-          };
-        }
-      );
+      vi.spyOn(simulation, "simulateWalletTrade").mockImplementation(async ({ inputAmount }) => {
+        if (highsFails && inputAmount === 1_005_000n) throw new Error("HiGHS swap reverted");
+        return {
+          effects: "0x",
+          gas: 60_000n,
+          gasPrice: 1_000_000_000n,
+          gasUsed: 50_000n,
+          approvalGasUsed: 0n,
+          approvalReset: false,
+          setupGasUsed: 0n,
+          sent: inputAmount === 1_005_000n ? 1_004_000n : 1_002_000n,
+          received: 10n ** 18n,
+        };
+      });
       const blockHash = `0x${"a".repeat(64)}`;
       const routeId = `0x${"b".repeat(64)}`;
       const route = (inputAmount: string, maxInputAmount: string) => ({
@@ -543,7 +737,7 @@ describe("unified quote contract", () => {
     const base = "http://flashprofits.flashprofits.svc.cluster.local:3000";
     vi.stubEnv("FLASHPROFITS_BASE_URL", base);
     const wallet = await import("../flashprofits-wallet.js");
-    const simulation = await import("../flashprofits-simulation.js");
+    const simulation = await import("../wallet-simulation.js");
     vi.spyOn(wallet, "flashprofitsRouteSetups").mockResolvedValue([]);
     const setup = {
       to: TO,
@@ -555,7 +749,7 @@ describe("unified quote contract", () => {
       action: setup,
       planned: { wallet: { kind: "executor", account: ROUTER, interpreter: TO }, steps: [setup] },
     });
-    const simulate = vi.spyOn(simulation, "simulateFlashprofitsTrade").mockResolvedValue({
+    const simulate = vi.spyOn(simulation, "simulateWalletTrade").mockResolvedValue({
       effects: `0x${"a".repeat(64)}`,
       gas: 60_000n,
       gasPrice: 1_000_000_000n,
@@ -985,6 +1179,7 @@ describe("unified quote contract", () => {
     ]);
   });
   it("excludes providers without verified Exact Output execution", async () => {
+    mocks.filterProviders.mockReturnValue(true);
     const { body } = await call({ mode: "exactOut" });
     expect(body.quotes).toEqual([]);
     expect(body.failures).toEqual(
