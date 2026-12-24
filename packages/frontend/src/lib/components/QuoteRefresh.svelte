@@ -21,7 +21,7 @@
 
   const timerId = $props.id();
   const age = $derived.by(() => {
-    if (updatedAt === null) return "—";
+    if (updatedAt === null || !Number.isFinite(updatedAt)) return null;
     const seconds = Math.max(0, Math.floor((now - updatedAt) / 1000));
     if (seconds < 60) return `${seconds}s`;
     const minutes = Math.floor(seconds / 60);
@@ -35,7 +35,7 @@
   type={form ? "submit" : "button"}
   {form}
   aria-label={label}
-  aria-describedby={timerId}
+  aria-describedby={age === null ? undefined : timerId}
   title={label}
   aria-disabled={loading || disabled}
   onclick={(event) => {
@@ -43,14 +43,32 @@
     else onRefresh?.();
   }}
 >
-  <span id={timerId} class="quote-age" role="timer" aria-label={timerLabel}>
-    <span>{age}</span>{#if updatedAt !== null}<span>{" ago"}</span>{/if}
-  </span>
+  {#if age === null}
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M20 4v5h-5m5 0a8 8 0 1 0 0 6" />
+    </svg>
+  {:else}
+    <span id={timerId} class="quote-age" role="timer" aria-label={timerLabel}>
+      <span>{age}</span><span>{" ago"}</span>
+    </span>
+  {/if}
 </button>
 
 <style>
   button {
     grid-area: refresh;
+    display: grid;
+    place-items: center;
     width: 44px;
     height: 44px;
     padding: 0;

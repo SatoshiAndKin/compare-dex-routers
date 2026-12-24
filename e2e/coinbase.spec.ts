@@ -186,18 +186,37 @@ test("keeps venue headings and adjacent icon targets compact with a long warning
     await expect(refreshButton).toHaveCSS("border-width", "1px");
     await expect(refreshButton).toHaveCSS("text-decoration-line", "none");
     await expect(header).toHaveCSS("height", "44px");
-    await expect(age).toBeVisible();
     if (panel === dex) {
+      await expect(age).toBeVisible();
       expect(titleBounds.x + titleBounds.width).toBeLessThanOrEqual(refresh.x);
       await expect(heading).toHaveCSS("font-size", isMobile ? "16px" : "18px");
       expect(await age.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
         true
       );
+    } else {
+      await expect(age).toHaveCount(0);
+      await expect(refreshButton.locator("svg")).toBeVisible();
+      await expect(refreshButton).toHaveText("");
     }
   }
   expect(await warning.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
     true
   );
+  const refresh = coinbase.getByRole("button", { name: "Refresh estimate" });
+  // The new estimate can change the height of the DEX card above this heading.
+  const position = () =>
+    refresh.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const heading = button.closest("header")?.getBoundingClientRect();
+      if (!heading) throw new Error("Missing quote heading");
+      return [box.x - heading.x, box.y - heading.y, box.width, box.height];
+    });
+  const before = await position();
+  await mockCoinbase(page);
+  await refresh.click();
+  await expect(refresh.getByRole("timer")).toHaveText(/^\d+s ago$/);
+  await expect(refresh.locator("svg")).toHaveCount(0);
+  expect(await position()).toEqual(before);
 });
 
 async function mockCoinbase(
