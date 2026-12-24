@@ -475,7 +475,11 @@ test("keeps precise input and output together through metadata and quote loading
     expect(info.x).toBeCloseTo(infoBounds.x, 0);
     expect(copy.x).toBeCloseTo(info.x, 0);
     expect(chevron.y + chevron.height / 2).toBeCloseTo(info.y + info.height / 2, 0);
-    expect(chevron.x + chevron.width / 2).toBeCloseTo(info.x - 22, 0);
+    const infoIcon = await panel.locator(".info-trigger span").boundingBox();
+    const copyIcon = await panel.locator(".amount-copy svg").boundingBox();
+    if (!infoIcon || !copyIcon) throw new Error("Missing token icons");
+    expect(copyIcon.x + copyIcon.width / 2).toBeCloseTo(infoIcon.x + infoIcon.width / 2, 0);
+    expect(chevron.x + chevron.width / 2).toBeCloseTo(infoIcon.x + infoIcon.width / 2 - 36, 0);
     const label = panel.locator(".selected-symbol");
     await expect(label).toHaveText(symbol);
     expect(

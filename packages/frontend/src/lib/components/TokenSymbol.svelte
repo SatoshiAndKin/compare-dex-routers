@@ -47,7 +47,7 @@
     align-items: center;
     gap: 0.25em;
     max-width: 100%;
-    vertical-align: middle;
+    vertical-align: baseline;
   }
   img {
     flex: 0 0 var(--token-icon-size, 1em);

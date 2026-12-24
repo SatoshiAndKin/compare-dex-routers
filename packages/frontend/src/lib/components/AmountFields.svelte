@@ -376,16 +376,9 @@
     display: grid;
     grid-template-columns: 3.25rem minmax(0, 1fr);
     min-width: 0;
-    padding-inline: var(--card-inset);
+    padding: var(--control-gap) var(--card-inset);
     background: var(--bg-muted);
     border: var(--panel-border) solid var(--border-light);
-  }
-  /* Keep the switch clear of the two text rows with the same gap as the other cards. */
-  .amount-group:has(+ .swap-seam) {
-    padding-block-end: var(--control-gap);
-  }
-  .swap-seam + .amount-group {
-    padding-block-start: var(--control-gap);
   }
   .amount-group.active {
     border-color: var(--border);
@@ -411,7 +404,7 @@
 
   .amount-label {
     font-size: 1rem;
-    line-height: 1.25;
+    line-height: 1.125;
     color: var(--text-muted);
     margin: 0;
   }
@@ -430,7 +423,7 @@
   .amount-copy {
     display: grid;
     place-items: center;
-    padding: 0;
+    padding: 0 1rem 0 0;
     border: 0;
     background: transparent;
     color: var(--text-muted);
@@ -503,6 +496,7 @@
     cursor: pointer;
     font-size: 0.9375rem;
     font-weight: 600;
+    line-height: 1.25;
     font-family: inherit;
     color: var(--text, #000);
     text-transform: none;

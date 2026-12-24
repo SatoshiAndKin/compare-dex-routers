@@ -672,7 +672,7 @@
   }
   @media (max-width: 375px) {
     .selected-symbol {
-      font-size: 0.9375rem;
+      font-size: 0.875rem;
       letter-spacing: -0.02em;
     }
   }
@@ -699,6 +699,9 @@
     color: var(--text-muted);
   }
 
+  .token-info :global(.info-trigger) {
+    padding-inline-end: 1rem;
+  }
   .clear-token-button {
     display: inline-flex;
     align-items: center;

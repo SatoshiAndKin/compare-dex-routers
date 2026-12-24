@@ -142,6 +142,21 @@ test("keeps venue headings and adjacent icon targets compact with a long warning
     });
     expect(lines).toBe(1);
 
+    const centers = await header.getByRole("button").evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const icon = button.firstElementChild?.getBoundingClientRect();
+        if (!icon) throw new Error("Missing heading icon");
+        return { x: icon.x + icon.width / 2, y: icon.y + icon.height / 2 };
+      })
+    );
+    const titleBounds = await heading.boundingBox();
+    if (!titleBounds) throw new Error("Missing heading");
+    for (const center of centers) {
+      expect(Math.abs(center.y - (titleBounds.y + titleBounds.height / 2))).toBeLessThan(1);
+    }
+    for (let i = 1; i < centers.length; i++) {
+      expect(centers[i].x - centers[i - 1].x).toBeCloseTo(36, 0);
+    }
     const controls = await header.getByRole("button").evaluateAll((buttons) =>
       buttons.map((button) => {
         const { x, y, width, height } = button.getBoundingClientRect();
@@ -296,6 +311,8 @@ async function expectCompactSymbol(amount: Locator) {
     const value = element.firstElementChild?.getBoundingClientRect();
     const symbol = element.querySelector(".symbol-text")?.getBoundingClientRect();
     if (!value || !symbol || symbol.top >= value.bottom) throw new Error("Expected inline symbol");
+    if (Math.abs(value.y + value.height / 2 - symbol.y - symbol.height / 2) > 1)
+      throw new Error("Amount and symbol must align");
     return (symbol.left - value.right) / parseFloat(getComputedStyle(element).fontSize);
   });
   expect(gap).toBeGreaterThan(0);
@@ -586,7 +603,7 @@ test("uses gas to rank the working DEX routes against Coinbase", async ({ page, 
   await expect(connectForGas).toBeVisible();
   await page.keyboard.press("Escape");
   const connect = dex.getByRole("button", { name: "Connect wallet for gas estimates" });
-  await expect(connect).toHaveText("Connect wallet for gas estimates");
+  await expect(connect).toHaveText("Connect wallet for gas");
   if (isMobile) await connect.tap();
   else await connect.press("Enter");
   const picker = page.getByRole("dialog", { name: "Select wallet provider" });

@@ -495,7 +495,10 @@
               Review DEX route ↓
             </a>{/if}
           {#if needsGasEstimate}
-            <QuoteWalletButton label="Connect wallet for gas estimates" />
+            <QuoteWalletButton
+              label="Connect wallet for gas"
+              ariaLabel="Connect wallet for gas estimates"
+            />
           {/if}
           {@render dexStatus?.()}
         </div>
@@ -673,7 +676,7 @@
     grid-template-columns: max-content minmax(0, 1fr);
   }
   .dex-actions.gas-action {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: max-content minmax(0, 1fr);
     row-gap: 0;
   }
   .dex-actions.gas-action > :global(.quote-status) {
@@ -719,7 +722,7 @@
   .venue-card {
     min-width: 0;
     border: var(--panel-border) solid var(--border-light);
-    padding: var(--control-gap) var(--card-inset);
+    padding: var(--section-gap) var(--card-inset);
     background: var(--bg-muted);
     overflow-wrap: anywhere;
   }
@@ -747,6 +750,24 @@
     align-items: center;
     gap: var(--control-gap);
     overflow-wrap: anywhere;
+  }
+  /* Center the icons on the title line while keeping the full 44px hit areas. */
+  .venue-heading > :global(button),
+  .venue-heading :global(.info-trigger) {
+    align-content: start;
+    padding-block-start: 1px;
+  }
+  .venue-heading > :global(button) {
+    padding-inline-start: var(--section-gap);
+  }
+  .venue-heading.has-slippage > :global(button) {
+    padding-inline-start: 1rem;
+  }
+  .venue-heading:not(.has-slippage) > :global(.info-control) > :global(.info-trigger) {
+    padding-inline-end: var(--section-gap);
+  }
+  .dex-heading.has-slippage > :global(.slippage-presets) :global(.info-trigger) {
+    padding-inline-end: 1rem;
   }
   .dex-heading > :global(button),
   .dex-heading > :global(.info-control) {
@@ -810,11 +831,13 @@
     text-transform: none;
     letter-spacing: normal;
   }
+  .dex-actions.gas-action .trade-link,
   .dex-actions > :global(button) {
-    font-size: 0.9375rem;
+    font-size: 0.875rem;
     line-height: 1.25;
+  }
+  .dex-actions > :global(button) {
     text-align: end;
-    text-wrap: balance;
   }
   .dex-comparison {
     position: relative;

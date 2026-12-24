@@ -24,7 +24,7 @@
     width: 44px;
     height: 44px;
     padding: 0;
-    background: var(--bg-card, #fff);
+    background: transparent;
     border: 0;
     color: var(--text, #000);
     cursor: pointer;

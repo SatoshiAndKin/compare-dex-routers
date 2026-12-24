@@ -298,6 +298,9 @@
     padding-inline: calc(var(--card-inset) + var(--panel-border));
   }
 
+  .route-header > :global(.info-control) > :global(.info-trigger) {
+    padding-inline-end: 1rem;
+  }
   .route-info {
     display: flex;
     flex-wrap: wrap;

@@ -251,14 +251,17 @@
     align-items: center;
     justify-content: space-between;
     margin-bottom: var(--section-gap);
-    gap: 0.5rem;
+    padding-inline: calc(var(--card-inset) + var(--panel-border));
+    gap: var(--section-gap);
     flex-wrap: wrap;
   }
 
   .header-actions {
     display: flex;
     align-items: center;
-    gap: var(--section-gap);
+  }
+  .header-actions > :global(.theme-toggle) {
+    padding-inline-start: 1rem;
   }
 
   .github-link {
@@ -268,7 +271,7 @@
     width: 44px;
     height: 44px;
     padding: 0;
-    background: var(--bg-card, #fff);
+    background: transparent;
     color: var(--text, #000);
     border: 0;
     cursor: pointer;
@@ -291,13 +294,14 @@
     justify-content: center;
     width: 44px;
     height: 44px;
-    padding: 0;
-    background: var(--bg-card, #fff);
+    padding: 0 1rem 0 0;
+    background: transparent;
     color: var(--text, #000);
     border: 0;
     cursor: pointer;
     flex-shrink: 0;
     font-size: 1.125rem;
+    line-height: 1;
   }
 
   .settings-btn:hover {
