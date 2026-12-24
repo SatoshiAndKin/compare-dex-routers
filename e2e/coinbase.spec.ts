@@ -413,6 +413,7 @@ async function expectVenuePrices(venue: Locator) {
   await expect(rates.getByText("Rate", { exact: true })).toHaveCount(0);
   await expect(difference).toHaveCSS("text-align", "center");
   await expect(amount).toHaveCSS("justify-content", "center");
+  await expect(difference).toHaveCSS("font-size", "13px");
   const [card, total, comparison, prices] = await Promise.all(
     [venue, amount, difference, rates].map((element) => element.boundingBox())
   );
@@ -444,6 +445,14 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   await expect(panel.getByText("0.88% ($0.88) less value", { exact: true })).toBeVisible();
   await expect(dex.getByText("0.03% ($0.03) more value vs 0x", { exact: true })).toBeVisible();
   await expect(dex).toBeInViewport({ ratio: 1 });
+  const size = await page
+    .locator("#sell-amount")
+    .evaluate((input) => getComputedStyle(input).fontSize);
+  await expect(dex.locator(".amounts > strong")).toHaveCSS("font-size", size);
+  const rates = await dex.locator(".quote-rates").boundingBox();
+  const review = await dex.getByRole("link", { name: /Review DEX route/ }).boundingBox();
+  if (!rates || !review) throw new Error("Missing rates or review button");
+  expect(review.y - rates.y - rates.height).toBeCloseTo(8, 0);
   const boxes = await page.locator(".venue-card").evaluateAll((cards) =>
     cards.map((card) => {
       const rect = card.getBoundingClientRect();

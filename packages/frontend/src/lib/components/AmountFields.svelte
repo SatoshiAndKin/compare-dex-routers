@@ -263,19 +263,13 @@
     outline-offset: -1px;
     background: var(--bg-input);
     color: var(--text);
-    font: 650 1.375rem/1.2 system-ui;
+    font: 650 var(--amount-size)/1.2 system-ui;
     font-variant-numeric: tabular-nums;
   }
   input.amount-input:focus {
     outline-width: 2px;
     outline-offset: -2px;
   }
-  @media (max-width: 600px) {
-    .amount-input-row input.amount-input {
-      font-size: 1.25rem !important;
-    }
-  }
-
   /* Hide number input spinners */
   .amount-input::-webkit-outer-spin-button,
   .amount-input::-webkit-inner-spin-button {

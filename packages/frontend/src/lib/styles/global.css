@@ -73,6 +73,7 @@ html {
   --control-gap: 0.25rem;
   --section-gap: 0.5rem;
   --card-inset: 0.75rem;
+  --amount-size: 1.375rem;
   --panel-border: 1px;
   --input-border: 1px solid var(--border);
   --control-border: 1px solid color-mix(in srgb, var(--text-muted) 60%, var(--bg-muted));
@@ -1494,9 +1495,12 @@ button:focus {
   }
 }
 
-/* Force 16px on all inputs to prevent iOS auto-zoom */
+/* Keep inputs at least 16px to prevent iOS auto-zoom. */
 @media (max-width: 600px) {
-  input,
+  html {
+    --amount-size: 1.25rem;
+  }
+  input:not(.amount-input),
   select,
   textarea {
     font-size: 1rem !important;

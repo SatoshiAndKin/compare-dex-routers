@@ -655,6 +655,7 @@
   }
   .dex-actions:has(a) {
     grid-template-columns: max-content minmax(0, 1fr);
+    margin-block-start: var(--section-gap);
   }
   .dex-actions.gas-action {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -749,7 +750,6 @@
     grid-template-columns: 44px minmax(0, 1fr) 44px;
     align-items: center;
     margin-inline: calc(-1 * var(--card-inset));
-    container-type: inline-size;
     text-align: center;
     font-variant-numeric: tabular-nums;
   }
@@ -760,8 +760,7 @@
     align-items: baseline;
     justify-content: center;
     column-gap: 0.25em;
-    font-size: clamp(1rem, 4.6cqi, 1.125rem);
-    line-height: 1.25;
+    font: 650 var(--amount-size)/1.2 system-ui;
     overflow-wrap: anywhere;
   }
   .amounts > strong > span {
@@ -770,8 +769,8 @@
   .price-difference {
     grid-column: 1 / -1;
     margin-inline: var(--card-inset);
-    font-size: 0.9375rem;
-    line-height: 1.5;
+    font-size: 0.8125rem;
+    line-height: 1.4;
     min-height: 1lh;
     text-wrap: balance;
   }
@@ -797,7 +796,6 @@
     h3 {
       font-size: 1rem;
     }
-    .price-difference,
     .quote-rates,
     .venue-row {
       font-size: 0.875rem;
