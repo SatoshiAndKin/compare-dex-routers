@@ -140,6 +140,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: var(--control-gap);
+    padding: var(--control-gap);
     padding-inline-start: var(--card-inset);
     background: var(--bg-muted);
     font: 500 0.8125rem/1.25 system-ui;

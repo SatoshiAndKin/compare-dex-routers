@@ -703,7 +703,7 @@
   .venue-card {
     min-width: 0;
     border: var(--panel-border) solid var(--border-light);
-    padding: var(--section-gap) var(--card-inset);
+    padding: var(--control-gap) var(--card-inset);
     background: var(--panel-bg);
     overflow-wrap: anywhere;
   }

@@ -587,11 +587,13 @@ test("keeps precise input and output together through metadata and quote loading
   const button = await slippage.boundingBox();
   const actions = await page.locator(".swap-actions").boundingBox();
   if (!row || !button || !actions) throw new Error("Missing slippage or swap actions");
-  expect(row.height).toBe(44);
+  expect(row.height).toBe(52);
   expect(button.height).toBe(44);
   expect(button.width).toBeGreaterThanOrEqual(44);
   expect(button.width).toBeLessThan(row.width / 2);
-  expect(button.x + button.width).toBeCloseTo(row.x + row.width, 0);
+  expect(button.y - row.y).toBeCloseTo(4, 0);
+  expect(row.y + row.height - button.y - button.height).toBeCloseTo(4, 0);
+  expect(row.x + row.width - button.x - button.width).toBeCloseTo(4, 0);
   expect(row.x).toBeCloseTo(actions.x, 0);
   expect(row.width).toBeCloseTo(actions.width, 0);
   await expect(slippage).toHaveCSS("font-size", "13px");
