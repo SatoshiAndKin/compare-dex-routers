@@ -432,7 +432,7 @@
   {/if}
   <div class="swap-actions">
     <button
-      class="submit-btn"
+      class={["trade-button submit-btn", walletStore.isConnected && "btn-primary"]}
       type="submit"
       disabled={transactionStore.busy ||
         (conversion
@@ -515,21 +515,6 @@
     gap: var(--section-gap);
   }
 
-  .submit-btn {
-    width: 100%;
-    padding: 0.25rem 0.5rem;
-    background: transparent;
-    color: var(--text);
-    border: var(--control-border);
-    cursor: pointer;
-    font-size: 0.9375rem;
-    font-weight: 600;
-    font-family: inherit;
-    line-height: 1.2;
-    text-transform: none;
-    letter-spacing: normal;
-    transition: background 0.1s;
-  }
   .swap-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -540,21 +525,6 @@
     display: grid;
     min-width: 0;
     gap: 0;
-  }
-
-  .submit-btn:hover:not(:disabled) {
-    background: var(--bg-hover);
-    border-color: var(--border);
-  }
-
-  .submit-btn:focus {
-    outline: 2px solid var(--accent, #0055ff);
-    outline-offset: 2px;
-  }
-
-  .submit-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
   }
 
   .balance-display {

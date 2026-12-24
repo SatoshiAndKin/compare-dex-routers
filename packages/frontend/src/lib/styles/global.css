@@ -669,7 +669,8 @@ input::placeholder {
 }
 
 /* Buttons - Accent Color: Electric Blue #0055FF (color-blind safe) */
-button {
+button,
+:where(a.trade-button) {
   font-family:
     system-ui,
     -apple-system,
@@ -684,7 +685,8 @@ button {
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
-button:hover {
+button:hover,
+a.trade-button:hover {
   background: var(--bg-hover);
 }
 button:disabled {
@@ -696,13 +698,17 @@ button:focus {
   outline-offset: 0;
 }
 
-.btn-primary {
+.btn-primary,
+.trade-button[aria-pressed="true"] {
   background: var(--accent);
   color: var(--text-inverse);
   border-color: var(--accent);
-  min-width: 180px; /* Accommodate "Compare Quotes" (longest label) without resize */
 }
-.btn-primary:hover {
+.btn-primary:not(.trade-button) {
+  min-width: 180px;
+}
+.btn-primary:hover:not(:disabled),
+.trade-button[aria-pressed="true"]:hover {
   background: var(--accent-hover);
 }
 
@@ -1580,6 +1586,21 @@ button {
 }
 .icon-button {
   border: 0;
+}
+.trade-button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.125rem 0.375rem;
+  font: 600 0.875rem/1.25 system-ui;
+  text-align: center;
+  text-transform: none;
+  letter-spacing: normal;
+}
+a.trade-button[href] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
 }
 button:focus-visible,
 a:focus-visible {

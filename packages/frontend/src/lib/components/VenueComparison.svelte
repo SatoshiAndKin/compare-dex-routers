@@ -457,6 +457,7 @@
                 <span class="venue-status">{dexRefreshing ? "Estimating…" : "Unavailable"}</span>
               {:else if walletStore.isConnected}
                 <button
+                  class="trade-button"
                   type="submit"
                   form="compare-form"
                   aria-label="Refresh quotes for gas estimates"
@@ -471,7 +472,11 @@
           <p class="venue-status">{stale ? "Previous DEX quotes" : "No matching DEX price"}</p>
         {/if}
         <div class={["dex-actions", needsGasEstimate && "gas-action"]}>
-          {#if bestDex && dex}<a class="trade-link" href="#selected-dex-route" onclick={reviewDex}>
+          {#if bestDex && dex}<a
+              class="trade-button"
+              href="#selected-dex-route"
+              onclick={reviewDex}
+            >
               Review DEX route ↓
             </a>{/if}
           {#if needsGasEstimate}
@@ -570,7 +575,7 @@
             {@const market = result.product_id}
             <div class="coinbase-actions">
               <a
-                class="trade-link"
+                class="trade-button"
                 href={result.trade_url}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -648,11 +653,11 @@
     align-items: center;
     gap: var(--section-gap);
   }
-  .dex-actions:has(.trade-link) {
+  .dex-actions:has(a) {
     grid-template-columns: max-content minmax(0, 1fr);
   }
   .dex-actions.gas-action {
-    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     row-gap: 0;
   }
   .dex-actions.gas-action > :global(.quote-status) {
@@ -738,25 +743,6 @@
     align-items: center;
     justify-items: end;
   }
-  .venue-row button,
-  .dex-actions > :global(button) {
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--accent);
-    text-decoration: underline;
-    font-size: inherit;
-    text-transform: none;
-    letter-spacing: normal;
-  }
-  .dex-actions.gas-action .trade-link,
-  .dex-actions > :global(button) {
-    font-size: 0.875rem;
-    line-height: 1.25;
-  }
-  .dex-actions > :global(button) {
-    text-align: end;
-  }
   .amounts {
     position: relative;
     display: grid;
@@ -806,13 +792,6 @@
     line-height: 1.5;
     text-align: center;
     font-variant-numeric: tabular-nums;
-  }
-  .trade-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    font-size: 0.9375rem;
-    color: var(--text);
   }
   @media (max-width: 375px) {
     h3 {

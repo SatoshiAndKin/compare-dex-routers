@@ -89,7 +89,7 @@
       <div class="slippage-buttons">
         {#each PRESETS as bps}
           <button
-            class={`slippage-btn${activePreset === bps ? " active" : ""}`}
+            class={["trade-button slippage-btn", { active: activePreset === bps }]}
             type="button"
             data-bps={bps}
             onclick={() => handlePresetClick(bps)}
@@ -147,14 +147,9 @@
 
   .slippage-presets :global(.info-trigger) {
     width: 5.5rem;
-    border: var(--input-border);
-    background: var(--bg-input);
-    color: var(--text);
     font: inherit;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    text-transform: none;
-    letter-spacing: normal;
   }
 
   .slippage-presets :global(.info-trigger:focus-visible) {
@@ -172,32 +167,6 @@
     display: flex;
     gap: 0.25rem;
     flex-wrap: wrap;
-  }
-
-  .slippage-btn {
-    padding: 0.25rem 0.5rem;
-    background: var(--bg-muted, #f0f0f0);
-    border: var(--control-border);
-    cursor: pointer;
-    font-size: 0.85rem;
-    font-family: inherit;
-    color: var(--text, #000);
-    transition: background 0.1s;
-  }
-
-  .slippage-btn:hover {
-    background: var(--bg-hover, #e0e0e0);
-  }
-
-  .slippage-btn.active {
-    background: var(--accent, #0055ff);
-    color: var(--text-inverse, #fff);
-    border-color: var(--accent, #0055ff);
-  }
-
-  .slippage-btn:focus {
-    outline: 2px solid var(--accent, #0055ff);
-    outline-offset: 1px;
   }
 
   .slippage-custom {

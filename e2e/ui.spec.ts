@@ -187,6 +187,26 @@ for (const theme of ["light", "dark"] as const) {
       true
     );
     await expectVisibleControls(page);
+    const actions = await page.locator(".trade-button:visible:not(:hover)").evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const style = getComputedStyle(button);
+        return {
+          primary: button.matches(".btn-primary, [aria-pressed=true]"),
+          appearance: [style.backgroundColor, style.color, style.border, style.fontWeight],
+          height: button.getBoundingClientRect().height,
+          fits: button.scrollWidth <= button.clientWidth,
+        };
+      })
+    );
+    for (const primary of [true, false]) {
+      const group = actions.filter((button) => button.primary === primary);
+      expect(group.length).toBeGreaterThanOrEqual(2);
+      for (const button of group) {
+        expect(button.appearance).toEqual(group[0]?.appearance);
+        expect(button.height).toBe(44);
+        expect(button.fits).toBe(true);
+      }
+    }
     const input = page.locator("#sell-amount");
     const panel = page.locator(".amount-group").first();
     const background = await panel.evaluate((el) => getComputedStyle(el).backgroundColor);

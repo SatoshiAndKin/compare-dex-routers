@@ -70,7 +70,7 @@
 >
   <button
     type="button"
-    class={["info-trigger", iconOnly && "icon-button"]}
+    class={["info-trigger", iconOnly ? "icon-button" : "trade-button"]}
     bind:this={trigger}
     aria-label={label}
     aria-expanded={open}
@@ -97,12 +97,14 @@
     vertical-align: middle;
   }
   .info-trigger {
-    display: grid;
-    place-items: center;
     flex: none;
     width: 44px;
     height: 44px;
     padding: 0;
+  }
+  .info-trigger.icon-button {
+    display: grid;
+    place-items: center;
     background: transparent;
     color: var(--text-muted);
   }

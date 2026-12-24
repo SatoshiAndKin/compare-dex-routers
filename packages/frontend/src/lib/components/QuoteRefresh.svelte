@@ -31,6 +31,7 @@
 </script>
 
 <button
+  class="trade-button"
   type={form ? "submit" : "button"}
   {form}
   aria-label={label}
@@ -50,16 +51,9 @@
 <style>
   button {
     grid-area: refresh;
-    display: grid;
-    place-items: center;
     width: 44px;
     height: 44px;
     padding: 0;
-    background: transparent;
-    color: var(--text-muted);
-  }
-  button:hover {
-    background: var(--bg-hover);
   }
   button[aria-disabled="true"] {
     opacity: 0.5;

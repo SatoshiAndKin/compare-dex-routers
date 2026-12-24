@@ -90,7 +90,7 @@
   <div class="trade-options">
     <div class="mode-toggle-row">
       <button
-        class={`mode-btn${isExactIn ? " active" : ""}`}
+        class={["trade-button mode-btn", { active: isExactIn }]}
         type="button"
         onclick={() => setMode("exactIn")}
         aria-pressed={isExactIn}
@@ -98,7 +98,7 @@
         Exact Input
       </button>
       <button
-        class={`mode-btn${!isExactIn ? " active" : ""}`}
+        class={["trade-button mode-btn", { active: !isExactIn }]}
         type="button"
         onclick={() => setMode("exactOut")}
         aria-pressed={!isExactIn}
@@ -292,36 +292,6 @@
     gap: var(--section-gap);
   }
 
-  .mode-btn {
-    padding: 0.25rem 0.375rem;
-    background: var(--bg-card);
-    cursor: pointer;
-    font-size: 0.9375rem;
-    font-weight: 600;
-    line-height: 1.25;
-    font-family: inherit;
-    color: var(--text, #000);
-    text-transform: none;
-    letter-spacing: normal;
-    transition: background 0.1s;
-  }
-
-  .mode-btn.active {
-    background: var(--accent, #0055ff);
-    color: var(--text-inverse, #fff);
-    border-color: var(--accent, #0055ff);
-  }
-
-  .mode-btn:hover:not(.active) {
-    background: var(--bg-hover, #e0e0e0);
-  }
-
-  .mode-btn:focus {
-    outline: 2px solid var(--accent, #0055ff);
-    outline-offset: 1px;
-    z-index: 1;
-    position: relative;
-  }
   @media (max-width: 375px) {
     .amount-group {
       grid-template-columns: 2.5rem minmax(0, 1fr);
@@ -331,9 +301,6 @@
     }
     .trade-options {
       grid-template-columns: minmax(0, 1fr);
-    }
-    .mode-btn {
-      font-size: 0.875rem;
     }
   }
 </style>

@@ -172,7 +172,7 @@
             <div class="tx-actions">
               <button
                 type="button"
-                class="tx-btn"
+                class="trade-button btn-primary tx-btn"
                 disabled={transactionStore.busy || !transactionStore.canSetUp(quote)}
                 onclick={handleSetUp}
               >
@@ -207,7 +207,7 @@
               {#if needsApproval}
                 <button
                   type="button"
-                  class="tx-btn approve-btn"
+                  class="trade-button btn-primary tx-btn approve-btn"
                   class:confirmed={approveConfirmed}
                   disabled={transactionStore.busy ||
                     !validContext ||
@@ -238,7 +238,7 @@
               {#if canSwap}
                 <button
                   type="button"
-                  class="tx-btn swap-btn"
+                  class="trade-button btn-primary tx-btn swap-btn"
                   class:blocked-token={hasBlockedSelectedToken}
                   disabled={transactionStore.busy || !validContext || !swapReady || swapPending}
                   aria-label={swapping || hasBlockedSelectedToken ? undefined : "Execute swap"}
@@ -391,16 +391,6 @@
 
   .tx-btn {
     flex: 1;
-    min-height: 44px;
-    padding: 0.35rem 0.9rem;
-    font-size: 0.85rem;
-    font-weight: 600;
-    font-family: inherit;
-    cursor: pointer;
-    border: 2px solid var(--accent, #0055ff);
-    background: var(--accent, #0055ff);
-    color: var(--text-inverse, #fff);
-    transition: background 0.1s;
   }
 
   .approve-btn,
@@ -421,21 +411,6 @@
     border-inline-end-color: transparent;
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
-  }
-
-  .tx-btn:hover:not(:disabled) {
-    background: var(--accent-hover, #0046cc);
-    border-color: var(--accent-hover, #0046cc);
-  }
-
-  .tx-btn:focus {
-    outline: 2px solid var(--accent, #0055ff);
-    outline-offset: 2px;
-  }
-
-  .tx-btn:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
   }
 
   .swap-btn.blocked-token {
