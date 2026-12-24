@@ -137,28 +137,31 @@
 <style>
   .slippage-presets {
     position: relative;
-    display: flex;
-    justify-content: end;
+  }
+
+  .slippage-presets :global(.info-control),
+  .slippage-presets :global(.info-trigger) {
+    width: 100%;
   }
 
   .slippage-presets :global(.info-trigger) {
-    grid-template-columns: auto 6ch 44px;
-    width: auto;
+    grid-template-columns: 1fr auto 44px;
+    justify-items: start;
     padding-inline-start: var(--card-inset);
     background: var(--bg-muted);
-    font: 500 0.9375rem/1.25 system-ui;
+    font: 500 0.8125rem/1.25 system-ui;
     text-transform: none;
     letter-spacing: normal;
   }
 
   .slippage-value {
-    justify-self: end;
     color: var(--text);
     font-variant-numeric: tabular-nums;
     font-weight: 600;
   }
 
   .settings-icon {
+    justify-self: center;
     font-size: 1.125rem;
     line-height: 1.25rem;
   }

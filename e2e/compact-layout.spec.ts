@@ -570,7 +570,9 @@ test("keeps precise input and output together through metadata and quote loading
   const actions = await page.locator(".swap-actions").boundingBox();
   if (!row || !actions) throw new Error("Missing slippage or swap actions");
   expect(row.height).toBe(44);
-  expect(row.width).toBeLessThan(actions.width);
+  expect(row.x).toBeCloseTo(actions.x, 0);
+  expect(row.width).toBeCloseTo(actions.width, 0);
+  await expect(slippage).toHaveCSS("font-size", "13px");
   expect(actions.y - row.y - row.height).toBeCloseTo(8, 0);
   await slippage.focus();
   await page.keyboard.press("Enter");
