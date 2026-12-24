@@ -131,7 +131,7 @@ test("shows the symbol and full address above the wrapping name in both token dr
   const token = {
     chainId: 1,
     address: YFI,
-    name: "A Long Token Name for Wrapped Assets With Several Words That Should All Stay Visible in the Dropdown",
+    name: "A Long Token Name for Wrapped Assets With Several Words That Should All Stay Visible in the Dropdown Even When the Browser Uses a Narrower System Font on a Wide Desktop Screen",
     symbol: "YFI",
     decimals: 18,
   };
