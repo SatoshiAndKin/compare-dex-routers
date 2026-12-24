@@ -700,9 +700,7 @@
   .venue-heading {
     position: relative;
     display: grid;
-    grid-template:
-      "title refresh info" minmax(44px, auto)
-      "age   .       ." 1rem / minmax(0, 1fr) 44px 44px;
+    grid-template: "title refresh info" minmax(44px, auto) / minmax(0, 1fr) 44px 44px;
     align-items: center;
   }
   .venue-heading > :global(.info-control) {

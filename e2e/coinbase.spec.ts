@@ -178,13 +178,11 @@ test("keeps venue headings and adjacent icon targets compact with a long warning
     expect(controls).toHaveLength(2);
     expect(refresh).toMatchObject({ width: 44, height: 44 });
     expect(info).toEqual({ ...refresh, x: refresh.x + 44 });
+    const age = header.getByRole("timer");
+    await expect(header).toHaveCSS("height", "44px");
+    await expect(age).toBeVisible();
     if (panel === dex) {
-      const age = panel.getByRole("timer", { name: "DEX quote age" });
-      const [titleBox, ageBox] = await Promise.all([heading.boundingBox(), age.boundingBox()]);
-      if (!titleBox || !ageBox) throw new Error("Missing DEX heading contents");
-      expect(ageBox.x).toBe(titleBox.x);
-      expect(ageBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
-      expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(refresh.x);
+      expect(titleBounds.x + titleBounds.width).toBeLessThanOrEqual(refresh.x);
       await expect(heading).toHaveCSS("font-size", isMobile ? "16px" : "18px");
       expect(await age.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
         true
@@ -765,24 +763,21 @@ test("ages both prices and only updates them on request", async ({ page }) => {
   await page.clock.runFor(1_000);
   const panel = page.getByRole("region", { name: "Coinbase Advanced estimate" });
   const refresh = panel.getByRole("button", { name: "Refresh estimate" });
-  const timer = panel.getByRole("timer", { name: "Coinbase estimate age" });
+  const timer = refresh.getByRole("timer", { name: "Coinbase estimate age" });
   const dex = page.getByRole("region", { name: "DEX router quotes" });
   const dexRefresh = dex.locator("header").getByRole("button", { name: "Refresh DEX quotes" });
-  const dexTimer = dex.getByRole("timer", { name: "DEX quote age" });
+  const dexTimer = dexRefresh.getByRole("timer", { name: "DEX quote age" });
   const dexLead = dex.getByText("0.03% ($0.03) more value vs 0x", { exact: true });
   const rates = panel.getByRole("group", { name: "Coinbase average trade price" });
   await expect(rates).toContainText("1 USDC = 0.991 USDT");
   await expect(dexLead).toBeVisible();
   await expect(timer).toHaveText("0s ago");
   await expect(dexTimer).toHaveText("0s ago");
-  const refreshIcon = refresh.locator("svg path");
-  const iconPath = await refreshIcon.getAttribute("d");
-  expect(iconPath).toBeTruthy();
-  await expect(dexRefresh.locator("svg path")).toHaveAttribute("d", iconPath ?? "");
-  await expect(
-    panel.locator("header").getByRole("button", { name: "Refresh estimate" })
-  ).toBeVisible();
-  await expect(refresh).toHaveText("");
+  for (const button of [refresh, dexRefresh]) {
+    await expect(button).toHaveText("0s ago");
+    await expect(button.locator("svg")).toHaveCount(0);
+    expect(await button.innerText()).toBe("0s\nago");
+  }
   const positions = () =>
     Promise.all(
       [
