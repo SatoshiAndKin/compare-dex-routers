@@ -13,6 +13,7 @@
   let customValue = $state("");
   let isCustomActive = $state(false);
   let slippageError = $state("");
+  const percentage = $derived(`${(formStore.slippageBps / 100).toFixed(2)}%`);
   let pendingHighSlippage = $state<number | null>(null);
 
   let activePreset = $derived(
@@ -77,11 +78,10 @@
 </script>
 
 <div class="slippage-presets">
-  <InfoPopover label="Edit slippage" hover={false} iconOnly={false}>
+  <span>Max slippage</span>
+  <InfoPopover label={`Edit slippage, ${percentage}`} hover={false} iconOnly={false}>
     {#snippet icon()}
-      <span>Max slippage</span>
-      <span class="slippage-value">{(formStore.slippageBps / 100).toFixed(2)}%</span>
-      <span class="settings-icon" aria-hidden="true">⚙</span>
+      {percentage}
     {/snippet}
     <strong>Max slippage</strong>
     <span>{formStore.slippageBps} bps · Maximum price movement before the swap fails.</span>
@@ -137,33 +137,28 @@
 <style>
   .slippage-presets {
     position: relative;
-  }
-
-  .slippage-presets :global(.info-control),
-  .slippage-presets :global(.info-trigger) {
-    width: 100%;
-  }
-
-  .slippage-presets :global(.info-trigger) {
-    grid-template-columns: 1fr auto 44px;
-    justify-items: start;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     padding-inline-start: var(--card-inset);
     background: var(--bg-muted);
     font: 500 0.8125rem/1.25 system-ui;
+  }
+
+  .slippage-presets :global(.info-trigger) {
+    width: 5.5rem;
+    border: var(--input-border);
+    background: var(--bg-input);
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
     text-transform: none;
     letter-spacing: normal;
   }
 
-  .slippage-value {
-    color: var(--text);
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
-  }
-
-  .settings-icon {
-    justify-self: center;
-    font-size: 1.125rem;
-    line-height: 1.25rem;
+  .slippage-presets :global(.info-trigger:focus-visible) {
+    outline-offset: -3px;
   }
 
   .slippage-controls {

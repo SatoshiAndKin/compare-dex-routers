@@ -364,7 +364,6 @@ async function expectRightAlignedIcons(page: Page, rightEdge: number) {
   }
   for (const icon of [
     page.locator(".settings-btn"),
-    page.locator(".slippage-presets .settings-icon"),
     page.locator(".chain-button .disclosure-chevron"),
     page.locator(".quote-details .info-icon"),
     page.locator(".amount-group .amount-copy svg"),
@@ -379,6 +378,7 @@ test("keeps precise input and output together through metadata and quote loading
   page,
   context,
   browserName,
+  hasTouch,
 }, info) => {
   if (browserName === "chromium") {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -575,16 +575,30 @@ test("keeps precise input and output together through metadata and quote loading
   expect(await positions()).toEqual(before);
   const dex = page.getByRole("region", { name: "DEX router quotes" });
   const slippage = page.getByRole("button", { name: "Edit slippage" });
-  await expect(slippage).toHaveText("Max slippage 0.03% ⚙");
+  await expect(slippage).toHaveText("0.03%");
+  await expect(slippage).toHaveAccessibleName("Edit slippage, 0.03%");
+  const settings = page.locator(".slippage-presets");
+  await expect(settings.locator("> span:first-child")).toHaveText("Max slippage");
   await expect(dex.getByRole("button", { name: "Edit slippage" })).toHaveCount(0);
-  const row = await slippage.boundingBox();
+  const row = await settings.boundingBox();
+  const button = await slippage.boundingBox();
   const actions = await page.locator(".swap-actions").boundingBox();
-  if (!row || !actions) throw new Error("Missing slippage or swap actions");
+  if (!row || !button || !actions) throw new Error("Missing slippage or swap actions");
   expect(row.height).toBe(44);
+  expect(button.height).toBe(44);
+  expect(button.width).toBeGreaterThanOrEqual(44);
+  expect(button.width).toBeLessThan(row.width / 2);
+  expect(button.x + button.width).toBeCloseTo(row.x + row.width, 0);
   expect(row.x).toBeCloseTo(actions.x, 0);
   expect(row.width).toBeCloseTo(actions.width, 0);
   await expect(slippage).toHaveCSS("font-size", "13px");
   expect(actions.y - row.y - row.height).toBeCloseTo(8, 0);
+  if (hasTouch) {
+    await slippage.tap();
+    await expect(slippage).toHaveAttribute("aria-expanded", "true");
+    await slippage.tap();
+    await expect(slippage).toHaveAttribute("aria-expanded", "false");
+  }
   await slippage.focus();
   await page.keyboard.press("Enter");
   await expect(
