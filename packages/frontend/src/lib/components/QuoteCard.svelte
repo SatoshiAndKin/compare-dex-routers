@@ -313,7 +313,6 @@
 
   .quote-card {
     border: 0;
-    padding: var(--section-gap) 0;
   }
 
   .quote-card.winner {
@@ -387,7 +386,7 @@
   .quote-result {
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
+    gap: var(--section-gap);
   }
 
   .route-status {

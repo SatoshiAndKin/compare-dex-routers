@@ -424,7 +424,7 @@ test("keeps precise input and output together through metadata and quote loading
   expect(sellBox.x).toBe(buyBox.x);
   expect(sellBox.width).toBe(buyBox.width);
   const seam = (sellBox.y + sellBox.height + buyBox.y) / 2;
-  expect(buyBox.y - sellBox.y - sellBox.height).toBeLessThanOrEqual(16);
+  expect(buyBox.y - sellBox.y - sellBox.height).toBeCloseTo(8, 0);
   expect(swapBox.y + swapBox.height / 2).toBeCloseTo(seam, 0);
   expect(swapBox.x + swapBox.width / 2).toBeCloseTo(sellBox.x + sellBox.width / 2, 0);
   expect(swapBox.width).toBeGreaterThanOrEqual(44);
@@ -440,8 +440,8 @@ test("keeps precise input and output together through metadata and quote loading
   const sellInput = await sell.boundingBox();
   const buyPicker = await buyPanel.getByRole("combobox", { name: "To token" }).boundingBox();
   if (!sellInput || !buyPicker) throw new Error("Missing controls beside the switch");
-  expect(sellInput.y + sellInput.height).toBeCloseTo(sellBox.y + sellBox.height - 1, 0);
-  expect(buyPicker.y).toBeCloseTo(buyBox.y + 1, 0);
+  expect(sellInput.y + sellInput.height).toBeCloseTo(sellBox.y + sellBox.height - 5, 0);
+  expect(buyPicker.y).toBeCloseTo(buyBox.y + 5, 0);
   const routeInfo = page.getByRole("button", { name: "Selected route details" });
   await expect(routeInfo).toBeVisible();
   const infoBounds = await routeInfo.boundingBox();

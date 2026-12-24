@@ -643,7 +643,9 @@
     display: flow-root;
   }
   .selected-dex-route {
-    margin-top: 0.5rem;
+    display: grid;
+    gap: var(--section-gap);
+    margin-top: var(--section-gap);
     scroll-margin-top: 1rem;
   }
   .venue-status {
@@ -661,7 +663,7 @@
   .coinbase-actions {
     display: grid;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--section-gap);
   }
   .dex-actions:has(.trade-link) {
     grid-template-columns: max-content minmax(0, 1fr);
@@ -786,10 +788,12 @@
     align-items: center;
     justify-items: end;
   }
-  .venue-row button {
-    padding: 0 0.5rem;
-    border: 1px solid var(--accent);
+  .venue-row :global(button) {
+    padding: 0;
+    border: 0;
+    background: transparent;
     color: var(--accent);
+    text-decoration: underline;
     font-size: inherit;
     text-transform: none;
     letter-spacing: normal;

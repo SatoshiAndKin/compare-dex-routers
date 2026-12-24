@@ -263,7 +263,6 @@
 {/snippet}
 
 <style>
-  .quote-body,
   .quote-placeholder {
     min-height: 7rem;
   }
@@ -284,7 +283,6 @@
 
   .route-choice {
     position: relative;
-    padding: 0.5rem 0;
     display: flex;
     flex-wrap: wrap;
     align-items: center;

@@ -143,13 +143,7 @@
 
 <style>
   .chain-selector {
-    width: 11rem;
-    max-width: 100%;
-  }
-  @media (max-width: 375px) {
-    .chain-selector {
-      width: 100%;
-    }
+    min-width: 0;
   }
   .chain-button {
     width: 100%;
@@ -158,7 +152,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    padding: 0.5rem var(--card-inset);
+    padding: 0.5rem var(--section-gap);
     background: var(--bg-muted);
     border: 1px solid var(--border-light);
     cursor: pointer;

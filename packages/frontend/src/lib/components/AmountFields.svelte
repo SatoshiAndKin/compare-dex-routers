@@ -347,16 +347,15 @@
   }
   .trade-options {
     display: grid;
-    grid-template-columns: max-content minmax(0, 11rem);
-    justify-content: space-between;
+    grid-template-columns: minmax(max-content, 2fr) minmax(0, 1fr);
     align-items: center;
-    gap: var(--control-gap);
+    gap: var(--section-gap);
   }
   .token-pair {
     --swap-switch-size: 44px;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--section-gap);
+    gap: var(--control-gap);
   }
 
   .swap-seam {
@@ -380,6 +379,13 @@
     padding-inline: var(--card-inset);
     background: var(--bg-muted);
     border: var(--panel-border) solid var(--border-light);
+  }
+  /* Keep the switch clear of the two text rows with the same gap as the other cards. */
+  .amount-group:has(+ .swap-seam) {
+    padding-block-end: var(--control-gap);
+  }
+  .swap-seam + .amount-group {
+    padding-block-start: var(--control-gap);
   }
   .amount-group.active {
     border-color: var(--border);
@@ -485,13 +491,14 @@
   }
 
   .mode-toggle-row {
-    display: flex;
-    gap: var(--control-gap);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(max-content, 1fr));
+    gap: var(--section-gap);
   }
 
   .mode-btn {
-    padding: 0.25rem 0.5rem;
-    background: transparent;
+    padding: 0.25rem 0.375rem;
+    background: var(--bg-card);
     border: 0;
     cursor: pointer;
     font-size: 0.9375rem;
@@ -530,7 +537,7 @@
       grid-template-columns: minmax(0, 1fr);
     }
     .mode-btn {
-      flex: 1;
+      font-size: 0.875rem;
     }
   }
 </style>

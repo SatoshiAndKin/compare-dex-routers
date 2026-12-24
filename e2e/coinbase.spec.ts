@@ -66,6 +66,34 @@ test("matches the Details and provider accordions when closed and open", async (
   };
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(providers).not.toHaveAttribute("open");
+  await expect(page.getByRole("button", { name: "Selected route details" })).toBeVisible();
+  const sections = [
+    ".app-header",
+    ".trade-options",
+    ".amount-group",
+    ".swap-actions",
+    ".venue-card",
+    ".route-header",
+    ".quote-details",
+    ".provider-list",
+  ];
+  const positions = await page.locator(sections.join(", ")).evaluateAll((elements) =>
+    elements.map((element) => {
+      const { top, bottom } = element.getBoundingClientRect();
+      return { top, bottom };
+    })
+  );
+  // Side-by-side cards share a row. Measure from the bottom of the taller card.
+  let row = positions[0];
+  if (!row) throw new Error("Missing layout sections");
+  for (const current of positions.slice(1)) {
+    if (current.top === row.top) {
+      row.bottom = Math.max(row.bottom, current.bottom);
+    } else {
+      expect(current.top - row.bottom).toBeCloseTo(8, 0);
+      row = current;
+    }
+  }
   await expect(details).toHaveCSS("border-style", "solid");
   await expectMatchingHeaders();
   await activate(toggle);
@@ -330,6 +358,7 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   await expect(panel.getByText("Mobile trading not verified")).toBeHidden();
   await expect(panel.getByText("0.88% ($0.88) less value", { exact: true })).toBeVisible();
   await expect(dex.getByText("0.03% ($0.03) more value vs 0x", { exact: true })).toBeVisible();
+  await expect(dex).toBeInViewport({ ratio: 1 });
   const boxes = await page.locator(".venue-card").evaluateAll((cards) =>
     cards.map((card) => {
       const rect = card.getBoundingClientRect();

@@ -258,7 +258,7 @@
   .header-actions {
     display: flex;
     align-items: center;
-    gap: var(--control-gap);
+    gap: var(--section-gap);
   }
 
   .github-link {
