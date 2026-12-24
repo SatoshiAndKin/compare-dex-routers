@@ -77,10 +77,6 @@
 </script>
 
 <div class="slippage-presets">
-  <div class="slippage-value">
-    <span class="slippage-label">Slippage</span>
-    <strong>{(formStore.slippageBps / 100).toFixed(2)}%</strong>
-  </div>
   <InfoPopover label="Edit slippage" hover={false}>
     {#snippet icon()}<span class="settings-icon" aria-hidden="true">⚙</span>{/snippet}
     <strong>Slippage tolerance</strong>
@@ -137,19 +133,8 @@
 <style>
   .slippage-presets {
     display: flex;
-    align-items: center;
-    gap: 0.375rem;
-    font-size: 0.75rem;
   }
 
-  .slippage-label {
-    color: var(--text-muted, #666);
-  }
-  .slippage-value {
-    display: grid;
-    line-height: 1.3;
-    font-variant-numeric: tabular-nums;
-  }
   .settings-icon {
     font-size: 1.125rem;
   }

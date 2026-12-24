@@ -12,11 +12,13 @@
   import QuoteWalletButton from "./QuoteWalletButton.svelte";
   import QuoteRefresh from "./QuoteRefresh.svelte";
   import InfoPopover from "./InfoPopover.svelte";
+  import SlippagePresets from "./SlippagePresets.svelte";
   import TokenSymbol from "./TokenSymbol.svelte";
   import PositiveSlippageWarning from "./PositiveSlippageWarning.svelte";
 
   let {
     params,
+    slippageBps,
     quotes,
     gasAdjustedRate,
     dexRefreshDisabled = false,
@@ -29,6 +31,7 @@
     onReviewDex,
   }: {
     params: CompareParams | null;
+    slippageBps?: number;
     quotes: Quote[];
     gasAdjustedRate?: QuoteResponse["gas_adjusted_rate"];
     dexRefreshDisabled?: boolean;
@@ -382,10 +385,10 @@
   bind:this={overview}
   style:min-height={overviewPending ? `${overviewHeight}px` : undefined}
 >
-  {#if params || dex}
+  {#if params || dex || slippageBps !== undefined}
     <div class="venue-grid">
       <section aria-label="DEX router quotes" class="venue-card">
-        <header class="venue-heading">
+        <header class={["venue-heading", slippageBps !== undefined && "dex-heading"]}>
           <h3 class="venue-title">DEX routers</h3>
           {@render dexRefresh?.(now, dexAgeTime)}
           <span class="winner-slot">
@@ -421,6 +424,7 @@
               </span>
             {/if}
           </InfoPopover>
+          {#if slippageBps !== undefined}<SlippagePresets />{/if}
         </header>
         {#if bestDex}
           {@render amounts(
@@ -432,6 +436,14 @@
             bestDex.from,
             bestDex.to
           )}
+        {/if}
+        {#if slippageBps !== undefined}
+          <dl class="slippage-field">
+            <dt class="row-label">Slippage</dt>
+            <dd>{(slippageBps / 100).toFixed(2)}%</dd>
+          </dl>
+        {/if}
+        {#if bestDex}
           {@render quoteRates(
             "DEX average trade price",
             bestDex.input_amount,
@@ -463,7 +475,7 @@
               />
             {/if}
           </div>
-        {:else}
+        {:else if params || dex}
           <p class="venue-status">{stale ? "Previous DEX quotes" : "No matching DEX price"}</p>
         {/if}
         <div class="dex-actions">
@@ -696,6 +708,15 @@
     align-items: center;
     min-height: 44px;
   }
+  .dex-heading {
+    grid-template:
+      "title title  refresh info settings"
+      "age   winner refresh info settings" / max-content minmax(0, 1fr) 44px 44px 44px;
+  }
+  .dex-heading > :global(.slippage-presets) {
+    grid-area: settings;
+    align-self: start;
+  }
   .venue-heading > :global(.info-control) {
     grid-area: info;
   }
@@ -717,6 +738,7 @@
     margin: 0;
   }
   .amounts > div,
+  .slippage-field,
   .quote-rates,
   .venue-row {
     display: grid;
@@ -725,6 +747,14 @@
     gap: 0.5rem;
     min-height: 1.375rem;
     font-size: 0.8125rem;
+  }
+  .slippage-field {
+    margin: 0;
+  }
+  .slippage-field dd {
+    margin: 0;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
   }
   .venue-row {
     min-height: 44px;
