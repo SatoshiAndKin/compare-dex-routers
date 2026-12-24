@@ -1,4 +1,5 @@
 import { test, expect, type Locator } from "@playwright/test";
+import { formatUnits, parseUnits } from "viem";
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
 import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
@@ -162,7 +163,20 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
     const approved = wallet === "approved";
     const approve = page.locator(".approve-btn");
     const swap = page.getByRole("button", { name: "Execute swap" });
-    await fixture(page);
+    await fixture(page, (comparison) => {
+      if (!approved) return;
+      // Value the illustrated USDT output at $1 per token and ETH at $2,000.
+      const nativePerUsdt = parseUnits("0.0005", 18);
+      for (const quote of comparison.quotes) {
+        quote.trade_value_usd = quote.output_amount;
+        const outputNative = (BigInt(quote.output_amount_raw) * nativePerUsdt) / 1_000_000n;
+        quote.trade_value_native = formatUnits(outputNative, 18);
+        if (quote.gas_cost_native === null) continue;
+        const net = outputNative - parseUnits(quote.gas_cost_native, 18);
+        quote.net_value_native = formatUnits(net, 18);
+        quote.net_value_usd = formatUnits(net * 2_000n, 18);
+      }
+    });
     if (connected) {
       await installWallet(page, 1, SENDER, async (method, params) => {
         if (method === "eth_call")
@@ -207,8 +221,12 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
       await expect(providers.getByRole("article").getByRole("heading")).toHaveText(["curve", "0x"]);
       const selected = providers.getByRole("article", { name: "curve" });
       await expect(selected.getByRole("img", { name: "Best simulated route" })).toBeVisible();
-      await expect(selected).toContainText("Simulated output value:");
+      await expect(selected).toContainText("Simulated output value: $99.98");
       await expect(selected).toContainText("Estimated gas cost: $4.80 (0.0024 ETH)");
+      await expect(selected).toContainText("Estimated output value after gas: $95.18");
+      await expect(providers.getByRole("article", { name: "0x" })).toContainText(
+        "Simulated output value: $99.95"
+      );
       await providers.screenshot({ path: info.outputPath("simulated-providers.png") });
     }
     const buttonPositions = () =>
