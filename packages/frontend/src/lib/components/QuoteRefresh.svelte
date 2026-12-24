@@ -55,8 +55,6 @@
     width: 44px;
     height: 44px;
     padding: 0;
-    border: 0;
-    text-decoration: underline;
     background: transparent;
     color: var(--text-muted);
   }

@@ -181,6 +181,10 @@ test("keeps venue headings and adjacent icon targets compact with a long warning
     expect(refresh).toMatchObject({ width: 44, height: 44 });
     expect(info).toEqual({ ...refresh, x: refresh.x + 44 });
     const age = header.getByRole("timer");
+    const refreshButton = header.getByRole("button", { name: /Refresh/ });
+    await expect(refreshButton).toHaveCSS("border-style", "solid");
+    await expect(refreshButton).toHaveCSS("border-width", "1px");
+    await expect(refreshButton).toHaveCSS("text-decoration-line", "none");
     await expect(header).toHaveCSS("height", "44px");
     await expect(age).toBeVisible();
     if (panel === dex) {
