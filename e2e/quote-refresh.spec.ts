@@ -70,9 +70,12 @@ test("explains and skips positive-slippage routers using the saved browser prefe
   await expect(page.getByRole("group", { name: "Quote from nordstern" })).toBeVisible();
 });
 
-test("shows compact provider headings, stars and price gaps", async ({ page, isMobile }, info) => {
+test("shows compact provider headings, price gaps and visible Select buttons", async ({
+  page,
+  isMobile,
+}, info) => {
   if (isMobile) await page.setViewportSize({ width: 320, height: 844 });
-  await page.emulateMedia({ colorScheme: "dark" });
+  await page.emulateMedia({ colorScheme: isMobile ? "dark" : "light" });
   await fixture(page, ({ quotes }) => {
     const [best, second] = quotes;
     if (!best || !second) throw new Error("Expected two provider quotes");
@@ -111,11 +114,21 @@ test("shows compact provider headings, stars and price gaps", async ({ page, isM
   for (const card of [best, second]) {
     expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   }
+  const select = second.getByRole("button", { name: "Select Flashprofits HiGHS", exact: true });
+  await expect(select).toHaveCSS("border-top-style", "solid");
+  await expect(select).toHaveCSS("border-top-width", "1px");
+  await expect(select).toHaveCSS("height", "44px");
+  const fill = await select.evaluate((button) => getComputedStyle(button).backgroundColor);
+  const cardFill = await second.evaluate((card) => getComputedStyle(card).backgroundColor);
+  expect(fill).not.toBe("rgba(0, 0, 0, 0)");
+  expect(fill).not.toBe(cardFill);
   await page
     .locator("details.provider-list")
     .screenshot({ path: info.outputPath("providers.png") });
-  await second.getByRole("button", { name: "Select Flashprofits HiGHS" }).click();
-  await expect(second.getByRole("button")).toHaveAttribute("aria-pressed", "true");
+  await select.click();
+  await expect(select).toHaveAttribute("aria-pressed", "true");
+  await expect(select).toHaveText("Selected");
+  await expect(select).not.toHaveCSS("background-color", fill);
   await warning.click();
   await expect(warning).toHaveAttribute("aria-expanded", "true");
   await expect(second.getByRole("button")).toHaveAttribute("aria-pressed", "true");

@@ -3,6 +3,7 @@
    * CompareForm — container assembling all form components.
    * Calls the comparison API and updates the comparison store on submit.
    */
+  import type { Address } from "viem";
   import { isRateLimited, RATE_LIMIT_MESSAGE } from "../rate-limit.js";
   import { formStore } from "../stores/formStore.svelte.js";
   import {
@@ -13,6 +14,7 @@
   import { updateUrl } from "../stores/urlSync.svelte.js";
   import { preferencesStore } from "../stores/preferencesStore.svelte.js";
   import { walletStore } from "../stores/walletStore.svelte.js";
+  import { watchClient } from "../watch-balances.js";
   import { balanceStore } from "../stores/balanceStore.svelte.js";
   import { onDestroy, untrack, tick, type Snippet } from "svelte";
   import { transactionStore } from "../stores/transactionStore.svelte.js";
@@ -32,13 +34,15 @@
   let {
     wallet,
     metadataFailed = false,
-    watching = false,
-  }: { wallet?: Snippet; metadataFailed?: boolean; watching?: boolean } = $props();
+    watchAddress = null,
+  }: { wallet?: Snippet; metadataFailed?: boolean; watchAddress?: Address | null } = $props();
+  const watching = $derived(watchAddress !== null && !walletStore.address);
 
   const AUTO_COMPARE_DELAY_MS = 600;
   const SELL_BALANCE_PERCENTAGES = [25, 50, 75] as const;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let generation = 0;
+  let watchFill: AbortController | undefined;
   let compareAfterTransaction = false;
   const conversion = $derived(formStore.nativeConversion);
   const actionLabel = $derived.by(() => {
@@ -68,6 +72,7 @@
 
   $effect(() => {
     const params = currentParams();
+    void watchAddress;
     const isConversion = Boolean(formStore.nativeConversion);
     void preferencesStore.skipPositiveSlippage;
     const walletChain = walletStore.chainId;
@@ -87,7 +92,10 @@
           void runCompare(params, generation);
         }, AUTO_COMPARE_DELAY_MS);
     });
-    return clearTimer;
+    return () => {
+      clearTimer();
+      watchFill?.abort();
+    };
   });
 
   $effect(() => {
@@ -134,6 +142,10 @@
     }
     updateUrl(params);
     preferencesStore.saveForChain(params.chainId);
+    if (!params.sender && watchAddress) {
+      await comparisonStore.compareWatched(params, watchAddress);
+      return;
+    }
     const token = formStore.fromToken;
     const output = formStore.toToken;
     if (
@@ -167,7 +179,8 @@
   let fillingBalance = $state(false);
   let balanceMessage = $state("");
   const wrongSellNetwork = $derived(
-    walletStore.chainId !== formStore.chainId || balanceStore.from.status === "wrong_network"
+    walletStore.isConnected &&
+      (walletStore.chainId !== formStore.chainId || balanceStore.from.status === "wrong_network")
   );
   const balanceActionBusy = $derived(fillingBalance || transactionStore.busy);
 
@@ -176,9 +189,13 @@
   ): Promise<void> {
     if (balanceActionBusy) return;
     const token = formStore.fromToken;
-    const account = walletStore.address;
-    const provider = walletStore.provider;
+    const watched = watching ? watchAddress : null;
+    const account = walletStore.address ?? watched;
     const chainId = formStore.chainId;
+    const controller = watched ? new AbortController() : undefined;
+    const provider = controller
+      ? watchClient(chainId, controller.signal)?.transport
+      : walletStore.provider;
     if (wrongSellNetwork) {
       if (percent === 100) await walletStore.switchChain(chainId);
       return;
@@ -195,9 +212,11 @@
     const selectedConversion = conversion;
     const reserveGas = percent === 100 && isNativeToken(token.address);
     fillingBalance = true;
+    watchFill = controller;
     balanceMessage = "";
     try {
       const checkWallet = async () => {
+        if (watched) return;
         const [chain, accounts] = await Promise.all([
           provider.request({ method: "eth_chainId" }),
           provider.request({ method: "eth_accounts" }),
@@ -211,6 +230,8 @@
       };
       await checkWallet();
       let raw = await readBalance(provider, account, token.address);
+      if (epoch !== generation) return;
+      if (watched) balanceStore.from.raw = raw;
       if (reserveGas) {
         if (raw <= 0n) throw new Error("No native balance is available after reserving gas.");
         let reserve: bigint;
@@ -233,7 +254,7 @@
             maxHops: chainId === 1 ? preferencesStore.maxHops : undefined,
             sender: account,
           };
-          const preview = await requestQuotes(params);
+          const preview = await requestQuotes(params, controller?.signal);
           const providerName = comparisonStore.activeProvider ?? preview.recommendation;
           const route = preview.quotes.find((quote) => quote.provider === providerName);
           if (!route?.execution || !route.gas_used || BigInt(route.gas_used) <= 0n)
@@ -266,14 +287,17 @@
       if (
         epoch !== generation ||
         transactionStore.busy ||
-        provider !== walletStore.provider ||
-        account !== walletStore.address ||
-        chainId !== walletStore.chainId
+        (watched
+          ? watched !== watchAddress || walletStore.address !== null
+          : provider !== walletStore.provider ||
+            account !== walletStore.address ||
+            chainId !== walletStore.chainId)
       )
         return;
       if (reserveGas)
-        balanceMessage =
-          "An estimated gas reserve was deducted. Fees will be checked again before submission.";
+        balanceMessage = watched
+          ? "An estimated gas reserve was deducted."
+          : "An estimated gas reserve was deducted. Fees will be checked again before submission.";
       formStore.mode = "exactIn";
       formStore.sellAmount = exactAmount(raw, token.decimals);
       await tick();
@@ -284,6 +308,7 @@
       if (epoch === generation)
         balanceMessage = `Cannot fill balance: ${error instanceof Error ? error.message : "Fee data unavailable. Enter an amount manually."}`;
     } finally {
+      watchFill = undefined;
       fillingBalance = false;
     }
   }
@@ -354,7 +379,7 @@
       </button>
     {/snippet}
     {#snippet sellBalance()}
-      {#if walletStore.isConnected}
+      {#if walletStore.isConnected || watching}
         <div class="balance-actions">
           <button
             type="button"
@@ -368,28 +393,25 @@
             {balanceLabel("from")}
             {formStore.fromToken?.symbol ?? ""}
           </button>
-          <div class="balance-shortcuts">
-            {#each SELL_BALANCE_PERCENTAGES as percent (percent)}
-              <button
-                type="button"
-                class="balance-display balance-percentage"
-                aria-label="Use {percent}% of sell balance"
-                disabled={balanceActionBusy ||
-                  wrongSellNetwork ||
-                  balanceStore.from.status !== "ready" ||
-                  balanceStore.from.raw === 0n}
-                onclick={() => void useSellBalance(percent)}
-              >
-                {percent}%
-              </button>
-            {/each}
-          </div>
+          {#if walletStore.isConnected}
+            <div class="balance-shortcuts">
+              {#each SELL_BALANCE_PERCENTAGES as percent (percent)}
+                <button
+                  type="button"
+                  class="balance-display balance-percentage"
+                  aria-label="Use {percent}% of sell balance"
+                  disabled={balanceActionBusy ||
+                    wrongSellNetwork ||
+                    balanceStore.from.status !== "ready" ||
+                    balanceStore.from.raw === 0n}
+                  onclick={() => void useSellBalance(percent)}
+                >
+                  {percent}%
+                </button>
+              {/each}
+            </div>
+          {/if}
         </div>
-      {:else if watching}
-        <span class="balance-display" aria-label="From token balance">
-          {balanceLabel("from")}
-          {formStore.fromToken?.symbol ?? ""}
-        </span>
       {/if}
     {/snippet}
     {#snippet buyBalance()}

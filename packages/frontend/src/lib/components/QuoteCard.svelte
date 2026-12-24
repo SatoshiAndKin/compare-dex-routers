@@ -31,6 +31,7 @@
     usdConversion?: QuoteResponse["usd_conversion"];
     rankingNote?: string;
     routeDetailsOpen?: boolean;
+    watching?: boolean;
   }
 
   let {
@@ -45,6 +46,7 @@
     recommendationBasis = "none",
     usdConversion = null,
     rankingNote = "",
+    watching = false,
     routeDetailsOpen = $bindable(false),
   }: Props = $props();
 
@@ -153,7 +155,7 @@
             {#if rankingNote}<span>{rankingNote}</span>{/if}
             <QuoteSimulation {quote} />
             <QuoteCosts {quote} basis={recommendationBasis} />
-            {#if !walletStore.isConnected && isPreviewQuote(quote)}
+            {#if !watching && !walletStore.isConnected && isPreviewQuote(quote)}
               <QuoteWalletButton
                 label="Connect wallet to simulate"
                 beforeOpen={closeAndFocusTrigger}
@@ -168,6 +170,7 @@
         {gasPriceGwei}
         {recommendationBasis}
         {usdConversion}
+        {watching}
         bind:open={routeDetailsOpen}
       />
 

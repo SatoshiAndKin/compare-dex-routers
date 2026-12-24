@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import {
   decodeFunctionData,
   encodeAbiParameters,
@@ -20,8 +20,36 @@ const watched = "0x1234567890123456789012345678901234567890";
 const replacement = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd";
 const wrapped = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
 
+async function watchQuoteFixture(page: Page) {
+  await fixture(page, (comparison) => {
+    const [best, preview] = comparison.quotes;
+    if (!best || !preview) throw new Error("Expected two provider quotes");
+    if (best.sender === replacement) {
+      comparison.recommendation = null;
+      comparison.recommendation_basis = "none";
+      for (const quote of comparison.quotes) {
+        quote.simulation_status = "failed";
+        quote.execution = null;
+      }
+    }
+    if (best.sender !== watched) return;
+    comparison.gas_adjusted_rate = {
+      native_raw_per_token: "500000000000000",
+      native_decimals: 18,
+      token_decimals: 6,
+    };
+    best.output_amount = "0.99";
+    best.output_amount_raw = "990000";
+    best.gas_cost_native = "0.000005";
+    preview.simulation_status = "not_run";
+    preview.sender = null;
+    preview.execution = null;
+    preview.gas_cost_native = null;
+  });
+}
+
 test("resolves an ENS name and watches its full address without connecting", async ({ page }) => {
-  await fixture(page);
+  await watchQuoteFixture(page);
   const releaseLookup = deferred<undefined>();
   const releaseCanceledLookup = deferred<undefined>();
   const resolver = mainnet.contracts.ensUniversalResolver.address;
@@ -84,10 +112,12 @@ test("resolves an ENS name and watches its full address without connecting", asy
   await expect(page.getByText(watched, { exact: true })).toBeVisible();
   await expect(page.getByLabel("From token balance")).toContainText("Balance: 12.5 USDC");
   const request = page.waitForRequest(
-    (request) => new URL(request.url()).pathname === "/api/quote"
+    (request) => new URL(request.url()).searchParams.get("sender") === watched
   );
   await page.getByRole("button", { name: "Compare Quotes" }).click();
-  expect(new URL((await request).url()).searchParams.has("sender")).toBe(false);
+  await request;
+  await expect(page.getByText("≈ 0.98 USDT", { exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("sender")).toBe(false);
   await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);
 
   await connect.click();
@@ -111,9 +141,10 @@ test("resolves an ENS name and watches its full address without connecting", asy
   await expect(page.getByText(replacement, { exact: true })).toHaveCount(0);
 });
 
-test("watches a full address without using it as a quote sender or wallet", async ({ page }) => {
-  await fixture(page);
+test("simulates a watched address while keeping wallet actions disabled", async ({ page }) => {
+  await watchQuoteFixture(page);
   const releaseBalances = deferred<undefined>();
+  let watchedBalance = 12_500_000n;
   const reads: { token: string; owner: string }[] = [];
   const senders: (string | null)[] = [];
   page.on("request", (request) => {
@@ -132,7 +163,8 @@ test("watches a full address without using it as a quote sender or wallet", asyn
         json: { jsonrpc: "2.0", id, error: { code: -32000, message: "Unavailable" } },
       });
     }
-    const raw = token === FROM.toLowerCase() ? (owner === watched ? 12_500_000n : 3_000_000n) : 0n;
+    const raw =
+      token === FROM.toLowerCase() ? (owner === watched ? watchedBalance : 3_000_000n) : 0n;
     return route.fulfill({ json: { jsonrpc: "2.0", id, result: toHex(raw, { size: 32 }) } });
   });
   await installWallet(page, 1, SENDER, async (method) => {
@@ -164,7 +196,7 @@ test("watches a full address without using it as a quote sender or wallet", asyn
   expect(reads).toEqual([]);
   await address.fill(` ${watched} `);
   await address.press("Enter");
-  const sell = page.getByLabel("From token balance");
+  const sell = page.getByRole("button", { name: "From token balance", exact: true });
   const buy = page.getByLabel("To token balance");
   await expect(dialog).toHaveCount(0);
   await expect(connect).toBeFocused();
@@ -186,8 +218,23 @@ test("watches a full address without using it as a quote sender or wallet", asyn
   await expect(page.getByRole("button", { name: "Use 25% of sell balance" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Approve token spending" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);
-  await expect.poll(() => senders.length).toBeGreaterThan(0);
-  expect(senders.every((sender) => sender === null)).toBe(true);
+  const dex = page.getByRole("region", { name: "DEX router quotes" });
+  await expect(dex.getByText("≈ 0.98 USDT", { exact: true })).toBeVisible();
+  await expect(dex.getByRole("button", { name: "Connect wallet for gas estimates" })).toHaveCount(
+    0
+  );
+  expect(senders).toContain(watched);
+
+  watchedBalance = 12_345_678n;
+  const maxQuote = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === "/api/quote" && url.searchParams.get("amount") === "12.345678";
+  });
+  await sell.click();
+  await expect(page.locator("#sell-amount")).toHaveValue("12.345678");
+  await expect(sell).toContainText("Balance: 12.345678 USDC");
+  expect(new URL((await maxQuote).url()).searchParams.get("sender")).toBe(watched);
+  await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);
 
   await connect.click();
   await expectAccordion(manage, details);
@@ -197,6 +244,12 @@ test("watches a full address without using it as a quote sender or wallet", asyn
   await expect(page.getByText(replacement, { exact: true })).toBeVisible();
   await expect(sell).toContainText("Balance: 3 USDC");
   await expect(buy).toContainText("Balance unavailable");
+  await expect(dex.getByText("Unavailable", { exact: true })).toBeVisible();
+  await expect(dex.getByRole("button", { name: "Connect wallet for gas estimates" })).toHaveCount(
+    0
+  );
+  expect(senders).toContain(replacement);
+  expect(senders.at(-1)).toBeNull();
 
   await connect.click();
   await manage.click();
@@ -211,6 +264,47 @@ test("watches a full address without using it as a quote sender or wallet", asyn
   await expect(page.getByText(watched, { exact: true })).toHaveCount(0);
   await expect(sell).toContainText("Balance: 55 USDC");
   await expect(page.getByRole("button", { name: "Use 25% of sell balance" })).toBeEnabled();
+});
+
+async function watchNativeBalance(page: Page) {
+  await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Select wallet provider" });
+  await dialog.getByRole("button", { name: "Watch an address", exact: true }).click();
+  await dialog.getByRole("textbox", { name: "Wallet address or ENS name" }).fill(watched);
+  await dialog.getByRole("button", { name: "Watch address", exact: true }).click();
+}
+
+test("fills the watched native maximum with a gas reserve in Exact Input mode", async ({
+  page,
+}) => {
+  await fixture(page);
+  let gasPrice = toHex(20_000_000_000n);
+  await page.route(mainnet.rpcUrls.default.http[0], async (route) => {
+    const { id, method, params } = route.request().postDataJSON();
+    if (method === "eth_getBalance") expect(params).toEqual([watched, "latest"]);
+    const results = {
+      eth_getBalance: toHex(1_234_567_890_123_456_789n),
+      eth_call: toHex(0n, { size: 32 }),
+      eth_gasPrice: gasPrice,
+    };
+    expect(Object.keys(results)).toContain(method);
+    return route.fulfill({
+      json: { jsonrpc: "2.0", id, result: results[method as keyof typeof results] },
+    });
+  });
+  await page.goto(`/?chainId=1&from=${NATIVE_TOKEN}&to=${TO}&amount=1&mode=exactOut`);
+  await watchNativeBalance(page);
+  const balance = page.getByRole("button", { name: "From token balance" });
+  const sell = page.locator("#sell-amount");
+  await balance.click();
+  await expect(sell).toHaveValue("1.231687890123456789");
+  await expect(page).not.toHaveURL(/mode=exactOut/);
+  await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);
+
+  gasPrice = "0x0";
+  await balance.click();
+  await expect(page.getByText(/Gas fee data is unavailable/)).toBeVisible();
+  await expect(sell).toHaveValue("1.231687890123456789");
 });
 
 test("reads native and wrapped balances while keeping wrap and unwrap disabled", async ({
@@ -237,18 +331,23 @@ test("reads native and wrapped balances while keeping wrap and unwrap disabled",
     const { id, method, params } = route.request().postDataJSON();
     if (method === "eth_getBalance") expect(params).toEqual([watched, "latest"]);
     if (method === "eth_call") expect(params[0].to.toLowerCase()).toBe(wrapped.toLowerCase());
-    expect(["eth_getBalance", "eth_call"]).toContain(method);
-    const result = method === "eth_getBalance" ? toHex(2n * 10n ** 18n) : toHex(0n, { size: 32 });
+    const results = {
+      eth_getBalance: toHex(2n * 10n ** 18n),
+      eth_call: toHex(0n, { size: 32 }),
+      eth_getCode: "0x6000",
+      eth_estimateGas: toHex(30_000n),
+      eth_gasPrice: "0x1",
+    };
+    expect(Object.keys(results)).toContain(method);
+    const result = results[method as keyof typeof results];
     return route.fulfill({ json: { jsonrpc: "2.0", id, result } });
   });
   await page.goto(`/?chainId=1&from=${zeroAddress}&to=${wrapped}&amount=1`);
-  await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Select wallet provider" });
-  await dialog.getByRole("button", { name: "Watch an address", exact: true }).click();
-  await dialog.getByRole("textbox", { name: "Wallet address or ENS name" }).fill(watched);
-  await dialog.getByRole("button", { name: "Watch address", exact: true }).click();
+  await watchNativeBalance(page);
   await expect(page.getByLabel("From token balance")).toContainText("Balance: 2 ETH");
   await expect(page.getByLabel("To token balance")).toContainText("Balance: 0 WETH");
+  await page.getByRole("button", { name: "From token balance" }).click();
+  await expect(page.locator("#sell-amount")).toHaveValue("1.999999999999964");
   await expect(page.getByRole("button", { name: "Wrap ETH", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Swap tokens", exact: true }).click();
   await expect(page.getByRole("button", { name: "Unwrap WETH", exact: true })).toBeDisabled();

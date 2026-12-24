@@ -24,6 +24,7 @@
     dexRefreshDisabled = false,
     stale,
     dexRefreshing = false,
+    watching = false,
     quoteRequestedAt,
     dexRefresh,
     dexStatus,
@@ -37,6 +38,7 @@
     dexRefreshDisabled?: boolean;
     stale: boolean;
     dexRefreshing?: boolean;
+    watching?: boolean;
     quoteRequestedAt?: (quote: Quote) => number | null;
     dexRefresh?: Snippet<[number, number | null]>;
     dexStatus?: Snippet;
@@ -193,7 +195,7 @@
     const nativePerToken = BigInt(gasAdjustedRate?.native_raw_per_token ?? "1");
     const tokenUnit = 10n ** BigInt(gasAdjustedRate?.token_decimals ?? 0);
     // Use the same unrounded integer scale as the API recommendation.
-    return matchingDex
+    const ranked = matchingDex
       .flatMap((quote) => {
         const rawAmount = BigInt(quote[amountField]);
         if (rawAmount <= 0n) return [];
@@ -214,6 +216,10 @@
         ];
       })
       .sort((left, right) => comparePrices(left.amount, right.amount));
+    // A watched account's after-gas comparison needs routes that simulated successfully.
+    return watching && ranked.some((route) => route.gasKnown)
+      ? ranked.filter((route) => route.gasKnown)
+      : ranked;
   });
   const bestDex = $derived(rankedDex[0]?.quote ?? null);
   const dexIncludesGas = $derived(rankedDex.some((route) => route.gasKnown));
@@ -328,12 +334,9 @@
       {#if provider}
         <div class="dex-comparison">
           <PositiveSlippageWarning {provider} />
-          <span>
-            <strong>{provider}</strong>
-            {#if comparison?.differences.dex}
-              has <span>{comparison.differences.dex}</span>
-            {/if}
-          </span>
+          {#if comparison?.differences.dex}
+            <span>{comparison.differences.dex}</span>
+          {/if}
         </div>
       {/if}
     </div>
@@ -382,14 +385,17 @@
   {#if params || dex || slippageBps !== undefined}
     <div class="venue-grid">
       <section aria-label="DEX router quotes" class="venue-card">
-        <header class={["venue-heading", slippageBps !== undefined && "dex-heading"]}>
+        <header
+          class={["venue-heading", "dex-heading", slippageBps !== undefined && "has-slippage"]}
+        >
           <h3 class="venue-title">DEX routers</h3>
           {@render dexRefresh?.(now, dexAgeTime)}
-          <span class="winner-slot">
+          <div class="dex-leader">
+            {#if quoteForDexAge}<span>{quoteForDexAge.provider}</span>{/if}
             {#if comparison?.winner === "dex" || comparison?.winner === "tie"}
               {@render winnerStar(comparison.label, comparison.provisional)}
             {/if}
-          </span>
+          </div>
           <InfoPopover label="About DEX prices">
             {#if dexIncludesGas}
               <strong>DEX comparison includes gas where available</strong>
@@ -400,7 +406,7 @@
             {:else}
               <strong>DEX comparison excludes gas</strong>
               <span>
-                {walletStore.isConnected
+                {walletStore.isConnected || watching
                   ? "Gas estimates are unavailable for these quotes."
                   : "Connect your wallet to get gas estimates when available."}
               </span>
@@ -453,6 +459,8 @@
                 ≈ {adjustedDexAmount}
                 {exactOut ? bestDex.from_symbol : bestDex.to_symbol}
               </span>
+            {:else if watching}
+              <span class="venue-status">{dexRefreshing ? "Estimating…" : "Unavailable"}</span>
             {:else if walletStore.isConnected}
               <button
                 type="submit"
@@ -703,9 +711,38 @@
     min-height: 44px;
   }
   .dex-heading {
+    container-type: inline-size;
     grid-template:
-      "title title  refresh info settings"
-      "age   winner refresh info settings" / max-content minmax(0, 1fr) 44px 44px 44px;
+      "title  age    refresh info" 22px
+      "leader leader refresh info" minmax(22px, auto) / max-content minmax(0, 1fr) 44px 44px;
+  }
+  .dex-heading.has-slippage {
+    grid-template:
+      "title  age    refresh info settings" 22px
+      "leader leader refresh info settings" minmax(22px, auto) / max-content minmax(0, 1fr)
+      44px 44px 44px;
+  }
+  .dex-heading .venue-title,
+  .dex-heading > :global(.quote-age) {
+    align-self: center;
+  }
+  .dex-heading > :global(.quote-age) {
+    min-width: 0;
+    padding-inline-start: 0.375rem;
+  }
+  .dex-heading > :global(button),
+  .dex-heading > :global(.info-control) {
+    align-self: start;
+  }
+  .dex-leader {
+    grid-area: leader;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+    padding-inline-end: 0.25rem;
+    font-size: 0.8125rem;
+    line-height: 1.2;
   }
   .dex-heading > :global(.slippage-presets) {
     grid-area: settings;

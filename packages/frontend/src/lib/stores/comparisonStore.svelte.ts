@@ -392,10 +392,15 @@ class ComparisonStore {
     return result;
   }
 
+  compareWatched(params: CompareParams, address: string): Promise<void> {
+    return this.loadQuotes(params, { ...params, sender: address }, undefined, true);
+  }
+
   private async loadQuotes(
     params: CompareParams,
     initial: CompareParams,
-    balance?: { read: () => bigint | null; decimals: number }
+    balance?: { read: () => bigint | null; decimals: number },
+    watching = false
   ): Promise<void> {
     this.cancel();
     this.error = null;
@@ -410,10 +415,15 @@ class ComparisonStore {
       const keepSpender = approvalSpender
         ? { approvalSpender, provider: this.workflowProvider ?? undefined }
         : {};
-      const requestedAt = Date.now();
+      let requestedAt = Date.now();
       const walletRequestTimes = new Map<string, number>();
       let data = await requestQuotes({ ...initial, ...keepSpender }, controller.signal);
       if (sequence !== this.sequence || controller.signal.aborted) return;
+      if (watching && !data.recommendation) {
+        requestedAt = Date.now();
+        data = await requestQuotes(params, controller.signal);
+        if (sequence !== this.sequence || controller.signal.aborted) return;
+      }
       const raw = balance?.read() ?? null;
       if (
         balance &&
@@ -439,7 +449,15 @@ class ComparisonStore {
         }
       }
       if (sequence !== this.sequence || controller.signal.aborted) return;
-      this.quotes = data.quotes;
+      // A watched account's simulation provides prices and costs only.
+      this.quotes = watching
+        ? data.quotes.map((quote) => ({
+            ...quote,
+            sender: null,
+            execution: null,
+            wallet_setup: undefined,
+          }))
+        : data.quotes;
       for (const quote of this.quotes)
         this.quoteRequestTimes.set(quote, walletRequestTimes.get(quote.provider) ?? requestedAt);
       this.failures = data.failures;

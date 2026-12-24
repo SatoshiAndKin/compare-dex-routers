@@ -115,6 +115,22 @@ test("keeps venue headings and adjacent icon targets compact with a long warning
     expect(refresh).toMatchObject({ width: 44, height: 44 });
     expect(info).toEqual({ ...refresh, x: refresh.x + 44 });
     if (label === "DEX routers") {
+      const age = panel.getByRole("timer", { name: "DEX quote age" });
+      const lead = header.getByText("curve", { exact: true });
+      await expect(lead).toBeVisible();
+      const [titleBox, ageBox, leadBox] = await Promise.all([
+        heading.boundingBox(),
+        age.boundingBox(),
+        lead.boundingBox(),
+      ]);
+      if (!titleBox || !ageBox || !leadBox) throw new Error("Missing DEX heading contents");
+      expect(ageBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width);
+      expect(ageBox.y).toBeLessThan(titleBox.y + titleBox.height);
+      expect(ageBox.y + ageBox.height).toBeGreaterThan(titleBox.y);
+      expect(leadBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
+      expect(await age.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+        true
+      );
       const bounds = await header.boundingBox();
       if (!bounds) throw new Error("Missing DEX header");
       expect(gear).toEqual({
@@ -466,9 +482,8 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     await expect(dexStar).toBeVisible();
     await expect(coinbaseStar).toHaveCount(0);
     const rates = dex.getByRole("group", { name: "DEX average trade price" });
-    const summary = rates.getByText("relay has 0.18% more value vs Flashprofits HiGHS", {
-      exact: true,
-    });
+    await expect(dex.locator("header").getByText("relay", { exact: true })).toBeVisible();
+    const summary = rates.getByText("0.18% more value vs Flashprofits HiGHS", { exact: true });
     await expect(summary).toBeVisible();
     await expect(dex.locator(".amounts")).not.toContainText("more value");
     const rateBox = await rates.locator(".rate-values").boundingBox();

@@ -11,12 +11,14 @@
     recommendationBasis?: QuoteResponse["recommendation_basis"];
     usdConversion?: QuoteResponse["usd_conversion"];
     open?: boolean;
+    watching?: boolean;
   }
   let {
     quote,
     gasPriceGwei = null,
     recommendationBasis = "none",
     usdConversion = null,
+    watching = false,
     open = $bindable(false),
   }: Props = $props();
   const accessListFields = $derived.by(() => {
@@ -115,7 +117,7 @@
   </button>
   {#if open}
     <div class="details-content">
-      {#if !walletStore.isConnected && isPreviewQuote(quote)}
+      {#if !watching && !walletStore.isConnected && isPreviewQuote(quote)}
         <div class="detail-field">
           <span class="detail-label">Gas and approval costs</span>
           <QuoteWalletButton

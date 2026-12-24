@@ -361,7 +361,7 @@ and hashes live in `docs-assets.ts`; its OpenAPI server URL is relative so direc
 and `/api`-prefixed deployments work.
 The space theme uses local SVG/CSS assets and the existing light/dark preference.
 
-Native assets come from `/config` independently of token lists. Native balances use `eth_getBalance` and need no approvals. The 25%, 50%, and 75% sell shortcuts use the raw balance and round down to the smallest unit of the token. Clicking the sell balance fills the maximum. For native assets, the maximum first obtains a route estimate, reserves gas with the 20% margin and fresh network fees, and fails closed when fees are unavailable. Balance response sequences discard outdated reads.
+Native assets come from `/config` independently of token lists. Native balances use `eth_getBalance` and need no approvals. The 25%, 50%, and 75% sell shortcuts use the raw balance and round down to the smallest unit of the token. Clicking the sell balance fills the maximum in Exact Input mode. For watched addresses, the app reads the balance and fees from the network without connecting a wallet. For native assets, the maximum first obtains a route estimate, reserves gas with the 20% margin and fresh network fees, and fails closed when fees are unavailable. Balance response sequences discard outdated reads.
 
 Each swap panel puts the full-width amount below its label and token picker. The token info control
 opens the full address and Copy button. Copy failures keep the address selectable
@@ -379,7 +379,10 @@ depth estimate. DEX previews with no wallet use the quoted amounts. When gas
 estimates are available, exact-input trades rank by output value less gas.
 Target-output trades rank by input cost plus gas. DEX gas estimates cover the
 swap and required approvals. The API supplies the native conversion rate that
-it uses for its recommendation. The cards can compare quotes without complete gas
+it uses for its recommendation. Watch mode asks the quote API to simulate using
+the watched address and displays estimates without enabling wallet actions. If no
+route simulates, the browser retains quoted prices and shows the gas estimate as
+unavailable. The cards can compare quotes without complete gas
 estimates at their quoted amounts and identify a potential winner. A DEX lead
 names the next-best route, which can be another DEX or Coinbase. A margin
 versus a runner-up with missing gas is provisional. Both venues get a star

@@ -191,12 +191,12 @@
 
   <main class="app-main">
     {#if metadataError}<p role="alert">{metadataError}. Select the token again to retry.</p>{/if}
-    <CompareForm metadataFailed={metadataError !== null} watching={Boolean(watchAddress)}>
+    <CompareForm metadataFailed={metadataError !== null} {watchAddress}>
       {#snippet wallet()}
         <WalletButton onConnectClick={openWalletMenu} {watchAddress} watchName={watch?.name} />
       {/snippet}
     </CompareForm>
-    {#if !formStore.nativeConversion}<QuoteResults />{/if}
+    {#if !formStore.nativeConversion}<QuoteResults watching={watchAddress !== null} />{/if}
   </main>
 </div>
 

@@ -95,7 +95,7 @@ test("reviews the better Future Routing quote and resumes deployment in the trad
     region.getByRole("group", { name: "Quote from nordstern", exact: true })
   ).toBeVisible();
   const dex = page.getByRole("region", { name: "DEX router quotes" });
-  await expect(dex.getByText("Future Routing has 0.3% more value vs nordstern")).toBeVisible();
+  await expect(dex.getByText("0.3% more value vs nordstern", { exact: true })).toBeVisible();
   await review.click();
   await expect(
     region.getByRole("group", { name: "Quote from Future Routing", exact: true })
