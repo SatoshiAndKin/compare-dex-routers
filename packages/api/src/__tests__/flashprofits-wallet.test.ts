@@ -1,9 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   encodeAbiParameters,
   getCreate2Address,
   hexToBytes,
-  keccak256,
   toFunctionSelector,
   zeroHash,
   type Address,
@@ -18,11 +17,6 @@ import {
   sharedContracts,
   walletFactory,
 } from "../flashprofits-guarded-factory.generated.js";
-import {
-  sharedContracts as sizedContracts,
-  walletFactory as sizedFactory,
-} from "../flashprofits-sized-factory.generated.js";
-
 const wallet = "0x1111111111111111111111111111111111111111";
 const deployerCode =
   "0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3";
@@ -35,9 +29,6 @@ const callback = sharedContracts.find((contract) => contract.label === "swap cal
 if (!interpreter || !callback) throw new Error("Missing generated Flashprofits contracts");
 const flashAccountCode = "0x07";
 const callbackCode = "0x04";
-const sizedInterpreterCode = "0x05";
-const sizedFactoryCode = "0x06";
-const [sizedInterpreter] = sizedContracts;
 
 vi.mock("viem", async (original) => {
   const viem = await original<typeof import("viem")>();
@@ -48,8 +39,6 @@ vi.mock("viem", async (original) => {
       if (bytes === interpreterCode) return interpreter.codeHash;
       if (bytes === callbackCode) return callback.codeHash;
       if (bytes === factoryCodeFixture) return walletFactory.codeHash;
-      if (bytes === sizedInterpreterCode) return sizedInterpreter.codeHash;
-      if (bytes === sizedFactoryCode) return sizedFactory.codeHash;
       return viem.keccak256(bytes);
     },
   };
@@ -77,10 +66,8 @@ function fixture(
   } as unknown as PublicClient;
 }
 
-afterEach(() => vi.unstubAllEnvs());
-
 describe("Flashprofits contract setup", () => {
-  it.each([walletFactory, sizedFactory])(
+  it.each([walletFactory])(
     "binds the seven-byte factory at $address to its interpreter",
     (factory) => {
       const salt = factory.deploymentData.slice(0, 66) as Hex;
@@ -106,40 +93,37 @@ describe("Flashprofits contract setup", () => {
     await expect(flashprofitsWallet(client, wallet)).resolves.toEqual({
       kind: "delegation",
       account: wallet,
+      interpreter: walletFactory.interpreter,
     });
   });
 
-  it("records the pending FlashAccount deployment without using it for wallet delegation", async () => {
+  it("verifies the FlashAccount deployment and rejects unrecognized delegations", async () => {
     expect(hexToBytes(flashAccountDeployment.salt)).toHaveLength(32);
     expect(
       hexToBytes(flashAccountDeployment.address).filter((byte) => byte === 0).length
     ).toBeGreaterThanOrEqual(7);
+    expect(flashAccountDeployment.address).not.toBe(flashAccount);
     const client = fixture(undefined, deployerCode, true, flashAccountDeployment.address);
     await expect(flashprofitsWallet(client, wallet)).resolves.toMatchObject({ kind: "setup" });
-    expect(client.getCode).not.toHaveBeenCalledWith({ address: flashAccountDeployment.address });
+    expect(client.getCode).not.toHaveBeenCalledWith({ address: flashAccount });
   });
 
-  it.each([false, true])(
-    "offers the current interpreter first with guarded=%s",
-    async (guarded) => {
-      expect(
-        await flashprofitsWallet(fixture(undefined, deployerCode, false), wallet, guarded)
-      ).toEqual({
-        kind: "setup",
-        action: {
-          to: walletFactory.deployer,
-          data: interpreter.deploymentData,
-          contract: {
-            kind: "shared",
-            address: interpreter.address,
-            label: interpreter.label,
-            code_hash: interpreter.codeHash,
-            deployer_code_hash: walletFactory.deployerCodeHash,
-          },
+  it("offers the current interpreter first", async () => {
+    expect(await flashprofitsWallet(fixture(undefined, deployerCode, false), wallet)).toEqual({
+      kind: "setup",
+      action: {
+        to: walletFactory.deployer,
+        data: interpreter.deploymentData,
+        contract: {
+          kind: "shared",
+          address: interpreter.address,
+          label: interpreter.label,
+          code_hash: interpreter.codeHash,
+          deployer_code_hash: walletFactory.deployerCodeHash,
         },
-      });
-    }
-  );
+      },
+    });
+  });
 
   it("offers the canonical CREATE2 deployment when the factory is empty", async () => {
     const setup = await flashprofitsWallet(fixture(), wallet);
@@ -171,14 +155,6 @@ describe("Flashprofits contract setup", () => {
     ["deployer could not be verified", fixture(undefined, "0x02")],
   ] as const)("blocks setup when it finds %s", async (reason, client) => {
     await expect(flashprofitsWallet(client, wallet)).rejects.toThrow(reason);
-  });
-
-  it("does not deploy a missing factory configured by override", async () => {
-    vi.stubEnv("FLASHPROFITS_WALLET_FACTORY", wallet);
-    vi.stubEnv("FLASHPROFITS_WALLET_FACTORY_CODE_HASH", keccak256("0x02"));
-    await expect(flashprofitsWallet(fixture(), wallet)).rejects.toThrow(
-      "factory has no deployed code"
-    );
   });
 
   it("offers the per-wallet executor setup after factory deployment", async () => {
@@ -233,36 +209,39 @@ describe("Flashprofits contract setup", () => {
     });
   });
 
-  it("binds a sized wallet only after its registered interpreter, factory, and proxy are ready", async () => {
-    vi.stubEnv("FLASHPROFITS_SIZED_WALLET", "true");
+  it("checks the owner and shared interpreter before binding a proxy", async () => {
     const proxy = "0x9999999999999999999999999999999999999999";
-    const codes = new Map<string, Hex>([[sizedFactory.deployer, deployerCode]]);
+    const codes = new Map<string, Hex>([[walletFactory.deployer, deployerCode]]);
     const client = {
       getCode: vi.fn(async ({ address }: { address: string }) => codes.get(address)),
       readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
-        if (functionName === "interpreter") return sizedFactory.interpreter;
+        if (functionName === "interpreter") return walletFactory.interpreter;
         return functionName === "owner" ? wallet : proxy;
       }),
     } as unknown as PublicClient;
 
     for (const [address, code, kind] of [
-      [sizedInterpreter.address, sizedInterpreterCode, "shared"],
-      [sizedFactory.address, sizedFactoryCode, "shared"],
+      [interpreter.address, interpreterCode, "shared"],
+      [walletFactory.address, factoryCodeFixture, "shared"],
       [proxy, "0x07", "executor"],
     ] as const) {
       const binding = await flashprofitsWallet(client, wallet);
       expect(binding).toMatchObject({ kind: "setup", action: { contract: { address, kind } } });
-      expect(binding).not.toHaveProperty("planned");
       codes.set(address, code);
     }
 
     await expect(flashprofitsWallet(client, wallet)).resolves.toEqual({
       kind: "executor",
       account: proxy,
-      interpreter: sizedFactory.interpreter,
+      interpreter: walletFactory.interpreter,
     });
-    await expect(flashprofitsRouteSetups(client, [sizedInterpreter.address])).resolves.toEqual([]);
-    codes.set(sizedInterpreter.address, "0xff");
+    await expect(flashprofitsRouteSetups(client, [interpreter.address])).resolves.toEqual([]);
+    vi.mocked(client.readContract).mockImplementation(async ({ functionName }) => {
+      if (functionName === "interpreter") return walletFactory.interpreter;
+      return proxy;
+    });
+    await expect(flashprofitsWallet(client, wallet)).rejects.toThrow("could not be verified");
+    codes.set(interpreter.address, "0xff");
     await expect(flashprofitsWallet(client, wallet)).rejects.toThrow("Unexpected code");
   });
 

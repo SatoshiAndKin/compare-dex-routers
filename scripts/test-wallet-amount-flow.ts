@@ -15,6 +15,7 @@ import {
   encodeFunctionData,
   erc20Abi,
   http,
+  keccak256,
   maxUint256,
   parseAbi,
   size,
@@ -25,8 +26,11 @@ import {
 import { mainnet } from "viem/chains";
 import { fetchFlashprofitsPrices } from "../packages/api/src/flashprofits.js";
 import { flashprofitsWallet } from "../packages/api/src/flashprofits-wallet.js";
-import { walletFactory as guardedFactory } from "../packages/api/src/flashprofits-guarded-factory.generated.js";
-import { walletFactory } from "../packages/api/src/flashprofits-sized-factory.generated.js";
+import {
+  flashAccount,
+  flashAccountHash,
+  walletFactory,
+} from "../packages/api/src/flashprofits-guarded-factory.generated.js";
 
 const fixture = fileURLToPath(new URL("../e2e/wallet-amount-flow/", import.meta.url));
 const input = "0x1111111111111111111111111111111111111111";
@@ -34,6 +38,7 @@ const intermediate = "0x2222222222222222222222222222222222222222";
 const router = "0x7a250d5630b4cf539739df2c5dacb4c659f2488d";
 const SCALE = 10n ** 18n;
 const funding = 100_000n;
+const cap = 100_500n;
 const highRate = (SCALE * 9950n) / 10_000n;
 const slippageBps = 50;
 const depositAbi = parseAbi([
@@ -120,8 +125,16 @@ function callStep(leg: {
   ]);
 }
 
-function walletPlan(scenario: Case, account: Address, owner: Address, deadline: bigint) {
-  const payout = (scenario.quoted * BigInt(10_000 - slippageBps)) / 10_000n;
+function walletPlan(
+  scenario: Case,
+  account: Address,
+  owner: Address,
+  deadline: bigint,
+  exactOutput: boolean
+) {
+  const payout = exactOutput
+    ? scenario.quoted
+    : (scenario.quoted * BigInt(10_000 - slippageBps)) / 10_000n;
   const checkpoint = (id: number, token: Address, address: Address) =>
     concatHex(["0x00", byte(id), "0x01", address, token]);
   const deposit = encodeFunctionData({
@@ -129,10 +142,11 @@ function walletPlan(scenario: Case, account: Address, owner: Address, deadline: 
     functionName: "deposit",
     args: [maxUint256, account],
   });
+  const proxy = account.toLowerCase() !== owner.toLowerCase();
   const steps = [
     checkpoint(0, scenario.output, owner),
-    checkpoint(1, scenario.output, account),
-    ...(scenario.refund ? [checkpoint(2, intermediate, account)] : []),
+    ...(proxy ? [checkpoint(1, scenario.output, account)] : []),
+    ...(proxy && scenario.refund ? [checkpoint(2, intermediate, account)] : []),
     callStep({
       from: 0,
       target: intermediate,
@@ -140,8 +154,9 @@ function walletPlan(scenario: Case, account: Address, owner: Address, deadline: 
       output: intermediate,
       account,
       calldata: deposit,
-      rate: highRate,
-      minimum: 99_500n,
+      rate: exactOutput ? 0n : highRate,
+      minimum: exactOutput ? 110_000n : 99_500n,
+      capped: exactOutput,
     }),
     callStep({
       from: 1,
@@ -161,12 +176,12 @@ function walletPlan(scenario: Case, account: Address, owner: Address, deadline: 
       curve: scenario.curve,
       capped: scenario.refund !== 0n,
     }),
-    ...(scenario.refund ? [concatHex(["0x0602", owner])] : []),
-    concatHex(["0x08010002", word(payout)]),
+    ...(proxy && scenario.refund ? [concatHex(["0x0602", owner])] : []),
+    concatHex([proxy ? "0x08010002" : "0x08000002", word(payout)]),
   ];
   return concatHex([
     "0x04030002",
-    word(funding),
+    word(exactOutput ? cap : funding),
     toHex(steps.length, { size: 2 }),
     word(deadline),
     ...steps,
@@ -276,39 +291,35 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
       })
     );
 
-  const setupExecutor = async (guarded: boolean) => {
-    process.env.FLASHPROFITS_SIZED_WALLET = String(!guarded);
-    const expected = guarded ? guardedFactory : walletFactory;
-    for (const setup of ["interpreter", "factory", "proxy"]) {
-      const binding = await flashprofitsWallet(client, owner, guarded);
-      assert(binding.kind === "setup", `expected ${setup} setup`);
-      if (setup === "factory") assert.equal(binding.action.data, expected.deploymentData);
-      await send(binding.action.to as Address, binding.action.data as Hex);
-    }
-    const wallet = await flashprofitsWallet(client, owner, guarded);
-    assert(
-      wallet.kind === "executor" && wallet.interpreter?.toLowerCase() === expected.interpreter
-    );
-    return wallet.account;
-  };
-  const guardedAccount = await setupExecutor(true);
-  const standard = await flashprofitsWallet(client, owner);
-  assert(standard.kind === "executor" && standard.account === guardedAccount);
-  const account = await setupExecutor(false);
-  assert.notEqual(account, guardedAccount);
-  await mint(input, owner, funding + 1n);
-  await mint(intermediate, account, 19n);
-  await send(
-    input,
-    encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [account, funding] })
+  for (const setup of ["interpreter", "factory", "proxy"]) {
+    const binding = await flashprofitsWallet(client, owner);
+    assert(binding.kind === "setup", `expected ${setup} setup`);
+    if (setup === "factory") assert.equal(binding.action.data, walletFactory.deploymentData);
+    await send(binding.action.to as Address, binding.action.data as Hex);
+  }
+  const wallet = await flashprofitsWallet(client, owner);
+  assert(
+    wallet.kind === "executor" && wallet.interpreter.toLowerCase() === walletFactory.interpreter
   );
-  const head = await client.getBlock({ blockTag: "latest" });
-  const deadline = head.number + 3n;
+  const proxy = wallet.account;
+  await mint(input, owner, cap + 1n);
+  await mint(intermediate, proxy, 19n);
+  // Use the active account, even when the registry also records a pending upgrade.
+  const activeRuntime = readFileSync(
+    join(fixture, "flash-account-runtime.hex"),
+    "utf8"
+  ).trim() as Hex;
+  assert.equal(keccak256(activeRuntime), flashAccountHash);
+  await control.setCode({ address: flashAccount, bytecode: activeRuntime });
+  let account = proxy;
+  let head = await client.getBlock({ blockTag: "latest" });
+  let deadline = head.number + 3n;
 
   // CDR sees the same checked execution shape as a bound Flashprofits quote.
   // The private backend's planner and route bounds are tested in its required Nextest suite.
   const quoteServer = createServer((request, response) => {
     const query = new URL(request.url ?? "/", "http://127.0.0.1");
+    const exactOutput = query.searchParams.has("outputAmount");
     const scenario = cases.find(({ output }) => output === query.searchParams.get("outputToken"));
     if (
       query.pathname !== "/api/v2/swap-quote" ||
@@ -316,7 +327,9 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
       !scenario ||
       query.searchParams.get("executionAccount")?.toLowerCase() !== account.toLowerCase() ||
       query.searchParams.get("walletOwner")?.toLowerCase() !== owner.toLowerCase() ||
-      query.searchParams.get("inputAmount") !== funding.toString() ||
+      (exactOutput
+        ? query.searchParams.get("outputAmount") !== scenario.quoted.toString()
+        : query.searchParams.get("inputAmount") !== funding.toString()) ||
       query.searchParams.get("slippageBps") !== String(slippageBps)
     ) {
       response.writeHead(400).end();
@@ -336,6 +349,7 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
           route: {
             inputAmount: funding.toString(),
             outputAmount: scenario.quoted.toString(),
+            ...(exactOutput && { maxInputAmount: cap.toString() }),
             deadlineBlock: Number(deadline),
             nodes: [input, intermediate, scenario.output].map((token) => ({ token })),
             legs: [
@@ -354,7 +368,7 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
             ],
             execution: {
               account,
-              plan: walletPlan(scenario, account, owner, deadline),
+              plan: walletPlan(scenario, account, owner, deadline, exactOutput),
               nativeExecutionCost: "0",
               requiredContracts: [walletFactory.interpreter],
               approvals: [
@@ -377,46 +391,75 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
   const listening = quoteServer.address();
   assert(listening && typeof listening !== "string");
 
-  for (const scenario of cases) {
-    await suite.test(scenario.name, async () => {
-      const before = await control.snapshot();
-      try {
-        const [result] = await fetchFlashprofitsPrices(
-          `http://127.0.0.1:${listening.port}`,
-          {
-            mode: "exactIn",
-            chainId: 1,
-            inputToken: input,
-            outputToken: scenario.output,
-            swapperAccount: owner,
-            inputAmount: funding,
-            slippageBps,
-          },
-          undefined,
-          client,
-          undefined,
-          undefined,
-          account
-        );
-        assert(
-          result?.success && result.walletExecution && result.walletSimulation,
-          result?.success
-            ? String(result.walletSimulationError ?? result.wallet_setup_error)
-            : String(result?.error)
-        );
-        assert.equal(result.walletSimulation.inputAmount, funding);
-        assert.equal(result.walletSimulation.outputAmount, scenario.walletOutput);
-        const { to, data, value } = result.walletExecution;
-        assert.equal(to.toLowerCase(), account.toLowerCase());
-        await send(to as Address, data as Hex, BigInt(value));
-        assert.equal(await balance(intermediate, scenario.target), scenario.spent);
-        assert.equal(await balance(intermediate, owner), scenario.refund);
-        assert.equal(await balance(intermediate, account), 19n);
-        assert.equal(await balance(scenario.output, owner), scenario.walletOutput);
-        assert.equal(await balance(input, owner), 1n);
-      } finally {
-        await control.revert({ id: before });
-      }
-    });
+  for (const kind of ["executor", "delegation"] as const) {
+    if (kind === "delegation") {
+      await control.setCode({ address: owner, bytecode: concatHex(["0xef0100", flashAccount]) });
+      const delegated = await flashprofitsWallet(client, owner);
+      assert(delegated.kind === "delegation");
+      account = delegated.account;
+      head = await client.getBlock({ blockTag: "latest" });
+      deadline = head.number + 3n;
+    }
+    for (const [index, scenario] of [...cases, cases[2]].entries()) {
+      const exactOutput = index === cases.length;
+      await suite.test(
+        `${kind}: ${exactOutput ? "Exact Output with unused funding" : scenario.name}`,
+        async () => {
+          const before = await control.snapshot();
+          try {
+            const [result] = await fetchFlashprofitsPrices(
+              `http://127.0.0.1:${listening.port}`,
+              {
+                ...(exactOutput
+                  ? { mode: "targetOut", outputAmount: scenario.quoted }
+                  : { mode: "exactIn", inputAmount: funding }),
+                chainId: 1,
+                inputToken: input,
+                outputToken: scenario.output,
+                swapperAccount: owner,
+                slippageBps,
+              },
+              undefined,
+              client,
+              undefined,
+              undefined,
+              kind === "executor" ? account : undefined
+            );
+            assert(
+              result?.success && result.walletExecution && result.walletSimulation,
+              result?.success
+                ? String(result.walletSimulationError ?? result.wallet_setup_error)
+                : String(result?.error)
+            );
+            assert.equal(result.walletSimulation.inputAmount, funding);
+            assert.equal(result.walletSimulation.outputAmount, scenario.walletOutput);
+            const { to, data, value, approval } = result.walletExecution;
+            assert.deepEqual(
+              approval,
+              kind === "executor" ? { token: input, spender: proxy } : null
+            );
+            assert.equal(to.toLowerCase(), account.toLowerCase());
+            if (approval) {
+              await send(
+                input,
+                encodeFunctionData({
+                  abi: erc20Abi,
+                  functionName: "approve",
+                  args: [proxy, exactOutput ? cap : funding],
+                })
+              );
+            }
+            await send(to as Address, data as Hex, BigInt(value));
+            assert.equal(await balance(intermediate, scenario.target), scenario.spent);
+            assert.equal(await balance(intermediate, owner), scenario.refund);
+            assert.equal(await balance(intermediate, proxy), 19n);
+            assert.equal(await balance(scenario.output, owner), scenario.walletOutput);
+            assert.equal(await balance(input, owner), cap + 1n - funding);
+          } finally {
+            await control.revert({ id: before });
+          }
+        }
+      );
+    }
   }
 });

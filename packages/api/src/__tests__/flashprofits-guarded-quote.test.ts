@@ -14,6 +14,8 @@ vi.mock("../flashprofits-wallet.js", async (load) => {
 });
 vi.mock("../flashprofits-simulation.js", () => ({ simulateFlashprofitsTrade: vi.fn() }));
 
+vi.mocked(flashprofitsRouteSetups).mockResolvedValue([]);
+
 const input = "0x1111111111111111111111111111111111111111";
 const output = "0x2222222222222222222222222222222222222222";
 const request = {
@@ -61,6 +63,7 @@ function mockQuote(overrides: Record<string, unknown> = {}, velora = false) {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetAllMocks();
+  vi.mocked(flashprofitsRouteSetups).mockResolvedValue([]);
 });
 
 it("uses the common wallet quote endpoint for exact output", async () => {
@@ -201,13 +204,12 @@ it("does not simulate a venue transaction that belongs to another wallet", async
 });
 
 it.each([
-  { mode: "exactIn", plan: "0x03", sized: false, mismatched: false },
-  { mode: "targetOut", plan: "0x04", sized: false, mismatched: false },
-  { mode: "exactIn", plan: "0x04", sized: true, mismatched: false },
-  { mode: "exactIn", plan: "0x04", sized: true, mismatched: true },
+  { mode: "targetOut", mismatched: false },
+  { mode: "exactIn", mismatched: false },
+  { mode: "exactIn", mismatched: true },
 ] as const)(
-  "binds the identified AmountFlow route and permits positive refunds for the matching interpreter ($mode, $plan, mismatched: $mismatched)",
-  async ({ mode, plan, sized, mismatched }) => {
+  "binds the identified AmountFlow route and permits positive refunds for the matching interpreter ($mode, mismatched: $mismatched)",
+  async ({ mode, mismatched }) => {
     mockQuote({
       walletExecution: { kind: "amountFlow", routeId },
       ...(mode === "exactIn" && { maxInputAmount: undefined, deadlineBlock: undefined }),
@@ -222,12 +224,12 @@ it.each([
       const response = await first.json();
       response.electric.route.execution = {
         account: proxy,
-        plan,
+        plan: "0x04",
         nativeExecutionCost: "0",
         approvals: [],
-        ...(sized && { requiredContracts: [mismatched ? output : venue] }),
+        requiredContracts: [mismatched ? output : venue],
       };
-      if (sized) response.electric.route.deadlineBlock = 103;
+      response.electric.route.deadlineBlock = 103;
       return Response.json(response);
     });
     vi.stubGlobal("fetch", fetch);
@@ -236,7 +238,7 @@ it.each([
       account: proxy,
       interpreter: venue,
     });
-    if (sized) vi.mocked(flashprofitsRouteSetups).mockResolvedValue([]);
+    vi.mocked(flashprofitsRouteSetups).mockResolvedValue([]);
     vi.mocked(simulateFlashprofitsTrade).mockResolvedValue(simulation);
     const [result] = await fetchFlashprofitsPrices(
       "https://flashprofits.example",
@@ -250,10 +252,8 @@ it.each([
       return;
     }
     expect(result).toMatchObject({ walletExecution: { to: proxy } });
-    if (sized) {
-      expect(result).toMatchObject({ walletExecution: { deadline_block: 103 } });
-      expect(flashprofitsRouteSetups).toHaveBeenCalledWith(expect.anything(), [venue]);
-    }
+    expect(result).toMatchObject({ walletExecution: { deadline_block: 103 } });
+    expect(flashprofitsRouteSetups).toHaveBeenCalledWith(expect.anything(), [venue]);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(flashprofitsWallet).toHaveBeenCalledTimes(1);
     expect(simulateFlashprofitsTrade).toHaveBeenCalledWith(
@@ -283,6 +283,7 @@ it.each(["retiredHead", "stagedRouteUnavailable"])(
         plan: "0x04",
         nativeExecutionCost: "0",
         approvals: [],
+        requiredContracts: [venue],
       };
       return Response.json(fresh);
     });
@@ -310,7 +311,13 @@ it.each(["retiredHead", "stagedRouteUnavailable"])(
 it("binds and simulates alternatives from the refreshed staged quote", async () => {
   const freshHead = `0x${"cd".repeat(32)}`;
   const alternativeId = `0x${"02".repeat(32)}`;
-  const execution = { account: proxy, plan: "0x04", nativeExecutionCost: "0", approvals: [] };
+  const execution = {
+    account: proxy,
+    plan: "0x04",
+    nativeExecutionCost: "0",
+    approvals: [],
+    requiredContracts: [venue],
+  };
   mockQuote({ walletExecution: { kind: "amountFlow", routeId } });
   const initial = globalThis.fetch;
   let refreshed = false;
@@ -499,9 +506,44 @@ it("keeps a standard-approval alternative when the Permit2 swap reverts", async 
   );
 });
 
+it("rejects an approval refresh for a different proxy before offering a transaction", async () => {
+  mockQuote({
+    execution: {
+      account: proxy,
+      plan: "0x04",
+      nativeExecutionCost: "0",
+      approvals: [],
+      requiredContracts: [venue],
+    },
+  });
+  vi.mocked(flashprofitsWallet).mockResolvedValue({
+    kind: "executor",
+    account: proxy,
+    interpreter: venue,
+  });
+  vi.mocked(simulateFlashprofitsTrade).mockResolvedValue(simulation);
+  const [result] = await fetchFlashprofitsPrices(
+    "https://flashprofits.example",
+    request,
+    undefined,
+    directClient() as unknown as PublicClient,
+    undefined,
+    undefined,
+    output
+  );
+  expect(result).toMatchObject({ success: false });
+  expect(result).not.toHaveProperty("walletExecution");
+});
+
 it("sends the execution account on the initial request when the wallet binding is ready", async () => {
   const fetch = mockQuote({
-    execution: { account: proxy, plan: "0x04", nativeExecutionCost: "0", approvals: [] },
+    execution: {
+      account: proxy,
+      plan: "0x04",
+      nativeExecutionCost: "0",
+      approvals: [],
+      requiredContracts: [venue],
+    },
   });
   vi.mocked(flashprofitsWallet).mockResolvedValue({
     kind: "executor",
@@ -525,7 +567,6 @@ it("sends the execution account on the initial request when the wallet binding i
 it.each(["0x04", "0x03"])(
   "binds staged Aero to the guarded executor and rejects a downgraded plan (%s)",
   async (plan) => {
-    const legacyProxy = "0x6666666666666666666666666666666666666666";
     const exactInput = { ...request, mode: "exactIn", inputAmount: 200n } as const;
     const initial = mockQuote({
       maxInputAmount: undefined,
@@ -545,15 +586,16 @@ it.each(["0x04", "0x03"])(
         plan,
         nativeExecutionCost: "0",
         approvals: [],
+        requiredContracts: [venue],
       };
       return Response.json(bound);
     });
     vi.stubGlobal("fetch", fetch);
-    vi.mocked(flashprofitsWallet).mockImplementation(async (_client, _owner, guarded) =>
-      guarded
-        ? { kind: "executor", account: proxy, interpreter: venue }
-        : { kind: "executor", account: legacyProxy }
-    );
+    vi.mocked(flashprofitsWallet).mockResolvedValue({
+      kind: "executor",
+      account: proxy,
+      interpreter: venue,
+    });
     vi.mocked(simulateFlashprofitsTrade).mockResolvedValue(simulation);
     const [result] = await fetchFlashprofitsPrices(
       "https://flashprofits.example",
@@ -561,11 +603,7 @@ it.each(["0x04", "0x03"])(
       undefined,
       directClient() as unknown as PublicClient
     );
-    expect(flashprofitsWallet).toHaveBeenCalledWith(
-      expect.anything(),
-      request.swapperAccount,
-      true
-    );
+    expect(flashprofitsWallet).toHaveBeenCalledWith(expect.anything(), request.swapperAccount);
     if (plan === "0x04") {
       expect(result).toMatchObject({ walletExecution: { to: proxy, deadline_block: 103 } });
       expect(simulateFlashprofitsTrade).toHaveBeenCalledOnce();
