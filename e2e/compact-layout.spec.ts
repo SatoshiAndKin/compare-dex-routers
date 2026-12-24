@@ -471,7 +471,10 @@ test("keeps precise input and output together through metadata and quote loading
   expect(swapBox.x + swapBox.width / 2).toBeCloseTo(sellBox.x + sellBox.width / 2, 0);
   expect(swapBox.width).toBeGreaterThanOrEqual(44);
   expect(swapBox.height).toBeGreaterThanOrEqual(44);
-  const icon = await swap.locator("span").boundingBox();
+  const arrows = swap.locator("span");
+  await expect(arrows).toHaveCSS("border-style", "solid");
+  await expect(arrows).toHaveCSS("border-width", "1px");
+  const icon = await arrows.boundingBox();
   if (!icon) throw new Error("Missing switch icon");
   const symbolTop = await buyPanel.locator(".selected-symbol").evaluate((symbol) => {
     const text = document.createRange();

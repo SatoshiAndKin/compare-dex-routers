@@ -456,7 +456,7 @@
     width: var(--swap-switch-size);
     height: var(--swap-switch-size);
     padding: 0;
-    font-size: 1.375rem;
+    font-size: 1.125rem;
     line-height: 1;
     letter-spacing: 0;
     background: transparent;
@@ -468,6 +468,7 @@
     place-items: center;
     width: 1.5rem;
     height: 1.5rem;
+    border: 1px solid var(--accent);
     background: var(--bg);
   }
   .swap-tokens:focus {
