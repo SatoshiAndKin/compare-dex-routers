@@ -586,7 +586,7 @@ test("uses gas to rank the working DEX routes against Coinbase", async ({ page, 
   await expect(connectForGas).toBeVisible();
   await page.keyboard.press("Escape");
   const connect = dex.getByRole("button", { name: "Connect wallet for gas estimates" });
-  await expect(connect).toHaveText("Connect wallet");
+  await expect(connect).toHaveText("Connect wallet for gas estimates");
   if (isMobile) await connect.tap();
   else await connect.press("Enter");
   const picker = page.getByRole("dialog", { name: "Select wallet provider" });

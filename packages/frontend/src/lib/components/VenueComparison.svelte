@@ -246,6 +246,10 @@
       : null
   );
 
+  const needsGasEstimate = $derived(
+    bestDex && adjustedDexAmount === null && !watching && !walletStore.isConnected
+  );
+
   const comparison = $derived.by(() => {
     const [dex, nextDex] = stale ? [] : rankedDex;
 
@@ -461,38 +465,38 @@
             bestDex.to_symbol,
             bestDex.provider
           )}
-          <div class="venue-row">
-            <span class="row-label">{exactOut ? "Cost with gas" : "Value after gas"}</span>
-            {#if adjustedDexAmount !== null}
-              <span>
-                ≈ {adjustedDexAmount}
-                {exactOut ? bestDex.from_symbol : bestDex.to_symbol}
-              </span>
-            {:else if watching}
-              <span class="venue-status">{dexRefreshing ? "Estimating…" : "Unavailable"}</span>
-            {:else if walletStore.isConnected}
-              <button
-                type="submit"
-                form="compare-form"
-                aria-label="Refresh quotes for gas estimates"
-                disabled={dexRefreshing || dexRefreshDisabled}
-              >
-                Refresh quotes
-              </button>
-            {:else}
-              <QuoteWalletButton
-                label="Connect wallet"
-                ariaLabel="Connect wallet for gas estimates"
-              />
-            {/if}
-          </div>
+          {#if !needsGasEstimate}
+            <div class="venue-row">
+              <span class="row-label">{exactOut ? "Cost with gas" : "Value after gas"}</span>
+              {#if adjustedDexAmount !== null}
+                <span>
+                  ≈ {adjustedDexAmount}
+                  {exactOut ? bestDex.from_symbol : bestDex.to_symbol}
+                </span>
+              {:else if watching}
+                <span class="venue-status">{dexRefreshing ? "Estimating…" : "Unavailable"}</span>
+              {:else if walletStore.isConnected}
+                <button
+                  type="submit"
+                  form="compare-form"
+                  aria-label="Refresh quotes for gas estimates"
+                  disabled={dexRefreshing || dexRefreshDisabled}
+                >
+                  Refresh quotes
+                </button>
+              {/if}
+            </div>
+          {/if}
         {:else if params || dex}
           <p class="venue-status">{stale ? "Previous DEX quotes" : "No matching DEX price"}</p>
         {/if}
-        <div class="dex-actions">
+        <div class={["dex-actions", needsGasEstimate && "gas-action"]}>
           {#if bestDex && dex}<a class="trade-link" href="#selected-dex-route" onclick={reviewDex}>
               Review DEX route ↓
             </a>{/if}
+          {#if needsGasEstimate}
+            <QuoteWalletButton label="Connect wallet for gas estimates" />
+          {/if}
           {@render dexStatus?.()}
         </div>
       </section>
@@ -668,6 +672,13 @@
   .dex-actions:has(.trade-link) {
     grid-template-columns: max-content minmax(0, 1fr);
   }
+  .dex-actions.gas-action {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    row-gap: 0;
+  }
+  .dex-actions.gas-action > :global(.quote-status) {
+    grid-column: 1 / -1;
+  }
   .coinbase-actions {
     grid-template-columns: minmax(0, 1fr) minmax(0, 7.5rem);
   }
@@ -788,7 +799,8 @@
     align-items: center;
     justify-items: end;
   }
-  .venue-row :global(button) {
+  .venue-row button,
+  .dex-actions > :global(button) {
     padding: 0;
     border: 0;
     background: transparent;
@@ -797,6 +809,12 @@
     font-size: inherit;
     text-transform: none;
     letter-spacing: normal;
+  }
+  .dex-actions > :global(button) {
+    font-size: 0.9375rem;
+    line-height: 1.25;
+    text-align: end;
+    text-wrap: balance;
   }
   .dex-comparison {
     position: relative;
