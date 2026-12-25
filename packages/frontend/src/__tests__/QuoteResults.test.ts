@@ -105,6 +105,7 @@ describe("provider results", () => {
     const dex = view.getByRole("region", { name: "DEX router quotes" });
     const best = within(dex).getByRole("button", { name: "nordstern: keeps positive slippage" });
     expect(within(dex).getByText("nordstern", { exact: true })).toBeVisible();
+    expect(dex.querySelector(".venue-heading")).toContainElement(best);
     await fireEvent.click(best);
     expect(within(dex).getByText(/the router keeps the surplus/)).toBeVisible();
     await fireEvent.click(best);
@@ -129,7 +130,7 @@ describe("provider results", () => {
     expect(within(dex).getByRole("heading")).toHaveTextContent("curve");
     expect(within(active).queryByText("curve", { exact: true })).toBeNull();
     expect(dex.querySelector(".amounts")).not.toHaveTextContent("nordstern");
-    expect(dex.querySelector(".amounts .slippage-warning")).toBeNull();
+    expect(dex.querySelector(".venue-heading .slippage-warning")).toBeNull();
     expect(within(active).queryByRole("button", { name: /positive slippage/ })).toBeNull();
     expect(store.recommendation).toBe("nordstern");
   });
@@ -261,7 +262,9 @@ describe("provider results", () => {
       );
       expect(
         within(
-          view.container.querySelector(".venue-heading .info-popover") as HTMLElement
+          view.container.querySelector(
+            ".venue-heading > .info-control .info-popover"
+          ) as HTMLElement
         ).getAllByText(/excluded from ranking/)
       ).toHaveLength(1);
     }

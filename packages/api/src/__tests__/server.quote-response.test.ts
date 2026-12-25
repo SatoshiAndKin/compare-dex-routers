@@ -1738,11 +1738,15 @@ it.each(["exactIn"])("checks the actual simulated %s amounts per route", async (
   expect(QuoteResponseSchema.parse(body).quotes).toMatchObject([
     {
       provider: "kyberswap",
-      defillama_price_check: { worse_than_reference: false, shortfall_bps: 0 },
+      defillama_price_check: { worse_than_reference: false, shortfall_bps: 0, shortfall_usd: "0" },
     },
     {
       provider: "curve",
-      defillama_price_check: { worse_than_reference: true, shortfall_bps: 6000 },
+      defillama_price_check: {
+        worse_than_reference: true,
+        shortfall_bps: 6000,
+        shortfall_usd: "3",
+      },
     },
   ]);
   expect(body.recommendation).toBe("kyberswap");

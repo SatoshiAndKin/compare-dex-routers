@@ -1,24 +1,18 @@
 <script lang="ts">
-  import { formatUnits } from "viem";
   import { dialogFocus } from "../dialog-focus.js";
-  /**
-   * SwapConfirmationModal — shown before executing a swap.
-   *
-   * Reads swap confirmation state from transactionStore.
-   * Displays trade details (from/to amounts, router address) and lets the
-   * user confirm or cancel the swap.
-   *
-   * - Full 0x addresses are ALWAYS shown — never truncated (project convention)
-   * - Escape key closes the modal (cancels the swap)
-   * - Confirm triggers transactionStore.confirmSwap()
-   * - Cancel / backdrop click triggers transactionStore.cancelSwap()
-   */
+  import { quoteAgeTime } from "../quote-age.js";
+  import { formatQuoteGap } from "../provider-ranking.js";
+  import { formatUsd } from "../quote-costs.js";
+  import InfoPopover from "./InfoPopover.svelte";
+  import QuoteAge from "./QuoteAge.svelte";
+  import QuoteContracts from "./QuoteContracts.svelte";
+  import QuoteRates from "./QuoteRates.svelte";
+  import TokenSymbol from "./TokenSymbol.svelte";
   import { transactionStore } from "../stores/transactionStore.svelte.js";
   import { preferencesStore } from "../stores/preferencesStore.svelte.js";
-  import type { Quote } from "../stores/comparisonStore.svelte.js";
+  import { comparisonStore, type Quote } from "../stores/comparisonStore.svelte.js";
 
   const data = $derived(transactionStore.swapConfirmation);
-  const isOpen = $derived(data !== null);
   const priceCheck = $derived(data?.quote.defillama_price_check);
   const priceWarning = $derived(
     priceCheck?.worse_than_reference &&
@@ -39,26 +33,11 @@
     if (refreshed === original) return "0% change from original quote";
 
     const increased = refreshed > original;
-    const difference = increased ? refreshed - original : original - refreshed;
-    const basisPoints = (difference * 10_000n + original / 2n) / original;
-    const percent = basisPoints === 0n ? "<0.01%" : `${formatUnits(basisPoints, 2)}%`;
-    return `${exactOut ? "Spend" : "Receive"} ${percent} ${increased ? "more" : "less"} than original quote`;
-  }
-
-  function getQuoteDetails(quote: Quote) {
-    const isTargetOut = quote.mode === "exactOut";
-    return {
-      fromAmount: quote.input_amount ?? "",
-      fromSymbol: quote.from_symbol ?? "",
-      fromAddress: quote.from ?? "",
-      toAmount: quote.output_amount ?? "",
-      toSymbol: quote.to_symbol ?? "",
-      toAddress: quote.to ?? "",
-      routerAddress: quote.execution?.to ?? "",
-      gasCostNative: quote.gas_cost_native ?? "",
-      maxInput: quote.max_input_amount,
-      isTargetOut,
-    };
+    const change = formatQuoteGap(refreshed, original, {
+      tradeValue: quote.trade_value_usd,
+      tradeAmount: refreshed,
+    });
+    return `${exactOut ? "Spend" : "Receive"} ${change} ${increased ? "more" : "less"} than original quote`;
   }
 
   function handleConfirm(): void {
@@ -76,8 +55,19 @@
   }
 </script>
 
-{#if isOpen && data}
-  {@const details = getQuoteDetails(data.quote)}
+{#if data}
+  {const quote = $derived(data.quote)}
+  {const exactOut = $derived(quote.mode === "exactOut")}
+  {const ageTime = $derived(quoteAgeTime(quote, comparisonStore.quoteRequestedAt(quote)))}
+  {#snippet progress()}
+    <p class="quote-progress" role="status">
+      {#if data.refreshing}
+        Refreshing approved routes…
+      {:else if data.originalAmountRaw !== undefined}
+        {quoteChange(quote, data.originalAmountRaw)}
+      {/if}
+    </p>
+  {/snippet}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="modal-backdrop" onclick={handleBackdropClick}>
@@ -96,8 +86,8 @@
       use:dialogFocus={handleCancel}
       tabindex="-1"
     >
-      <div class="modal-header">
-        <h2 id="swap-modal-title" class="modal-title">Confirm Swap</h2>
+      <div class="confirmation-header">
+        <h2 id="swap-modal-title">Confirm Swap</h2>
         <button
           type="button"
           class="close-btn icon-button"
@@ -108,7 +98,17 @@
         </button>
       </div>
 
-      <div class="modal-body">
+      <div class="route-header">
+        <h3>{data.routerName}</h3>
+        {#if ageTime !== null}
+          <QuoteAge updatedAt={ageTime} label="Swap quote age" />
+        {/if}
+        <InfoPopover label="Route and contract addresses" hover={false}>
+          <QuoteContracts {quote} />
+        </InfoPopover>
+      </div>
+
+      <div class="confirmation-body">
         {#if blockedTokens.length > 0}
           <div id="swap-token-warning" class="price-warning" role="alert">
             <strong>This swap uses a blocked token</strong>
@@ -118,7 +118,7 @@
                 <a href={token.blockSourceUrl} target="_blank" rel="noreferrer">
                   {token.blockSource}
                 </a>
-                <span class="trade-address">{token.address}</span>
+                <span class="blocked-address">{token.address}</span>
               </p>
             {/each}
           </div>
@@ -131,6 +131,9 @@
               {priceWarning.shortfall_bps === 0
                 ? "less than 0.01%"
                 : `${(priceWarning.shortfall_bps / 100).toFixed(2)}%`}
+              {#if priceWarning.shortfall_usd}
+                ({formatUsd(priceWarning.shortfall_usd)})
+              {/if}
               below what you pay, before gas.
             </p>
           </div>
@@ -139,85 +142,60 @@
             DeFiLlama price check unavailable.
           </p>
         {/if}
-        <div class="detail-row">
-          <span class="detail-label">Account</span><span class="trade-address">
-            {data.quote.sender}
-          </span>
+        <div class="trade-row">
+          <span class="trade-label">{exactOut ? "Estimated spend" : "You sell"}</span>
+          <strong class="trade-amount">
+            <span>{quote.input_amount}</span>
+            <TokenSymbol chainId={quote.chainId} address={quote.from} symbol={quote.from_symbol} />
+          </strong>
+          {#if exactOut}
+            {@render progress()}
+            <div class="detail-row">
+              <span>Maximum spend</span>
+              <strong>{quote.max_input_amount} {quote.from_symbol}</strong>
+            </div>
+          {/if}
         </div>
         <div class="trade-row">
           <span class="trade-label">
-            {details.isTargetOut ? "Estimated spend" : "You sell"}
+            {exactOut ? "You receive (exact)" : "You receive (estimated)"}
           </span>
-          <span class="trade-amount">
-            {details.fromAmount}
-            {details.fromSymbol ? ` ${details.fromSymbol}` : ""}
-          </span>
-          {#if details.fromAddress}
-            <!-- Full address — NEVER truncated (project convention) -->
-            <span class="trade-address" title="Token contract address">
-              {details.fromAddress}
-            </span>
-          {/if}
+          <strong class="trade-amount">
+            <span>{quote.output_amount}</span>
+            <TokenSymbol chainId={quote.chainId} address={quote.to} symbol={quote.to_symbol} />
+          </strong>
+          {#if !exactOut}{@render progress()}{/if}
         </div>
-
-        {#if details.isTargetOut}
-          <div class="detail-row">
-            <span class="detail-label">Maximum spend</span>
-            <span class="detail-value">{details.maxInput} {details.fromSymbol}</span>
-          </div>
-        {/if}
-        <div class="trade-arrow" aria-hidden="true">↓</div>
-
-        <div class="trade-row">
-          <span class="trade-label">
-            {details.isTargetOut ? "You receive (exact)" : "You receive (estimated)"}
-          </span>
-          <span class="trade-amount">
-            {details.toAmount}
-            {details.toSymbol ? ` ${details.toSymbol}` : ""}
-          </span>
-          {#if details.toAddress}
-            <!-- Full address — NEVER truncated -->
-            <span class="trade-address" title="Token contract address">
-              {details.toAddress}
-            </span>
-          {/if}
-        </div>
-
-        {#if details.gasCostNative && Number(details.gasCostNative) > 0}
-          <div class="detail-row">
-            <span class="detail-label">Estimated Gas</span>
-            <span class="detail-value">{details.gasCostNative} {data.quote.native_currency}</span>
-          </div>
-        {/if}
-
-        {#if details.routerAddress}
-          <div class="detail-row">
-            <span class="detail-label">Router</span>
-            <!-- Full address — NEVER truncated -->
-            <span class="detail-value router-address">{details.routerAddress}</span>
-          </div>
-        {/if}
-
+        <QuoteRates
+          label="Average trade price"
+          input={quote.input_amount}
+          inputSymbol={quote.from_symbol}
+          output={quote.output_amount}
+          outputSymbol={quote.to_symbol}
+        />
         <div class="detail-row">
-          <span class="detail-label">Via</span>
-          <span class="detail-value">{data.routerName}</span>
+          <span>Max slippage</span>
+          <strong>{(quote.slippage_bps / 100).toFixed(2)}%</strong>
         </div>
+        {#if quote.gas_cost_native && Number(quote.gas_cost_native) > 0}
+          <div class="detail-row">
+            <span>Estimated gas</span>
+            <strong>
+              {quote.gas_cost_native}
+              {quote.native_currency}
+              {#if quote.gas_cost_usd != null}
+                · {formatUsd(quote.gas_cost_usd)}{/if}
+            </strong>
+          </div>
+        {/if}
       </div>
-
-      <p class="quote-progress" role="status">
-        {#if data.refreshing}
-          Refreshing approved routes…
-        {:else if data.originalAmountRaw !== undefined}
-          {quoteChange(data.quote, data.originalAmountRaw)}
-        {/if}
-      </p>
       <div class="modal-footer">
-        <button type="button" class="btn-cancel" onclick={handleCancel}> Cancel </button>
+        <button type="button" class="trade-button btn-secondary" onclick={handleCancel}>
+          Cancel
+        </button>
         <button
           type="button"
-          class="btn-confirm"
-          class:price-override={hasWarning}
+          class="trade-button btn-primary"
           aria-busy={Boolean(data.refreshing)}
           disabled={data.refreshing}
           onclick={handleConfirm}
@@ -233,216 +211,146 @@
   .modal-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.6);
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    display: grid;
+    place-items: center;
+    padding: var(--section-gap);
+    background: var(--modal-overlay);
     z-index: 1100;
   }
-
   .modal-content {
-    background: var(--bg, #fff);
-    border: 2px solid var(--border, #333);
-    padding: 1.5rem;
-    min-width: 300px;
-    max-width: 480px;
-    width: 100%;
-    max-height: 90vh;
-    overflow-y: auto;
+    width: min(100%, 30rem);
+    max-height: calc(100dvh - 2 * var(--section-gap));
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    gap: var(--section-gap);
+    padding: var(--card-inset);
+    background: var(--bg-card);
+    border: var(--panel-border) solid var(--border-light);
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
   }
-
-  .modal-header {
+  .confirmation-header,
+  .route-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 1rem;
+    gap: var(--section-gap);
   }
-
-  .modal-title {
-    margin: 0;
-    font-size: 1.1rem;
-    font-weight: 700;
+  .confirmation-header h2 {
+    font-size: var(--amount-size);
+    line-height: 1.2;
   }
-
   .close-btn {
-    background: none;
-    font-size: 1.5rem;
-    cursor: pointer;
-    padding: 0.1rem 0.4rem;
-    line-height: 1;
-    color: var(--text, #333);
-    border-radius: 2px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    color: var(--text-muted);
+    font: 1.5rem/1 system-ui;
   }
-
-  .close-btn:hover {
-    background: var(--bg-hover, #eee);
+  .route-header {
+    position: relative;
+    padding-inline-start: var(--card-inset);
+    background: var(--panel-bg);
+    border: var(--panel-border) solid var(--border-light);
   }
-
-  .close-btn:focus {
-    outline: 2px solid var(--accent, #0055ff);
-    outline-offset: 2px;
+  .route-header h3 {
+    flex: 1;
+    min-width: 0;
+    font-size: 1.125rem;
+    line-height: 1.2;
   }
-
-  .modal-body {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    margin-bottom: 1.25rem;
+  .confirmation-body {
+    display: grid;
+    align-content: start;
+    gap: var(--section-gap);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
-
+  .price-warning,
+  .trade-row {
+    display: grid;
+    gap: var(--control-gap);
+    padding: var(--section-gap) var(--card-inset);
+    border: var(--panel-border) solid var(--border-light);
+    background: var(--panel-bg);
+  }
   .price-warning {
-    padding: 0.75rem;
-    border: 2px solid var(--warning);
-    border-left-width: 5px;
+    border-color: var(--warning);
     background: var(--warning-bg);
-    color: var(--text);
     font-size: 0.875rem;
   }
-
   .price-warning strong {
-    display: block;
     color: var(--warning);
-    margin-bottom: 0.25rem;
   }
-
-  .price-unavailable {
-    color: var(--text-muted);
+  .blocked-address {
+    display: block;
+    font: 0.75rem/1.4 monospace;
+  }
+  .price-unavailable,
+  .quote-progress {
     font-size: 0.8125rem;
-  }
-
-  .trade-row {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    padding: 0.75rem;
-    background: var(--bg-secondary, #f5f5f5);
-    border: 1px solid var(--border-light, #ddd);
-  }
-
-  .trade-label {
-    font-size: 0.7rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--text-muted, #666);
-  }
-
-  .trade-amount {
-    font-size: 1.25rem;
-    font-weight: 700;
-    font-family: monospace;
-  }
-
-  .trade-address {
-    font-size: clamp(0.625rem, 1.4vw, 0.7rem);
-    font-family: monospace;
-    color: var(--text-muted, #666);
-    word-break: break-all;
-  }
-
-  .trade-arrow {
+    line-height: 1.4;
     text-align: center;
-    font-size: 1.2rem;
-    color: var(--text-muted, #666);
+    text-wrap: balance;
   }
-
+  .price-unavailable,
+  .trade-label,
+  .detail-row > span {
+    color: var(--text-muted);
+  }
+  .trade-row {
+    text-align: center;
+  }
+  .trade-label,
+  .detail-row {
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+  .trade-amount {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    column-gap: 0.25em;
+    font: 650 var(--amount-size)/1.2 system-ui;
+  }
+  .trade-amount > span {
+    min-width: 0;
+  }
+  .quote-progress {
+    min-height: 1lh;
+  }
   .detail-row {
     display: flex;
-    align-items: flex-start;
-    gap: 0.5rem;
-    font-size: 0.8125rem;
+    justify-content: space-between;
+    gap: var(--section-gap);
+    align-items: baseline;
+    padding-inline: var(--card-inset);
   }
-
-  .detail-label {
-    font-size: 0.7rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--text-muted, #666);
-    white-space: nowrap;
-    min-width: 5rem;
+  .trade-row .detail-row {
+    padding-inline: 0;
   }
-
-  .detail-value {
-    font-family: monospace;
-    word-break: break-all;
-  }
-
-  .router-address {
-    font-size: clamp(0.625rem, 1.4vw, 0.7rem);
-    word-break: break-all;
-  }
-
-  .quote-progress {
-    min-height: 1.25rem;
-    margin: 0 0 0.5rem;
-    font-size: 0.875rem;
+  .detail-row strong {
     text-align: end;
-    overflow-wrap: anywhere;
   }
-
-  .btn-confirm:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
-
   .modal-footer {
-    display: flex;
-    gap: 0.75rem;
-    justify-content: flex-end;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--section-gap);
+    padding-block-start: var(--section-gap);
   }
-
-  .btn-cancel {
-    padding: 0.5rem 1.1rem;
-    font-size: 0.9rem;
-    font-weight: 600;
-    font-family: inherit;
-    cursor: pointer;
-    background: transparent;
-    border: 2px solid var(--border, #333);
-    color: var(--text, #333);
-    transition: background 0.1s;
+  @media (max-width: 440px) {
+    .quote-progress {
+      min-height: 2lh;
+    }
   }
-
-  .btn-cancel:hover {
-    background: var(--bg-hover, #eee);
-  }
-
-  .btn-cancel:focus {
-    outline: 2px solid var(--accent, #0055ff);
-    outline-offset: 2px;
-  }
-
-  .btn-confirm {
-    padding: 0.5rem 1.25rem;
-    font-size: 0.9rem;
-    font-weight: 600;
-    font-family: inherit;
-    cursor: pointer;
-    background: var(--green, #007700);
-    border: 2px solid var(--green, #007700);
-    color: #fff;
-    transition: background 0.1s;
-  }
-
-  .btn-confirm:hover:not(:disabled) {
-    background: var(--green-hover, #005500);
-    border-color: var(--green-hover, #005500);
-  }
-
-  .price-override {
-    background: var(--warning-bg);
-    border-color: var(--warning);
-    color: var(--text);
-  }
-
-  .price-override:hover:not(:disabled) {
-    background: var(--bg-hover);
-    border-color: var(--warning);
-  }
-
-  .btn-confirm:focus {
-    outline: 2px solid var(--accent, #0055ff);
-    outline-offset: 2px;
+  @media (max-width: 375px) {
+    .detail-row,
+    .trade-label {
+      font-size: 0.875rem;
+    }
   }
 </style>

@@ -78,8 +78,8 @@ describe("SwapConfirmationModal", () => {
     };
 
     const { getByText } = render(SwapConfirmationModal);
-    expect(getByText(/100/)).toBeTruthy();
-    expect(getByText(/USDC/)).toBeTruthy();
+    expect(getByText("100")).toBeTruthy();
+    expect(getByText("USDC")).toBeTruthy();
   });
 
   it("displays output amount and symbol", () => {
@@ -90,7 +90,7 @@ describe("SwapConfirmationModal", () => {
 
     const { getByText } = render(SwapConfirmationModal);
     expect(getByText(/99\.95/)).toBeTruthy();
-    expect(getByText(/USDT/)).toBeTruthy();
+    expect(getByText("USDT")).toBeTruthy();
   });
 
   it("displays gas cost when available", () => {
@@ -132,7 +132,6 @@ describe("SwapConfirmationModal", () => {
     };
 
     const { getAllByText } = render(SwapConfirmationModal);
-    // "spandex" appears in Via row and potentially router name
     const els = getAllByText(/spandex/i);
     expect(els.length).toBeGreaterThan(0);
   });
@@ -247,13 +246,17 @@ describe("SwapConfirmationModal", () => {
       routerName: "spandex",
       quote: {
         ...mockSpandexQuote,
-        defillama_price_check: { worse_than_reference: true, shortfall_bps: bps },
+        defillama_price_check: {
+          worse_than_reference: true,
+          shortfall_bps: bps,
+          shortfall_usd: "1.25",
+        },
       },
     };
 
     const { getByRole, queryByRole } = render(SwapConfirmationModal);
     if (warns) {
-      expect(getByRole("alert")).toHaveTextContent(`${(bps / 100).toFixed(2)}% below`);
+      expect(getByRole("alert")).toHaveTextContent(`${(bps / 100).toFixed(2)}% ($1.25) below`);
       expect(getByRole("button", { name: "Swap Anyway" })).toBeVisible();
     } else {
       expect(queryByRole("alert")).toBeNull();
@@ -294,11 +297,15 @@ describe("SwapConfirmationModal", () => {
       routerName: "spandex",
       quote: {
         ...mockSpandexQuote,
-        defillama_price_check: { worse_than_reference: true, shortfall_bps: 0 },
+        defillama_price_check: {
+          worse_than_reference: true,
+          shortfall_bps: 0,
+          shortfall_usd: "0.000001",
+        },
       },
     };
     const { getByRole } = render(SwapConfirmationModal);
-    expect(getByRole("alert")).toHaveTextContent("less than 0.01% below");
+    expect(getByRole("alert")).toHaveTextContent("less than 0.01% (<$0.01) below");
     expect(getByRole("button", { name: "Swap Anyway" })).toBeVisible();
   });
 
@@ -322,6 +329,9 @@ describe("SwapConfirmationModal", () => {
     expect(getByText("Estimated spend")).toBeTruthy();
     expect(getByText("Maximum spend")).toBeTruthy();
     expect(getByText("You receive (exact)")).toBeTruthy();
+    expect(getByText("1.01 USDC")).toBeVisible();
+    expect(getByText("Max slippage")).toBeVisible();
+    expect(getByText("0.50%")).toBeVisible();
   });
 
   it('shows "You sell" label in exactIn mode', () => {
@@ -345,7 +355,7 @@ describe("SwapConfirmationModal", () => {
     (original, fresh, message) => {
       transactionStore.swapConfirmation = {
         routerName: "spandex",
-        quote: makeQuote({ mode: "exactOut", input_amount_raw: fresh }),
+        quote: makeQuote({ mode: "exactOut", input_amount_raw: fresh, trade_value_usd: null }),
         originalAmountRaw: original,
       };
 

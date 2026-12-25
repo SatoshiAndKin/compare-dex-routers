@@ -102,10 +102,15 @@ The check uses both token prices when they are at most 35 minutes old and have
 confidence of at least 0.8. This limit covers feeds that update about every
 30 minutes. A failed refresh can use the last price within the applicable age
 limit. The native asset and its canonical wrapper share one reference price.
-The confirmation dialog uses the refreshed route.
+The confirmation dialog uses the refreshed route. It shows the percentage
+shortfall and its dollar value. The API subtracts the value received from the
+value paid using the same token prices. It rounds the percentage down to whole
+basis points and returns the exact dollar difference in `shortfall_usd`.
 A shortfall at or above the threshold shows a warning and a **Swap Anyway**
-button. The threshold defaults to 0.50% before gas. Users can change it in
-Settings, and the browser saves it across chains. A threshold of 0% warns on
+button. The API reads `DEFILLAMA_WARNING_BPS` and serves the default through
+`/config` as `defillamaWarningBps`. It uses 50 basis points (0.50%) when the
+value is missing or outside the integer range 0 to 10000. A saved threshold
+in Settings takes priority across chains. A threshold of 0% warns on
 any shortfall. If either price is unavailable, the dialog shows that it could
 not check the price.
 
@@ -404,7 +409,9 @@ when their prices tie.
 The DEX age uses the displayed quote's pricing block timestamp. When the provider
 omits its pricing block, the API uses the chain head observed when the comparison
 started. If a block lookup fails, the age uses the time the browser requested
-that quote. The display age is informational.
+that quote. The confirmation dialog uses the same rule for the route under
+review. If the refresh selects another route, the timer follows that route.
+The display age is informational.
 The DEX card shows trade actions for the selected route. A manual selection or
 active wallet workflow sets the displayed router, price, rates, gas and quote age.
 The star stays with the best price. The card compares a lower-ranked choice

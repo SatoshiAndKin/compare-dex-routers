@@ -1,4 +1,5 @@
 <script lang="ts">
+  import QuoteAge from "./QuoteAge.svelte";
   let {
     label,
     timerLabel,
@@ -20,14 +21,6 @@
   } = $props();
 
   const timerId = $props.id();
-  const age = $derived.by(() => {
-    if (updatedAt === null || !Number.isFinite(updatedAt)) return null;
-    const seconds = Math.max(0, Math.floor((now - updatedAt) / 1000));
-    if (seconds < 60) return `${seconds}s`;
-    const minutes = Math.floor(seconds / 60);
-    if (minutes < 60) return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
-    return `${Math.floor(minutes / 60)}h`;
-  });
 </script>
 
 <button
@@ -35,7 +28,7 @@
   type={form ? "submit" : "button"}
   {form}
   aria-label={label}
-  aria-describedby={age === null ? undefined : timerId}
+  aria-describedby={updatedAt !== null && Number.isFinite(updatedAt) ? timerId : undefined}
   title={label}
   aria-disabled={loading || disabled}
   onclick={(event) => {
@@ -43,7 +36,7 @@
     else onRefresh?.();
   }}
 >
-  {#if age === null}
+  {#if updatedAt === null || !Number.isFinite(updatedAt)}
     <svg
       width="20"
       height="20"
@@ -58,9 +51,7 @@
       <path d="M20 4v5h-5m5 0a8 8 0 1 0 0 6" />
     </svg>
   {:else}
-    <span id={timerId} class="quote-age" role="timer" aria-label={timerLabel}>
-      <span>{age}</span><span>{" ago"}</span>
-    </span>
+    <QuoteAge id={timerId} label={timerLabel} {updatedAt} {now} />
   {/if}
 </button>
 
@@ -76,17 +67,5 @@
   button[aria-disabled="true"] {
     opacity: 0.5;
     cursor: default;
-  }
-  .quote-age {
-    display: grid;
-    width: 100%;
-    font: 500 0.75rem/1.2 system-ui;
-    font-variant-numeric: tabular-nums;
-    text-align: center;
-    text-transform: none;
-    letter-spacing: normal;
-  }
-  .quote-age > span:first-child {
-    font-weight: 650;
   }
 </style>

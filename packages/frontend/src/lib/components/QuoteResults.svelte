@@ -213,8 +213,6 @@
           <article class={["provider-entry", { selected }]} aria-labelledby={titleId}>
             <header class="provider-header">
               <div class="provider-title">
-                <h3 id={titleId}>{quote.provider}</h3>
-                <PositiveSlippageWarning provider={quote.provider} />
                 {#if best}
                   <span
                     role="img"
@@ -223,6 +221,8 @@
                     ⭐
                   </span>
                 {/if}
+                <h3 id={titleId}>{quote.provider}</h3>
+                <PositiveSlippageWarning provider={quote.provider} />
               </div>
               <button
                 class="select-provider"

@@ -218,7 +218,7 @@ export interface paths {
     };
     /**
      * Get server configuration
-     * @description Returns default token pairs per chain and wallet connect project ID.
+     * @description Returns default token pairs, the DeFiLlama warning threshold, and the WalletConnect project ID.
      */
     get: operations["getConfig"];
     put?: never;
@@ -447,10 +447,13 @@ export interface components {
       trade_value_usd: string | null;
       /** @description USD display of the value adjusted for swap and required trade approval gas */
       net_value_usd: string | null;
-      /** @description Trade value shortfall versus DeFiLlama token prices, before gas, rounded down */
+      /** @description Trade value shortfall versus DeFiLlama token prices, before gas */
       defillama_price_check?: {
         worse_than_reference: boolean;
+        /** @description Shortfall in basis points, rounded down */
         shortfall_bps: number;
+        /** @description Exact USD shortfall from the same token prices, or zero */
+        shortfall_usd: string;
       } | null;
     };
     BlockedTokenError: {
@@ -543,6 +546,8 @@ export interface components {
       defaultTokens: {
         [key: string]: components["schemas"]["DefaultTokenPair"];
       };
+      /** @description Default DeFiLlama warning threshold in basis points before gas */
+      defillamaWarningBps: number;
       /** @description WalletConnect project ID (empty string if not configured) */
       walletConnectProjectId: string;
     };
