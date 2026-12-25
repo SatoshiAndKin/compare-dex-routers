@@ -59,6 +59,7 @@ test("keeps the provider accordion aligned below the venue cards", async ({ page
   const providers = page.locator("details.provider-list");
   const summary = providers.locator(":scope > summary");
   const activate = (control: Locator) => (isMobile ? control.tap() : control.press("Enter"));
+  await expect(page.locator(".venue-card .amounts > strong")).toHaveText("99.98 USDT");
   await expect(providers).not.toHaveAttribute("open");
   await expect(page.getByRole("button", { name: "About DEX prices" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Details ·/ })).toHaveCount(0);
