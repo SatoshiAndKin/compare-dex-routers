@@ -208,7 +208,10 @@ async function price(
     };
   if (plan && !direct) {
     try {
-      setup.push(...(await flashprofitsRouteSetups(client, plan.requiredContracts ?? [])));
+      // The wallet can already schedule the interpreter required by the route.
+      for (const step of await flashprofitsRouteSetups(client, plan.requiredContracts ?? [])) {
+        if (!setup.some(({ to, data }) => to === step.to && data === step.data)) setup.push(step);
+      }
     } catch (error) {
       return { ...quote, wallet_setup_error: setupError(error) };
     }
