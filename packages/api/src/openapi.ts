@@ -75,6 +75,10 @@ const QuoteQuerySchema = z.object({
       "Human-readable amount. For exactIn: input amount. For exactOut: desired output amount.",
   }),
   slippageBps: SlippageBpsParam,
+  reserveAtoms: z.boolean().optional().openapi({
+    description:
+      "Opt in to retaining one atom of each newly acquired ERC-20 in the Flashprofits execution account. The default is false.",
+  }),
   maxHops: z.coerce
     .number()
     .int()
@@ -299,6 +303,7 @@ registry.registerPath({
       sender: true,
       slippageBps: true,
       maxHops: true,
+      reserveAtoms: true,
       tokenSafetyFilter: true,
     }).extend({
       takerFeePercent: TakerFeePercentSchema.optional().openapi({

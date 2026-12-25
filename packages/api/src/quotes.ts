@@ -147,7 +147,8 @@ async function requestQuotes(
           params.maxHops,
           requestedProvider,
           params.approvalSpender,
-          comparison
+          comparison,
+          params.reserveAtoms
         )
       : null;
   const indicativePrice =

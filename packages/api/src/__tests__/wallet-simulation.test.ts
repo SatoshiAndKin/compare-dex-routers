@@ -23,6 +23,9 @@ function fixture({
   permit2,
   intermediateDelta,
   allowIntermediateRefunds = false,
+  reservationFlags = 0,
+  proxyStart = 3n,
+  proxyGain = 0n,
   failedTradeGas,
   tradeGasUsed = 21_000n,
   nativeBalance = 10n ** 18n,
@@ -40,6 +43,9 @@ function fixture({
   permit2?: "success" | "failure";
   intermediateDelta?: bigint;
   allowIntermediateRefunds?: boolean;
+  reservationFlags?: number;
+  proxyStart?: bigint;
+  proxyGain?: bigint;
   failedTradeGas?: bigint;
   tradeGasUsed?: bigint;
   nativeBalance?: bigint;
@@ -86,6 +92,17 @@ function fixture({
       });
     }
   }
+  if (proxyGain) {
+    logs.push({
+      address: intermediate,
+      topics: encodeEventTopics({
+        abi: erc20Abi,
+        eventName: "Transfer",
+        args: { from: market, to: proxy },
+      }),
+      data: toHex(proxyGain, { size: 32 }),
+    });
+  }
   if (plannedAllowance !== undefined)
     logs.unshift({
       address: input,
@@ -107,15 +124,15 @@ function fixture({
       data: toHex(10n, { size: 32 }),
     });
   const balance = (value: bigint) => ({ status: "success", data: toHex(value, { size: 32 }) });
-  const proxyBalances =
-    account === proxy ? [balance(40n), balance(1n), balance(2n), balance(3n)] : [];
+  const proxyBalances = (value: bigint) =>
+    account === proxy ? [balance(40n), balance(1n), balance(2n), balance(value)] : [];
   const calls = [
     ...deployments,
     balance(79_000n + tradeGasUsed),
     balance(20n),
     balance(0n),
     ...(intermediateDelta === undefined ? [] : [balance(20n)]),
-    ...proxyBalances,
+    ...proxyBalances(proxyStart),
     ...(plannedAllowance === undefined && coldCap === undefined
       ? []
       : [balance(zeroFirst ? 1n : 0n)]),
@@ -165,7 +182,7 @@ function fixture({
     balance(20n - spent),
     balance(received),
     ...(intermediateDelta === undefined ? [] : [balance(20n + intermediateDelta)]),
-    ...proxyBalances,
+    ...proxyBalances(proxyStart + proxyGain),
     ...(coldCap !== undefined
       ? [balance(coldCap - spent)]
       : plannedAllowance === undefined
@@ -217,6 +234,7 @@ function fixture({
     nativeExecutionCost: 0n,
     assets: intermediateDelta === undefined ? [input, output] : [input, intermediate, output],
     allowIntermediateRefunds,
+    reservationFlags,
     approvals: plannedAllowance === undefined ? [] : [{ token: input, spender: market }],
     setup: deployments.map(() => ({ to: market, data: "0x0123" })),
     ...(permit2 && { permit2Setup: { to: market, data: "0x77889900" } }),
@@ -307,6 +325,21 @@ describe("Flashprofits wallet simulation", () => {
     await expect(fixture({ plannedAllowance: 10n }).simulation).resolves.toMatchObject({
       received: 30n,
     });
+  });
+
+  it("accepts one reserved intermediate atom only on first use", async () => {
+    const firstUse = { intermediateDelta: 0n, proxyStart: 0n, proxyGain: 1n, reservationFlags: 4 };
+    await expect(fixture(firstUse).simulation).resolves.toMatchObject({ sent: 10n, received: 30n });
+    for (const change of [
+      { reservationFlags: 0 },
+      { reservationFlags: 2 },
+      { proxyGain: 2n },
+      { proxyStart: 1n },
+    ]) {
+      await expect(fixture({ ...firstUse, ...change }).simulation).rejects.toThrow(
+        "unexpected balances"
+      );
+    }
   });
 
   it("accepts a positive Exact Input refund with matching balance and transfer evidence", async () => {

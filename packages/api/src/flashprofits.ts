@@ -143,7 +143,8 @@ async function price(
   client: PublicClient | undefined,
   wallet: WalletBinding | null | undefined,
   estimateSetup: (step: WalletSetup) => Promise<bigint | null>,
-  comparison?: AccessListComparisonOptions
+  comparison: AccessListComparisonOptions | undefined,
+  reserveAtoms: boolean
 ): Promise<FlashprofitsPrice | FlashprofitsFailure> {
   if (result.status === "unavailable") {
     return { success: false, provider, error: new Error(result.reason) };
@@ -234,6 +235,10 @@ async function price(
           BigInt(deadlineBlock)
         );
     if (!tx) return quote;
+    // A guarded AmountFlow plan may opt in only at the first step, after its 70-byte header.
+    const prefix = plan?.plan.slice(2 + 70 * 2, 2 + 72 * 2);
+    const reservationFlags = prefix?.startsWith("11") ? Number.parseInt(prefix.slice(2), 16) : 0;
+    if (reservationFlags && !reserveAtoms) throw new Error("Unexpected wallet reservation");
     const captured = comparison
       ? captureSwapSimulation(client, { ...tx, from: swap.swapperAccount }, comparison)
       : undefined;
@@ -247,6 +252,7 @@ async function price(
       nativeExecutionCost,
       venueDirect: Boolean(direct),
       allowIntermediateRefunds: !direct,
+      reservationFlags,
       assets: nodes.map(({ token }) => token),
       approvals: direct ? [] : (plan?.approvals ?? []),
       setup: setup.map(({ to, data }) => ({ to: to as Address, data: data as Hex })),
@@ -477,7 +483,8 @@ export async function fetchFlashprofitsPrices(
   maxHops?: number,
   onlyProvider?: string,
   approvalSpender?: string,
-  comparison?: AccessListComparisonOptions
+  comparison?: AccessListComparisonOptions,
+  reserveAtoms = false
 ): Promise<Array<FlashprofitsPrice | FlashprofitsFailure>> {
   try {
     const resolveWallet = () =>
@@ -523,6 +530,7 @@ export async function fetchFlashprofitsPrices(
       if (approvalSpender) url.searchParams.set("walletSpender", approvalSpender);
       url.searchParams.set("walletExecution", "true");
       url.searchParams.set("walletOwner", swap.swapperAccount);
+      if (reserveAtoms) url.searchParams.set("reserveAtoms", "true");
       url.searchParams.set("slippageBps", String(swap.slippageBps));
     }
     const quoteStarted = performance.now();
@@ -625,7 +633,16 @@ export async function fetchFlashprofitsPrices(
               }
             }
           }
-          const priced = await price(name, route, swap, client, binding, estimateSetup, comparison);
+          const priced = await price(
+            name,
+            route,
+            swap,
+            client,
+            binding,
+            estimateSetup,
+            comparison,
+            reserveAtoms
+          );
           if (
             approvalSpender &&
             priced.success &&

@@ -704,6 +704,8 @@ export interface operations {
         amount: string;
         /** @description Slippage tolerance in basis points */
         slippageBps?: number | null;
+        /** @description Opt in to retaining one atom of each newly acquired ERC-20 in the Flashprofits execution account. The default is false. */
+        reserveAtoms?: boolean;
         /** @description Maximum swaps per Flashprofits route on Ethereum. Defaults to 3 when omitted. */
         maxHops?: number;
         /** @description Account bound to execution data. Omit for a preview with no execution data. */

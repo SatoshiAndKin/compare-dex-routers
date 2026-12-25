@@ -272,6 +272,23 @@
         <div class="settings-section">
           <h3 class="settings-section-title">Flashprofits hop limit</h3>
           <QuoteHopLimit />
+          <div class="tokenlist-entry">
+            {@render settingsSwitch(
+              "Keep one token unit in the Flashprofits account",
+              formStore.reserveAtoms,
+              (input) => {
+                formStore.reserveAtoms = input.checked;
+                comparisonStore.invalidate();
+              },
+              "reserve-atoms-description",
+              transactionStore.busy
+            )}
+            <p id="reserve-atoms-description" class="tokenlist-entry-help">
+              On Ethereum, keep one smallest unit of each ERC-20 that starts at zero. The first
+              trade can cost more gas. Later trades may cost less. A spender with an existing
+              approval can take the retained units.
+            </p>
+          </div>
         </div>
         <form
           class="settings-section"

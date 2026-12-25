@@ -47,6 +47,16 @@ describe("isValidAddress", () => {
 });
 
 describe("parseQuoteParams", () => {
+  it("only opts into first-use reservations on an explicit true value", () => {
+    const params = { chainId: "1", from: USDC_BASE, to: WETH_BASE, amount: "1" };
+    expect(parseQuoteParams(makeParams(params))).not.toHaveProperty("data.reserveAtoms");
+    expect(parseQuoteParams(makeParams({ ...params, reserveAtoms: "true" }))).toMatchObject({
+      success: true,
+      data: { reserveAtoms: true },
+    });
+    expect(parseQuoteParams(makeParams({ ...params, reserveAtoms: "1" })).success).toBe(false);
+  });
+
   it("parses valid params", () => {
     const result = parseQuoteParams(
       makeParams({
