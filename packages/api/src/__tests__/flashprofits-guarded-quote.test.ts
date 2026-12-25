@@ -544,20 +544,33 @@ it("sends the execution account on the initial request when the wallet binding i
 });
 
 it.each(["0x04", "0x03"])(
-  "binds staged Aero to the guarded executor and rejects a downgraded plan (%s)",
+  "binds an Aero split with standard wallet parameters and rejects a downgraded plan (%s)",
   async (plan) => {
     const exactInput = { ...request, mode: "exactIn", inputAmount: 200n } as const;
     const initial = mockQuote({
       maxInputAmount: undefined,
-      walletExecution: { kind: "amountFlow", routeId, guarded: true },
+      legs: [
+        { inputToken: input, outputToken: output, inputAmount: "80", source: "Aero" },
+        { inputToken: input, outputToken: output, inputAmount: "120", source: "Uniswap" },
+      ],
+      walletExecution: { kind: "amountFlow", routeId },
     });
     const fetch = vi.fn(async (url: URL) => {
-      expect(url.searchParams.get("guardedAero")).toBe("true");
+      const binding = url.searchParams.has("executeRoute")
+        ? { executeRoute: routeId, quoteBlockHash: oldHead }
+        : {};
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        inputToken: input,
+        outputToken: output,
+        inputAmount: "200",
+        walletExecution: "true",
+        walletOwner: request.swapperAccount,
+        executionAccount: proxy,
+        slippageBps: "50",
+        ...binding,
+      });
       const response = await initial(url);
       if (!url.searchParams.has("executeRoute")) return response;
-      expect(url.searchParams.get("executeRoute")).toBe(routeId);
-      expect(url.searchParams.get("quoteBlockHash")).toBe(oldHead);
-      expect(url.searchParams.get("executionAccount")).toBe(proxy);
       const bound = await response.json();
       delete bound["amount-flow-highs"].route.walletExecution;
       bound["amount-flow-highs"].route.execution = {
@@ -583,6 +596,8 @@ it.each(["0x04", "0x03"])(
       directClient() as unknown as PublicClient
     );
     expect(flashprofitsWallet).toHaveBeenCalledWith(expect.anything(), request.swapperAccount);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ success: true });
     if (plan === "0x04") {
       expect(result).toMatchObject({ walletExecution: { to: proxy, deadline_block: 103 } });
       expect(simulateWalletTrade).toHaveBeenCalledOnce();

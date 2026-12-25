@@ -55,7 +55,7 @@ const walletExecution = z.discriminatedUnion("kind", [
       permit2: address.optional(),
     }),
   }),
-  z.object({ kind: z.literal("amountFlow"), routeId: routeHash, guarded: z.boolean().optional() }),
+  z.object({ kind: z.literal("amountFlow"), routeId: routeHash }),
   z.object({ kind: z.literal("indicative") }),
 ]);
 const candidateRoute = z.object({
@@ -522,7 +522,6 @@ export async function fetchFlashprofitsPrices(
     if (client) {
       if (approvalSpender) url.searchParams.set("walletSpender", approvalSpender);
       url.searchParams.set("walletExecution", "true");
-      if (swap.mode === "exactIn") url.searchParams.set("guardedAero", "true");
       url.searchParams.set("walletOwner", swap.swapperAccount);
       url.searchParams.set("slippageBps", String(swap.slippageBps));
     }
