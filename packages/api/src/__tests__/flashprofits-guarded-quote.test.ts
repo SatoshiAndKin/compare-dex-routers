@@ -196,6 +196,7 @@ it.each([
     const initialFetch = globalThis.fetch;
     const fetch = vi.fn(async (value: URL) => {
       const url = new URL(value);
+      expect(url.searchParams.get("reserveAtoms")).toBe("true");
       if (!url.searchParams.has("executeRoute")) return initialFetch(value);
       expect(url.searchParams.get("quoteBlockHash")).toBe(oldHead);
       expect(url.searchParams.get("executeRoute")).toBe(routeId);
@@ -223,7 +224,12 @@ it.each([
       "https://flashprofits.example",
       mode === "exactIn" ? { ...request, mode, inputAmount: 200n } : request,
       undefined,
-      directClient() as unknown as PublicClient
+      directClient() as unknown as PublicClient,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true
     );
     if (mismatched) {
       expect(result).not.toHaveProperty("walletExecution");

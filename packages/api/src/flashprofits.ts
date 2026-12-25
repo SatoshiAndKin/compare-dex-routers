@@ -477,7 +477,8 @@ export async function fetchFlashprofitsPrices(
   maxHops?: number,
   onlyProvider?: string,
   approvalSpender?: string,
-  comparison?: AccessListComparisonOptions
+  comparison?: AccessListComparisonOptions,
+  reserveAtoms = false
 ): Promise<Array<FlashprofitsPrice | FlashprofitsFailure>> {
   try {
     const resolveWallet = () =>
@@ -523,6 +524,7 @@ export async function fetchFlashprofitsPrices(
       if (approvalSpender) url.searchParams.set("walletSpender", approvalSpender);
       url.searchParams.set("walletExecution", "true");
       url.searchParams.set("walletOwner", swap.swapperAccount);
+      if (reserveAtoms) url.searchParams.set("reserveAtoms", "true");
       url.searchParams.set("slippageBps", String(swap.slippageBps));
     }
     const quoteStarted = performance.now();

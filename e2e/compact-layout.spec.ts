@@ -101,6 +101,40 @@ test("contains focused inputs in the trade form, dropdown, and settings", async 
   );
 });
 
+test("refreshes the Ethereum quote when the wallet reservation setting changes", async ({
+  page,
+}) => {
+  await fixture(page);
+  const quote = (enabled: boolean) =>
+    page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return (
+        url.pathname === "/api/quote" &&
+        url.searchParams.get("reserveAtoms") === (enabled ? "true" : null)
+      );
+    });
+  const initial = quote(false);
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&mode=exactOut`);
+  await initial;
+  const open = page.getByRole("button", { name: "Open settings" });
+  const close = page.getByRole("button", { name: "Close settings" });
+  const toggle = page.getByRole("checkbox", {
+    name: "Keep one token unit in the Flashprofits account",
+  });
+  await open.click();
+  await expect(toggle).not.toBeChecked();
+  const enabled = quote(true);
+  await toggle.check();
+  await close.click();
+  await enabled;
+  await open.click();
+  await expect(toggle).toBeChecked();
+  const disabled = quote(false);
+  await toggle.uncheck();
+  await close.click();
+  await disabled;
+});
+
 test("slides the router preference switch without moving its label", async ({ page, isMobile }) => {
   if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ colorScheme: isMobile ? "dark" : "light" });

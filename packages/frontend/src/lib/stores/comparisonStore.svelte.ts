@@ -2,6 +2,7 @@ import { parseUnits } from "viem";
 import type { components } from "../../generated/api-types.js";
 import { canQuoteWallet, mergePreview } from "../quote-preview.js";
 import { preferencesStore } from "./preferencesStore.svelte.js";
+import { formStore } from "./formStore.svelte.js";
 import { RATE_LIMIT_MESSAGE } from "../rate-limit.js";
 import { apiClient } from "../api.js";
 import { positiveSlippageLabel } from "../positive-slippage.js";
@@ -15,6 +16,7 @@ export interface CompareParams {
   amount: string;
   slippageBps: number;
   maxHops?: number;
+  reserveAtoms?: boolean;
   mode: "exactIn" | "exactOut";
   sender?: string;
   provider?: string;
@@ -215,6 +217,7 @@ class ComparisonStore {
       params.to.toLowerCase() === quote.to.toLowerCase() &&
       params.amount === quote.amount &&
       params.slippageBps === quote.slippage_bps &&
+      (params.reserveAtoms ?? false) === (params.chainId === 1 && formStore.reserveAtoms) &&
       params.mode === quote.mode &&
       this.refresh.tokenSafetyFilter === preferencesStore.tokenSafetyFilter
     );

@@ -13,6 +13,7 @@ export interface QuoteParams {
   amount: string;
   slippageBps: number;
   maxHops?: number;
+  reserveAtoms?: boolean;
   sender?: string;
   provider?: string;
   approvalSpender?: string;
@@ -36,6 +37,10 @@ export function parseQuoteParams(searchParams: URLSearchParams): ParseResult {
   const amount = searchParams.get("amount");
   const slippageBpsStr = searchParams.get("slippageBps") ?? "50";
   const maxHops = searchParams.get("maxHops");
+  const reserveAtoms = searchParams.get("reserveAtoms");
+  if (reserveAtoms !== null && reserveAtoms !== "true" && reserveAtoms !== "false") {
+    return { success: false, error: "reserveAtoms must be true or false" };
+  }
   const provider = searchParams.get("provider");
   const approvalSpender = searchParams.get("approvalSpender");
   const sender = searchParams.get("sender") || undefined;
@@ -119,6 +124,7 @@ export function parseQuoteParams(searchParams: URLSearchParams): ParseResult {
       amount,
       slippageBps,
       maxHops: maxHops === null ? undefined : Number(maxHops),
+      ...(reserveAtoms === "true" && { reserveAtoms: true }),
       sender,
       ...(provider && { provider }),
       ...(approvalSpender && { approvalSpender }),

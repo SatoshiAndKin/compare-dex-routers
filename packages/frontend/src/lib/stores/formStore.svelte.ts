@@ -22,6 +22,7 @@ class FormStore {
   sellAmount = $state("");
   receiveAmount = $state("");
   mode = $state<"exactIn" | "exactOut">("exactIn");
+  reserveAtoms = $state(false);
   slippageBps = $state(50); // default 50 bps (0.5%)
   isLoading = $state(false);
 
