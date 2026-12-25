@@ -273,7 +273,9 @@
         address.getBoundingClientRect().width +
         (separator?.getBoundingClientRect().width ?? 0) +
         gap * (separator ? 2 : 1);
-      title.toggleAttribute("data-stacked", width > title.getBoundingClientRect().width);
+      const available = title.getBoundingClientRect().width;
+      // Keep the full address on its own line in narrow phone menus, even with compact fonts.
+      title.toggleAttribute("data-stacked", available < 280 || width > available);
     };
 
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(position);
