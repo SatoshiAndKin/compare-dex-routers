@@ -62,6 +62,8 @@ test("approval retains its provider through refresh, then cancellation follows t
   await page.keyboard.press("Escape");
   await dex.getByRole("button", { name: "Approve token spending" }).click();
   await expect(page.getByRole("button", { name: "Execute swap" })).toBeEnabled();
+  await expect(dex.getByRole("button", { name: "Already approved" })).toHaveText("Approved ✓");
+  await expect(dex.locator(".wallet-check")).toBeEmpty();
   await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Use recommended route" })).toBeVisible();
   await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
