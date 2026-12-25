@@ -36,7 +36,11 @@
 
   function handleEscape(event: KeyboardEvent) {
     if (event.key !== "Escape" || !open) return;
-    if (wrapper.contains(document.activeElement)) {
+    // On touch devices the dialog can retain focus while its popover is open.
+    if (
+      wrapper.contains(document.activeElement) ||
+      (pinned && wrapper.closest('[role="dialog"]'))
+    ) {
       event.stopPropagation();
       closeAndFocusTrigger();
     } else dismiss();
@@ -57,10 +61,10 @@
 </script>
 
 <svelte:window
+  onkeydowncapture={handleEscape}
   onpointerdown={(event) => {
     if (open && !wrapper.contains(event.target as Node)) dismiss();
   }}
-  onkeydown={handleEscape}
 />
 
 <span

@@ -70,6 +70,20 @@ test("approval retains its provider through refresh, then cancellation follows t
   await page.getByRole("button", { name: "Execute swap" }).click();
   const dialog = page.getByRole("dialog", { name: "Confirm Swap" });
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "0x", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("group", { name: "Average trade price" })).toContainText(
+    "1 USDC = 0.9995 USDT"
+  );
+  await dialog.getByRole("button", { name: "Route and contract addresses" }).click();
+  for (const address of [FROM, TO, ROUTER, SENDER]) {
+    await expect(dialog.getByRole("link", { name: address })).toHaveAttribute(
+      "href",
+      `https://etherscan.io/address/${address}`
+    );
+  }
+  await expect(dialog.getByRole("link", { name: curveSpender })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByRole("link", { name: ROUTER })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Use recommended route" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Select curve" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();

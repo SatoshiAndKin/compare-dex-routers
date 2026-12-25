@@ -78,8 +78,8 @@ describe("SwapConfirmationModal", () => {
     };
 
     const { getByText } = render(SwapConfirmationModal);
-    expect(getByText(/100/)).toBeTruthy();
-    expect(getByText(/USDC/)).toBeTruthy();
+    expect(getByText("100")).toBeTruthy();
+    expect(getByText("USDC")).toBeTruthy();
   });
 
   it("displays output amount and symbol", () => {
@@ -90,7 +90,7 @@ describe("SwapConfirmationModal", () => {
 
     const { getByText } = render(SwapConfirmationModal);
     expect(getByText(/99\.95/)).toBeTruthy();
-    expect(getByText(/USDT/)).toBeTruthy();
+    expect(getByText("USDT")).toBeTruthy();
   });
 
   it("displays gas cost when available", () => {
@@ -132,7 +132,6 @@ describe("SwapConfirmationModal", () => {
     };
 
     const { getAllByText } = render(SwapConfirmationModal);
-    // "spandex" appears in Via row and potentially router name
     const els = getAllByText(/spandex/i);
     expect(els.length).toBeGreaterThan(0);
   });
@@ -322,6 +321,9 @@ describe("SwapConfirmationModal", () => {
     expect(getByText("Estimated spend")).toBeTruthy();
     expect(getByText("Maximum spend")).toBeTruthy();
     expect(getByText("You receive (exact)")).toBeTruthy();
+    expect(getByText("1.01 USDC")).toBeVisible();
+    expect(getByText("Max slippage")).toBeVisible();
+    expect(getByText("0.50%")).toBeVisible();
   });
 
   it('shows "You sell" label in exactIn mode', () => {
@@ -345,7 +347,7 @@ describe("SwapConfirmationModal", () => {
     (original, fresh, message) => {
       transactionStore.swapConfirmation = {
         routerName: "spandex",
-        quote: makeQuote({ mode: "exactOut", input_amount_raw: fresh }),
+        quote: makeQuote({ mode: "exactOut", input_amount_raw: fresh, trade_value_usd: null }),
         originalAmountRaw: original,
       };
 

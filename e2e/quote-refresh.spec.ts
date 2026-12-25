@@ -387,6 +387,7 @@ for (const action of ["Approve", "Swap"] as const) {
           ...zeroX,
           provider,
           output_amount: swapRefresh ? amount : zeroX.output_amount,
+          trade_value_usd: swapRefresh ? amount : zeroX.trade_value_usd,
           output_amount_raw: swapRefresh ? raw : zeroX.output_amount_raw,
           execution: {
             ...zeroX.execution,
@@ -462,12 +463,22 @@ for (const action of ["Approve", "Swap"] as const) {
       await expect(confirm).toBeDisabled();
       expect(checkedSpenders.size).toBe(0);
       const position = await confirm.boundingBox();
+      const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
+      const cancelPosition = await cancel.boundingBox();
       quote.resolve(true);
       await expect(confirm).toBeEnabled();
-      await expect(status).toHaveText("Receive 1.25% less than original quote");
-      await expect(dialog.getByText("98.73025 USDT")).toBeVisible();
+      await expect(status).toHaveText("Receive 1.25% ($1.25) less than original quote");
+      await expect(dialog.locator(".trade-amount").last()).toHaveText("98.73025 USDT");
+      await dialog.getByRole("button", { name: "Route and contract addresses" }).click();
+      await expect(
+        dialog.getByRole("link", { name: "0x4444444444444444444444444444444444444444" })
+      ).toBeVisible();
+      await expect(dialog.getByRole("link", { name: unapprovedSpender })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeVisible();
       await expect(dialog.getByText("kyberswap", { exact: true })).toBeVisible();
       expect(await confirm.boundingBox()).toEqual(position);
+      expect(await cancel.boundingBox()).toEqual(cancelPosition);
       await confirm.click();
     } else {
       const preparing = page.getByRole("button", { name: "Preparing…" });

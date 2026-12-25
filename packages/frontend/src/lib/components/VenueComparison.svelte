@@ -8,7 +8,7 @@
   import { preferencesStore } from "../stores/preferencesStore.svelte.js";
   import { walletStore } from "../stores/walletStore.svelte.js";
   import { settingsStore } from "../stores/settingsStore.svelte.js";
-  import { formatQuoteRates } from "../quote-rates.js";
+  import QuoteRates from "./QuoteRates.svelte";
   import { formatQuoteGap } from "../provider-ranking.js";
   import QuoteWalletButton from "./QuoteWalletButton.svelte";
   import QuoteRefresh from "./QuoteRefresh.svelte";
@@ -388,21 +388,6 @@
   </h3>
 {/snippet}
 
-{#snippet quoteRates(
-  label: string,
-  input: string,
-  inputSymbol: string,
-  output: string,
-  outputSymbol: string
-)}
-  {@const rates = formatQuoteRates(input, inputSymbol, output, outputSymbol)}
-  {#if rates}
-    <div role="group" aria-label={label} class="quote-rates">
-      {#each rates as rate}<span>{rate}</span>{/each}
-    </div>
-  {/if}
-{/snippet}
-
 {#snippet amount(
   value: string,
   symbol: string,
@@ -480,13 +465,13 @@
               displayedDex,
               "dex"
             )}
-            {@render quoteRates(
-              "DEX average trade price",
-              displayedDex.input_amount,
-              displayedDex.from_symbol,
-              displayedDex.output_amount,
-              displayedDex.to_symbol
-            )}
+            <QuoteRates
+              label="DEX average trade price"
+              input={displayedDex.input_amount}
+              inputSymbol={displayedDex.from_symbol}
+              output={displayedDex.output_amount}
+              outputSymbol={displayedDex.to_symbol}
+            />
             {#if !needsGasEstimate}
               <div class="venue-row">
                 <span class="row-label">{exactOut ? "Cost with gas" : "Value after gas"}</span>
@@ -612,13 +597,13 @@
                 params,
                 "coinbase"
               )}
-              {@render quoteRates(
-                "Coinbase average trade price",
-                result.input_amount,
-                result.input_symbol,
-                result.output_amount,
-                result.output_symbol
-              )}
+              <QuoteRates
+                label="Coinbase average trade price"
+                input={result.input_amount}
+                inputSymbol={result.input_symbol}
+                output={result.output_amount}
+                outputSymbol={result.output_symbol}
+              />
             {/if}
           </div>
           <div class="coinbase-status" role="status" aria-label="Coinbase quote status">
@@ -845,19 +830,10 @@
   .venue-row > span:last-child {
     text-align: right;
   }
-  .quote-rates {
-    display: grid;
-    margin-block-start: var(--control-gap);
-    font-size: 0.9375rem;
-    line-height: 1.5;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-  }
   @media (max-width: 375px) {
     h3 {
       font-size: 1rem;
     }
-    .quote-rates,
     .venue-row {
       font-size: 0.875rem;
     }
