@@ -407,3 +407,75 @@ test("Ethereum: unfunded 1,000 USDC to crvUSD retains prices and blocks submissi
     await control.revert({ id: snapshot });
   }
 });
+
+if (selectedChainIds.includes(1)) {
+  test("Ethereum: Velora Exact Output settles the simulated debit and requested USDC", async ({
+    request,
+  }) => {
+    const url = process.env.FORK_TEST_RPC_1;
+    if (!url || new URL(url).hostname !== "127.0.0.1")
+      throw new Error("Use an isolated local fork");
+    const client = createPublicClient({ chain: mainnet, transport: http(url), cacheTime: 0 });
+    const wallet = createWalletClient({ account: ACCOUNT, chain: mainnet, transport: http(url) });
+    const control = createTestClient({ mode: "anvil", transport: http(url) });
+    const snapshot = await control.snapshot();
+    try {
+      // A public development address can have delegated code on the fork.
+      await control.setCode({ address: ACCOUNT, bytecode: "0x" });
+      await control.setBalance({ address: ACCOUNT, value: parseEther("10") });
+      const { weth, usdc } = networks[0];
+      const wrap = await wallet.sendTransaction({
+        to: weth,
+        data: "0xd0e30db0",
+        value: parseEther("1"),
+      });
+      expect((await client.waitForTransactionReceipt({ hash: wrap })).status).toBe("success");
+      const balance = (address: Address) =>
+        client.readContract({ address, abi: erc20Abi, functionName: "balanceOf", args: [ACCOUNT] });
+      const params = new URLSearchParams({
+        chainId: "1",
+        from: weth,
+        to: usdc,
+        amount: "100",
+        mode: "exactOut",
+        provider: "velora",
+        sender: ACCOUNT,
+      });
+      const origin = process.env.CDR_E2E_API_ORIGIN ?? "http://127.0.0.1:3120";
+      const response = await request.get(`${origin}/quote?${params}`, { timeout: 60000 });
+      expect(response.ok()).toBe(true);
+      const result = (await response.json()) as components["schemas"]["QuoteResponse"];
+      expect(result.recommendation).toBe("velora");
+      const [quote] = result.quotes;
+      const tx = quote?.execution;
+      if (!tx?.approval || !quote.max_input_amount_raw)
+        throw new Error("Missing verified Velora BUY");
+      expect(quote.simulation_status).toBe("succeeded");
+      expect(tx.approval.token.toLowerCase()).toBe(weth.toLowerCase());
+      const cap = BigInt(quote.max_input_amount_raw);
+      const approval = await wallet.writeContract({
+        address: weth,
+        abi: erc20Abi,
+        functionName: "approve",
+        args: [tx.approval.spender as Address, cap],
+      });
+      expect((await client.waitForTransactionReceipt({ hash: approval })).status).toBe("success");
+      const before = await Promise.all([balance(weth), balance(usdc)]);
+      const hash = await wallet.sendTransaction({
+        to: tx.to as Address,
+        data: tx.data as Hex,
+        value: BigInt(tx.value),
+      });
+      expect((await client.waitForTransactionReceipt({ hash })).status).toBe("success");
+      const sent = before[0] - (await balance(weth));
+      const received = (await balance(usdc)) - before[1];
+      expect(sent).toBeGreaterThan(0n);
+      expect(sent).toBeLessThanOrEqual(cap);
+      expect(sent).toBe(BigInt(quote.input_amount_raw));
+      expect(received).toBeGreaterThanOrEqual(100_000_000n);
+      expect(received).toBe(BigInt(quote.output_amount_raw));
+    } finally {
+      await control.revert({ id: snapshot });
+    }
+  });
+}

@@ -8,19 +8,23 @@
   import { preferencesStore } from "../stores/preferencesStore.svelte.js";
   import { walletStore } from "../stores/walletStore.svelte.js";
   import { settingsStore } from "../stores/settingsStore.svelte.js";
-  import { formatPriceDifference, formatQuoteRates } from "../quote-rates.js";
+  import { quoteAgeTime } from "../quote-age.js";
+  import QuoteRates from "./QuoteRates.svelte";
+  import { formatQuoteGap } from "../provider-ranking.js";
   import QuoteWalletButton from "./QuoteWalletButton.svelte";
   import QuoteRefresh from "./QuoteRefresh.svelte";
   import InfoPopover from "./InfoPopover.svelte";
-  import SlippagePresets from "./SlippagePresets.svelte";
+  import AmountCopy from "./AmountCopy.svelte";
   import TokenSymbol from "./TokenSymbol.svelte";
   import PositiveSlippageWarning from "./PositiveSlippageWarning.svelte";
 
   let {
     params,
-    slippageBps,
     quotes,
+    recommendation,
+    selectedProvider,
     gasAdjustedRate,
+    nativePriceUsd,
     dexRefreshDisabled = false,
     stale,
     dexRefreshing = false,
@@ -29,12 +33,16 @@
     dexRefresh,
     dexStatus,
     dex,
+    dexInfo,
+    providers,
     onReviewDex,
   }: {
     params: CompareParams | null;
-    slippageBps?: number;
     quotes: Quote[];
+    recommendation?: string | null;
+    selectedProvider?: string | null;
     gasAdjustedRate?: QuoteResponse["gas_adjusted_rate"];
+    nativePriceUsd?: string;
     dexRefreshDisabled?: boolean;
     stale: boolean;
     dexRefreshing?: boolean;
@@ -42,8 +50,10 @@
     quoteRequestedAt?: (quote: Quote) => number | null;
     dexRefresh?: Snippet<[number, number | null]>;
     dexStatus?: Snippet;
-    dex?: Snippet<[string | null]>;
-    onReviewDex?: (setupProvider?: string) => boolean;
+    dex?: Snippet<[string | null, Snippet]>;
+    dexInfo?: Snippet<[() => void, string | null]>;
+    providers?: Snippet<[string | null]>;
+    onReviewDex?: (setupProvider: string) => boolean;
   } = $props();
   type ReadyEstimate = Extract<components["schemas"]["CoinbaseEstimate"], { status: "ready" }>;
   let estimate = $state<{ key: string; data: ReadyEstimate } | null>(null);
@@ -57,6 +67,9 @@
   let now = $state(Date.now());
   let overview = $state<HTMLDivElement | null>(null);
   let overviewHeight = $state(0);
+  let prices = $state<HTMLDivElement | null>(null);
+  let priceHeight = $state(0);
+  let dexPopover: InfoPopover;
   let selectedRoute = $state<HTMLElement | null>(null);
   let lastDexQuote = $state.raw<Quote | null>(null);
   const coinbaseAged = $derived(result !== null && now >= Date.parse(result.expires_at));
@@ -73,17 +86,15 @@
     if (request === copyRequest) copiedMarket = { id, message };
   }
 
-  async function reviewDex(event: MouseEvent): Promise<void> {
-    event.preventDefault();
-    const showActions = onReviewDex?.(
-      adjustedDexAmount === null && bestDex?.wallet_setup ? bestDex.provider : undefined
-    );
+  async function reviewDex(): Promise<void> {
+    if (!displayedDex?.wallet_setup || !onReviewDex?.(displayedDex.provider)) {
+      dexPopover.show();
+      return;
+    }
     await tick();
-    const target =
-      (showActions && selectedRoute?.querySelector<HTMLElement>("#selected-dex-actions")) ||
-      selectedRoute;
+    const target = selectedRoute?.querySelector<HTMLElement>("#selected-dex-actions");
     target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "start" });
+    target?.scrollIntoView({ block: "nearest" });
   }
 
   // Save settled geometry. A refresh must not move the wallet controls below it.
@@ -91,6 +102,7 @@
     if (!overviewPending && overview)
       untrack(() => {
         overviewHeight = overview?.getBoundingClientRect().height ?? 0;
+        priceHeight = prices?.getBoundingClientRect().height ?? 0;
       });
   });
 
@@ -182,7 +194,6 @@
     if (!trade) return [];
     return quotes.filter(
       (quote) =>
-        quote.simulation_status !== "failed" &&
         quote.chainId === trade.chainId &&
         quote.from.toLowerCase() === trade.from.toLowerCase() &&
         quote.to.toLowerCase() === trade.to.toLowerCase() &&
@@ -191,60 +202,85 @@
     );
   });
 
-  const rankedDex = $derived.by(() => {
+  const pricedDex = $derived.by(() => {
     const nativePerToken = BigInt(gasAdjustedRate?.native_raw_per_token ?? "1");
     const tokenUnit = 10n ** BigInt(gasAdjustedRate?.token_decimals ?? 0);
     // Use the same unrounded integer scale as the API recommendation.
-    const ranked = matchingDex
-      .flatMap((quote) => {
-        const rawAmount = BigInt(quote[amountField]);
-        if (rawAmount <= 0n) return [];
-        const value = rawAmount * nativePerToken;
-        const gas =
-          gasAdjustedRate &&
-          quote.simulation_status === "succeeded" &&
-          quote.gas_cost_native !== null
-            ? parseUnits(quote.gas_cost_native, gasAdjustedRate.native_decimals) * tokenUnit
-            : null;
-        return [
-          {
-            quote,
-            amount: exactOut ? value + (gas ?? 0n) : value - (gas ?? 0n),
-            provider: quote.provider,
-            gasKnown: gas !== null,
-          },
-        ];
-      })
-      .sort((left, right) => comparePrices(left.amount, right.amount));
+    return matchingDex.flatMap((quote) => {
+      const rawAmount = BigInt(quote[amountField]);
+      if (rawAmount <= 0n) return [];
+      const value = rawAmount * nativePerToken;
+      const gas =
+        gasAdjustedRate && quote.simulation_status === "succeeded" && quote.gas_cost_native !== null
+          ? parseUnits(quote.gas_cost_native, gasAdjustedRate.native_decimals) * tokenUnit
+          : null;
+      return [
+        {
+          quote,
+          amount: exactOut ? value + (gas ?? 0n) : value - (gas ?? 0n),
+          provider: quote.provider,
+          gasKnown: gas !== null,
+        },
+      ];
+    });
+  });
+
+  const rankedDex = $derived.by(() => {
+    const ranked = pricedDex
+      .filter(({ quote }) => quote.simulation_status !== "failed")
+      .sort((left, right) => {
+        const order = comparePrices(left.amount, right.amount);
+        if (order !== 0) return order;
+        return Number(right.provider === recommendation) - Number(left.provider === recommendation);
+      });
     // A watched account's after-gas comparison needs routes that simulated successfully.
     return watching && ranked.some((route) => route.gasKnown)
       ? ranked.filter((route) => route.gasKnown)
       : ranked;
   });
-  const bestDex = $derived(rankedDex[0]?.quote ?? null);
+  const displayedRoute = $derived(
+    selectedProvider ? pricedDex.find((route) => route.provider === selectedProvider) : rankedDex[0]
+  );
+  const displayedDex = $derived(displayedRoute?.quote ?? null);
+  const betterUnverified = $derived(
+    displayedDex &&
+      displayedDex === rankedDex[0]?.quote &&
+      displayedDex.simulation_status !== "succeeded" &&
+      rankedDex.some(({ quote }) => quote.simulation_status === "succeeded")
+  );
   const dexIncludesGas = $derived(rankedDex.some((route) => route.gasKnown));
   $effect(() => {
-    if (bestDex) lastDexQuote = bestDex;
+    if (displayedDex) lastDexQuote = displayedDex;
   });
   const quoteForDexAge = $derived(
-    bestDex ?? (lastDexQuote && quotes.includes(lastDexQuote) ? lastDexQuote : null)
+    displayedDex ??
+      (lastDexQuote &&
+      quotes.includes(lastDexQuote) &&
+      (!selectedProvider || lastDexQuote.provider === selectedProvider)
+        ? lastDexQuote
+        : null)
   );
   const dexBlock = $derived(quoteForDexAge?.quote_block);
   const dexRequestTime = $derived(
     quoteForDexAge ? (quoteRequestedAt?.(quoteForDexAge) ?? null) : null
   );
-  const dexAgeTime = $derived(dexBlock ? dexBlock.timestamp * 1000 : dexRequestTime);
+  const dexAgeTime = $derived(quoteAgeTime(quoteForDexAge, dexRequestTime));
   const adjustedDexAmount = $derived(
-    gasAdjustedRate && rankedDex[0]?.gasKnown
+    gasAdjustedRate && displayedRoute?.gasKnown
       ? formatUnits(
-          rankedDex[0].amount / BigInt(gasAdjustedRate.native_raw_per_token),
+          displayedRoute.amount / BigInt(gasAdjustedRate.native_raw_per_token),
           gasAdjustedRate.token_decimals
         )
       : null
   );
 
+  const needsGasEstimate = $derived(
+    quoteForDexAge && adjustedDexAmount === null && !watching && !walletStore.isConnected
+  );
+
   const comparison = $derived.by(() => {
     const [dex, nextDex] = stale ? [] : rankedDex;
+    const shown = stale ? undefined : displayedRoute;
 
     const coinbaseDecimals = exactOut ? result?.input_decimals : result?.output_decimals;
     const coinbaseAmount =
@@ -266,9 +302,38 @@
           }
         : null;
 
+    // Coinbase has no trade USD field. Use the DEX quote to price the same token.
+    function gap(amount: bigint, baseline: bigint, reference: typeof dex) {
+      return formatQuoteGap(amount, baseline, {
+        tradeValue: reference.quote.trade_value_usd,
+        tradeAmount: reference.amount,
+        rate: dex.gasKnown || reference.gasKnown ? gasAdjustedRate : undefined,
+        nativePrice: nativePriceUsd,
+      });
+    }
     const shortfall = exactOut ? "higher cost" : "less value";
+    const order = coinbase ? comparePrices(coinbase.amount, dex.amount) : 1;
+    if (
+      shown &&
+      shown !== dex &&
+      (shown.quote.simulation_status === "failed" || comparePrices(shown.amount, dex.amount) !== 0)
+    ) {
+      const reference = coinbase && order < 0 ? coinbase : dex;
+      const difference = comparePrices(shown.amount, reference.amount);
+      const label = difference > 0 ? shortfall : exactOut ? "lower cost" : "more value";
+      const priceGap = gap(shown.amount, reference.amount, dex);
+      return {
+        winner: order <= 0 ? "coinbase" : null,
+        provisional: order === 0 && !dex.gasKnown,
+        label: order === 0 ? "Tied quoted price" : "Better quoted price",
+        differences: {
+          dex: difference === 0 ? "" : `${priceGap} ${label} vs ${reference.provider}`,
+          coinbase:
+            coinbase && order > 0 ? `${gap(coinbase.amount, dex.amount, dex)} ${shortfall}` : "",
+        },
+      };
+    }
     if (coinbase) {
-      const order = comparePrices(coinbase.amount, dex.amount);
       if (order === 0)
         return {
           winner: "tie",
@@ -282,7 +347,7 @@
           provisional: false,
           label: "Better quoted price",
           differences: {
-            dex: `${formatPriceDifference(dex.amount, coinbase.amount)} ${shortfall} vs Coinbase`,
+            dex: `${gap(dex.amount, coinbase.amount, dex)} ${shortfall} vs Coinbase`,
             coinbase: "",
           },
         };
@@ -294,7 +359,7 @@
         : coinbase;
     const lead =
       runnerUp && runnerUp.amount > 0n && runnerUp.amount !== dex.amount
-        ? `${formatPriceDifference(dex.amount, runnerUp.amount)} ${exactOut ? "lower cost" : "more value"} vs ${runnerUp.provider}${dex.gasKnown && !runnerUp.gasKnown ? " (gas unknown)" : ""}`
+        ? `${gap(dex.amount, runnerUp.amount, runnerUp === nextDex ? nextDex : dex)} ${exactOut ? "lower cost" : "more value"} vs ${runnerUp.provider}${dex.gasKnown && !runnerUp.gasKnown ? " (gas unknown)" : ""}`
         : "";
     return {
       winner: "dex",
@@ -302,77 +367,50 @@
       label: coinbase ? "Better quoted price" : "Best available quote",
       differences: {
         dex: lead,
-        coinbase: coinbase
-          ? `${formatPriceDifference(coinbase.amount, dex.amount)} ${shortfall}`
-          : "",
+        coinbase: coinbase ? `${gap(coinbase.amount, dex.amount, dex)} ${shortfall}` : "",
       },
     };
   });
 </script>
 
-{#snippet winnerStar(label: string, provisional: boolean)}
-  <span role="img" aria-label={provisional ? `Potential ${label.toLowerCase()}` : label}> ⭐ </span>
+{#snippet venueTitle(venue: "dex" | "coinbase", name: string)}
+  <div class="venue-title">
+    <h3>
+      {#if comparison?.winner === venue || comparison?.winner === "tie"}
+        <span
+          role="img"
+          aria-label={comparison.provisional
+            ? `Potential ${comparison.label.toLowerCase()}`
+            : comparison.label}
+        >
+          ⭐
+        </span>
+      {/if}
+      <span>{name}</span>
+    </h3>
+    {#if venue === "dex" && quoteForDexAge}
+      <PositiveSlippageWarning provider={quoteForDexAge.provider} />
+    {/if}
+  </div>
 {/snippet}
 
-{#snippet quoteRates(
-  label: string,
-  input: string,
-  inputSymbol: string,
-  output: string,
-  outputSymbol: string,
-  provider?: string
+{#snippet amount(
+  value: string,
+  symbol: string,
+  pair: Pick<CompareParams, "chainId" | "from" | "to">,
+  venue: "dex" | "coinbase"
 )}
-  {@const rates = formatQuoteRates(input, inputSymbol, output, outputSymbol)}
-  {#if rates || provider}
-    <div role="group" aria-label={label} class="quote-rates">
-      {#if rates}
-        <span class="row-label">Rate</span>
-        <div class="rate-values">
-          {#each rates as rate}<span>{rate}</span>{/each}
-        </div>
-      {/if}
-      {#if provider}
-        <div class="dex-comparison">
-          <PositiveSlippageWarning {provider} />
-          {#if comparison?.differences.dex}
-            <span>{comparison.differences.dex}</span>
-          {/if}
-        </div>
-      {/if}
-    </div>
-  {/if}
-{/snippet}
-
-{#snippet amounts(
-  input: string,
-  inputSymbol: string,
-  output: string,
-  outputSymbol: string,
-  chainId: number,
-  from: string,
-  to: string,
-  difference?: string
-)}
+  {@const difference = comparison?.differences[venue]}
   <div class="amounts">
-    <div>
-      <span class="amount-label">Sell</span>
-      <strong>
-        <span>{input}</span>
-        <TokenSymbol {chainId} address={from} symbol={inputSymbol} />
-      </strong>
-      {#if difference !== undefined && exactOut}
-        <div class="price-difference">{difference}</div>
-      {/if}
-    </div>
-    <div>
-      <span class="amount-label">Buy</span>
-      <strong>
-        <span>{output}</span>
-        <TokenSymbol {chainId} address={to} symbol={outputSymbol} />
-      </strong>
-      {#if difference !== undefined && !exactOut}
-        <div class="price-difference">{difference}</div>
-      {/if}
+    <strong aria-label={exactOut ? "Sell amount" : "Buy amount"}>
+      <span>{value}</span>
+      <TokenSymbol chainId={pair.chainId} address={exactOut ? pair.from : pair.to} {symbol} />
+    </strong>
+    <AmountCopy {value} label={exactOut ? "Copy sell amount" : "Copy buy amount"} />
+    <div
+      class={["price-difference", venue === "dex" && result && rankedDex.length > 1 && "multiple"]}
+    >
+      {difference}
     </div>
   </div>
 {/snippet}
@@ -382,115 +420,127 @@
   bind:this={overview}
   style:min-height={overviewPending ? `${overviewHeight}px` : undefined}
 >
-  {#if params || dex || slippageBps !== undefined}
+  {#if params || dex || dexRefresh}
     <div class="venue-grid">
       <section aria-label="DEX router quotes" class="venue-card">
-        <header
-          class={["venue-heading", "dex-heading", slippageBps !== undefined && "has-slippage"]}
-        >
-          <h3 class="venue-title">DEX routers</h3>
+        <header class="venue-heading">
+          {@render venueTitle("dex", quoteForDexAge?.provider ?? "Best quote")}
           {@render dexRefresh?.(now, dexAgeTime)}
-          <div class="dex-leader">
-            {#if quoteForDexAge}<span>{quoteForDexAge.provider}</span>{/if}
-            {#if comparison?.winner === "dex" || comparison?.winner === "tie"}
-              {@render winnerStar(comparison.label, comparison.provisional)}
-            {/if}
-          </div>
-          <InfoPopover label="About DEX prices">
-            {#if dexIncludesGas}
-              <strong>DEX comparison includes gas where available</strong>
-              <span>
-                Gas estimates cover the swap and required approvals. Other routes use their quoted
-                price.
-              </span>
-            {:else}
-              <strong>DEX comparison excludes gas</strong>
-              <span>
-                {walletStore.isConnected || watching
-                  ? "Gas estimates are unavailable for these quotes."
-                  : "Connect your wallet to get gas estimates when available."}
-              </span>
-            {/if}
-            <span>The swap recommendation gives priority to simulated routes.</span>
-            {#if dexBlock}
-              <span>
-                {dexBlock.source === "provider"
-                  ? `Quote age uses pricing block ${dexBlock.number}.`
-                  : `Quote age uses reference block ${dexBlock.number}, observed when the comparison started.`}
-              </span>
-            {:else if dexRequestTime !== null}
-              <span>
-                Quote age uses the request time because the block timestamp is unavailable.
-              </span>
-            {/if}
+          <InfoPopover label="About DEX prices and route details" bind:this={dexPopover}>
+            {#snippet children(close)}
+              {@render dexInfo?.(close, quoteForDexAge?.provider ?? null)}
+              {#if dexIncludesGas}
+                <strong>DEX comparison includes gas where available</strong>
+                <span>
+                  Gas estimates cover the swap and required approvals. Other routes use their quoted
+                  price.
+                </span>
+              {:else}
+                <strong>DEX comparison excludes gas</strong>
+                <span>
+                  {walletStore.isConnected || watching
+                    ? "Comparable gas costs are unavailable."
+                    : "Connect your wallet to get gas estimates when available."}
+                </span>
+              {/if}
+              {#if dexBlock}
+                <span>
+                  {dexBlock.source === "provider"
+                    ? `Quote age uses pricing block ${dexBlock.number}.`
+                    : `Quote age uses reference block ${dexBlock.number}, observed when the comparison started.`}
+                </span>
+              {:else if dexRequestTime !== null}
+                <span>
+                  Quote age uses the request time because the block timestamp is unavailable.
+                </span>
+              {/if}
+            {/snippet}
           </InfoPopover>
-          {#if slippageBps !== undefined}<SlippagePresets />{/if}
         </header>
-        {#if bestDex}
-          {@render amounts(
-            bestDex.input_amount,
-            bestDex.from_symbol,
-            bestDex.output_amount,
-            bestDex.to_symbol,
-            bestDex.chainId,
-            bestDex.from,
-            bestDex.to
-          )}
-        {/if}
-        {#if slippageBps !== undefined}
-          <dl class="slippage-field">
-            <dt class="row-label">Slippage</dt>
-            <dd>{(slippageBps / 100).toFixed(2)}%</dd>
-          </dl>
-        {/if}
-        {#if bestDex}
-          {@render quoteRates(
-            "DEX average trade price",
-            bestDex.input_amount,
-            bestDex.from_symbol,
-            bestDex.output_amount,
-            bestDex.to_symbol,
-            bestDex.provider
-          )}
-          <div class="venue-row">
-            <span class="row-label">{exactOut ? "Cost with gas" : "Value after gas"}</span>
-            {#if adjustedDexAmount !== null}
-              <span>
-                ≈ {adjustedDexAmount}
-                {exactOut ? bestDex.from_symbol : bestDex.to_symbol}
-              </span>
-            {:else if watching}
-              <span class="venue-status">{dexRefreshing ? "Estimating…" : "Unavailable"}</span>
-            {:else if walletStore.isConnected}
-              <button
-                type="submit"
-                form="compare-form"
-                aria-label="Refresh quotes for gas estimates"
-                disabled={dexRefreshing || dexRefreshDisabled}
-              >
-                Refresh quotes
+        <div bind:this={prices} style:min-height={overviewPending ? `${priceHeight}px` : undefined}>
+          {#if displayedDex}
+            {#if betterUnverified}
+              <div class="unverified-price">Better quote · Unverified</div>
+            {/if}
+            {@render amount(
+              exactOut ? displayedDex.input_amount : displayedDex.output_amount,
+              exactOut ? displayedDex.from_symbol : displayedDex.to_symbol,
+              displayedDex,
+              "dex"
+            )}
+            <QuoteRates
+              label="DEX average trade price"
+              input={displayedDex.input_amount}
+              inputSymbol={displayedDex.from_symbol}
+              output={displayedDex.output_amount}
+              outputSymbol={displayedDex.to_symbol}
+            />
+            {#if !needsGasEstimate}
+              <div class="venue-row">
+                <span class="row-label">{exactOut ? "Cost with gas" : "Value after gas"}</span>
+                {#if adjustedDexAmount !== null}
+                  <span>
+                    ≈ {adjustedDexAmount}
+                    {exactOut ? displayedDex.from_symbol : displayedDex.to_symbol}
+                  </span>
+                {:else if watching}
+                  <span class="venue-status">{dexRefreshing ? "Estimating…" : "Unavailable"}</span>
+                {:else if walletStore.isConnected}
+                  <button
+                    class="trade-button"
+                    type="submit"
+                    form="compare-form"
+                    aria-label="Refresh quotes for gas estimates"
+                    disabled={dexRefreshing || dexRefreshDisabled}
+                  >
+                    Refresh quotes
+                  </button>
+                {/if}
+              </div>
+            {/if}
+          {:else if params || dex}
+            <p class="venue-status">{stale ? "Previous DEX quotes" : "No matching DEX price"}</p>
+          {/if}
+        </div>
+        {#snippet actions()}
+          <div
+            class={[
+              "dex-actions",
+              needsGasEstimate && "gas-action",
+              !displayedDex && "pending-price",
+            ]}
+          >
+            {#if quoteForDexAge && dex && (!walletStore.isConnected || quoteForDexAge.wallet_setup)}
+              <button class="trade-button" type="button" onclick={reviewDex}>
+                Review DEX route
               </button>
-            {:else}
+            {/if}
+            {#if needsGasEstimate}
               <QuoteWalletButton
-                label="Connect wallet"
+                label="Connect wallet for gas"
                 ariaLabel="Connect wallet for gas estimates"
               />
             {/if}
+            {@render dexStatus?.()}
           </div>
-        {:else if params || dex}
-          <p class="venue-status">{stale ? "Previous DEX quotes" : "No matching DEX price"}</p>
+        {/snippet}
+        {#if dex}
+          <section
+            id="selected-dex-route"
+            class="selected-dex-route"
+            aria-label="Selected DEX route"
+            bind:this={selectedRoute}
+          >
+            {@render dex(quoteForDexAge?.provider ?? null, actions)}
+          </section>
+        {:else}
+          {@render actions()}
         {/if}
-        <div class="dex-actions">
-          {#if bestDex && dex}<a class="trade-link" href="#selected-dex-route" onclick={reviewDex}>
-              Review DEX route ↓
-            </a>{/if}
-          {@render dexStatus?.()}
-        </div>
       </section>
       {#if params}
         <section aria-label="Coinbase Advanced estimate" class="venue-card coinbase-estimate">
           <header class="venue-heading">
-            <h3 class="venue-title">Coinbase Advanced</h3>
+            {@render venueTitle("coinbase", "Coinbase Advanced")}
             <QuoteRefresh
               label="Refresh estimate"
               timerLabel="Coinbase estimate age"
@@ -499,11 +549,6 @@
               {loading}
               onRefresh={() => revision++}
             />
-            <span class="winner-slot">
-              {#if comparison?.winner === "coinbase" || comparison?.winner === "tie"}
-                {@render winnerStar(comparison.label, comparison.provisional)}
-              {/if}
-            </span>
             <InfoPopover label="About the Coinbase estimate">
               <strong>Mobile trading not verified</strong>
               <span>
@@ -549,23 +594,19 @@
           </header>
           <div aria-busy={loading}>
             {#if result}
-              {@render amounts(
-                result.input_amount,
-                result.input_symbol,
-                result.output_amount,
-                result.output_symbol,
-                params.chainId,
-                params.from,
-                params.to,
-                comparison?.differences.coinbase ?? ""
+              {@render amount(
+                exactOut ? result.input_amount : result.output_amount,
+                exactOut ? result.input_symbol : result.output_symbol,
+                params,
+                "coinbase"
               )}
-              {@render quoteRates(
-                "Coinbase average trade price",
-                result.input_amount,
-                result.input_symbol,
-                result.output_amount,
-                result.output_symbol
-              )}
+              <QuoteRates
+                label="Coinbase average trade price"
+                input={result.input_amount}
+                inputSymbol={result.input_symbol}
+                output={result.output_amount}
+                outputSymbol={result.output_symbol}
+              />
             {/if}
           </div>
           <div class="coinbase-status" role="status" aria-label="Coinbase quote status">
@@ -583,7 +624,7 @@
             {@const market = result.product_id}
             <div class="coinbase-actions">
               <a
-                class="trade-link"
+                class="trade-button"
                 href={result.trade_url}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -617,45 +658,60 @@
     </div>
   {/if}
 </div>
-{#if dex}
-  <section
-    id="selected-dex-route"
-    class="selected-dex-route"
-    aria-label="Selected DEX route"
-    tabindex="-1"
-    bind:this={selectedRoute}
-  >
-    {@render dex(bestDex?.provider ?? null)}
-  </section>
-{/if}
+{@render providers?.(quoteForDexAge?.provider ?? null)}
 
 <style>
   .venue-overview {
     display: flow-root;
   }
   .selected-dex-route {
-    margin-top: 0.5rem;
-    scroll-margin-top: 1rem;
+    display: grid;
+    min-width: 0;
+    gap: var(--section-gap);
+  }
+  .unverified-price {
+    color: var(--warning);
+    font-size: 0.875rem;
+    text-align: center;
   }
   .venue-status {
     color: var(--text-muted);
-    font-size: 0.75rem;
+    font-size: 0.875rem;
     overflow-wrap: anywhere;
   }
   .coinbase-status {
     min-height: 1.5em;
     color: var(--text-muted);
-    font-size: 0.75rem;
+    font-size: 0.875rem;
     overflow-wrap: anywhere;
   }
   .dex-actions,
   .coinbase-actions {
     display: grid;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--section-gap);
   }
-  .dex-actions:has(.trade-link) {
+  .dex-actions:not(:has(> button)) {
+    min-height: 1.125rem;
+  }
+  .dex-actions:has(> button) {
     grid-template-columns: max-content minmax(0, 1fr);
+    margin-block-start: var(--section-gap);
+  }
+  .dex-actions.gas-action {
+    position: relative;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 0;
+  }
+  .dex-actions.gas-action > :global(.quote-status) {
+    grid-column: 1 / -1;
+  }
+  .dex-actions.gas-action > :global(.quote-status:empty) {
+    display: none;
+  }
+  .dex-actions.gas-action.pending-price > :global(.quote-status) {
+    position: absolute;
+    bottom: 100%;
   }
   .coinbase-actions {
     grid-template-columns: minmax(0, 1fr) minmax(0, 7.5rem);
@@ -691,167 +747,103 @@
   .venue-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.375rem;
+    gap: var(--section-gap);
     align-items: start;
   }
   .venue-card {
     min-width: 0;
-    border: 1px solid var(--border-light);
-    padding: 0.125rem 0.625rem;
-    background: var(--bg-muted);
+    border: var(--panel-border) solid var(--border-light);
+    padding: var(--control-gap) var(--card-inset);
+    background: var(--panel-bg);
     overflow-wrap: anywhere;
   }
   .venue-heading {
+    margin-inline-end: calc(-1 * var(--card-inset));
     position: relative;
     display: grid;
-    grid-template:
-      "title title  refresh info"
-      "age   winner refresh info" / max-content minmax(0, 1fr) 44px 44px;
+    grid-template: "title refresh info" minmax(44px, auto) / minmax(0, 1fr) 44px 44px;
     align-items: center;
-    min-height: 44px;
-  }
-  .dex-heading {
-    container-type: inline-size;
-    grid-template:
-      "title  age    refresh info" 22px
-      "leader leader refresh info" minmax(22px, auto) / max-content minmax(0, 1fr) 44px 44px;
-  }
-  .dex-heading.has-slippage {
-    grid-template:
-      "title  age    refresh info settings" 22px
-      "leader leader refresh info settings" minmax(22px, auto) / max-content minmax(0, 1fr)
-      44px 44px 44px;
-  }
-  .dex-heading .venue-title,
-  .dex-heading > :global(.quote-age) {
-    align-self: center;
-  }
-  .dex-heading > :global(.quote-age) {
-    min-width: 0;
-    padding-inline-start: 0.375rem;
-  }
-  .dex-heading > :global(button),
-  .dex-heading > :global(.info-control) {
-    align-self: start;
-  }
-  .dex-leader {
-    grid-area: leader;
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    min-width: 0;
-    padding-inline-end: 0.25rem;
-    font-size: 0.8125rem;
-    line-height: 1.2;
-  }
-  .dex-heading > :global(.slippage-presets) {
-    grid-area: settings;
-    align-self: start;
   }
   .venue-heading > :global(.info-control) {
     grid-area: info;
   }
   .venue-title {
     grid-area: title;
-    align-self: end;
-    overflow-wrap: normal;
+  }
+  .venue-title,
+  .venue-title h3 {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--control-gap);
+    overflow-wrap: anywhere;
     line-height: 1.2;
   }
-  .winner-slot {
-    grid-area: winner;
-    align-self: start;
-    padding-inline-start: 0.25rem;
-    font-size: 0.6875rem;
-    line-height: 1;
-  }
   h3 {
-    font-size: 0.9375rem;
+    font-size: 1.125rem;
     margin: 0;
   }
-  .amounts > div,
-  .slippage-field,
-  .quote-rates,
   .venue-row {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
     align-items: baseline;
-    gap: 0.5rem;
+    gap: var(--section-gap);
     min-height: 1.375rem;
-    font-size: 0.8125rem;
-  }
-  .slippage-field {
-    margin: 0;
-  }
-  .slippage-field dd {
-    margin: 0;
-    text-align: end;
-    font-variant-numeric: tabular-nums;
+    font-size: 0.9375rem;
+    line-height: 1.5;
   }
   .venue-row {
     min-height: 44px;
     align-items: center;
     justify-items: end;
   }
-  .venue-row button {
-    padding: 0 0.5rem;
-    border: 1px solid var(--accent);
-    color: var(--accent);
-    font-size: inherit;
-    text-transform: none;
-    letter-spacing: normal;
-  }
-  .dex-comparison {
+  .amounts {
     position: relative;
-    display: flex;
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
     align-items: center;
-    grid-column: 1 / -1;
-    min-height: 44px;
-  }
-  .dex-comparison > span {
-    margin-inline-start: auto;
-    text-wrap: balance;
-  }
-  .dex-comparison > span:only-child {
-    align-self: start;
-  }
-  .amounts strong {
-    text-align: right;
+    margin-inline: calc(-1 * var(--card-inset));
+    text-align: center;
     font-variant-numeric: tabular-nums;
-    line-height: 1.35;
+  }
+  .amounts > strong {
+    grid-column: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    column-gap: 0.25em;
+    font: 650 var(--amount-size)/1.2 system-ui;
     overflow-wrap: anywhere;
+  }
+  .amounts > strong > span {
+    min-width: 0;
   }
   .price-difference {
     grid-column: 1 / -1;
-    font-size: 0.75rem;
-    min-height: 1.5em;
+    margin-inline: var(--card-inset);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    min-height: 1lh;
+    text-wrap: balance;
+  }
+  /* A Coinbase refresh can change the runner-up to a longer router name. */
+  .price-difference.multiple {
+    min-height: 2lh;
+  }
+  .row-label {
     color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
   }
-  .amounts > div,
-  .quote-rates {
-    row-gap: 0;
-  }
-  .row-label,
-  .amount-label {
-    color: var(--text-muted);
-  }
-  .rate-values,
-  .dex-comparison,
   .venue-row > span:last-child {
     text-align: right;
   }
-  .quote-rates {
-    font-variant-numeric: tabular-nums;
-  }
-  .rate-values {
-    display: grid;
-  }
-  .trade-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    font-size: 0.8125rem;
-    color: var(--text);
+  @media (max-width: 375px) {
+    h3 {
+      font-size: 1rem;
+    }
+    .venue-row {
+      font-size: 0.875rem;
+    }
   }
   @media (min-width: 600px) {
     .venue-grid {

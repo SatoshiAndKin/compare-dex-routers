@@ -7,7 +7,7 @@
 </script>
 
 <button
-  class="theme-toggle"
+  class="theme-toggle icon-button"
   type="button"
   onclick={() => themeStore.cycle()}
   aria-label={themeStore.ariaLabel}
@@ -24,8 +24,7 @@
     width: 44px;
     height: 44px;
     padding: 0;
-    background: var(--bg-card, #fff);
-    border: 0;
+    background: transparent;
     color: var(--text, #000);
     cursor: pointer;
     font-size: 1.125rem;

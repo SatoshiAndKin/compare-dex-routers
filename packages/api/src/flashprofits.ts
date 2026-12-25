@@ -19,7 +19,7 @@ import {
   type ExecutionWallet,
   type WalletBinding,
 } from "./flashprofits-wallet.js";
-import { simulateFlashprofitsTrade } from "./flashprofits-simulation.js";
+import { simulateWalletTrade } from "./wallet-simulation.js";
 import {
   captureSwapSimulation,
   type AccessListComparisonOptions,
@@ -27,8 +27,6 @@ import {
 } from "./access-list-comparison.js";
 import { logger } from "./logger.js";
 import { recordFlashprofitsRequest } from "./metrics.js";
-
-export const veloraProvider = "velora";
 
 type WalletSetup = NonNullable<QuoteResult["wallet_setup"]>;
 function executionWallet(wallet?: WalletBinding | null): ExecutionWallet | undefined {
@@ -240,7 +238,7 @@ async function price(
       ? captureSwapSimulation(client, { ...tx, from: swap.swapperAccount }, comparison)
       : undefined;
     const simulationStarted = performance.now();
-    const simulation = await simulateFlashprofitsTrade({
+    const simulation = await simulateWalletTrade({
       client: captured?.client ?? client,
       swap,
       tx,
@@ -489,7 +487,7 @@ export async function fetchFlashprofitsPrices(
         .catch((error: unknown): WalletBinding => ({ kind: "blocked", reason: setupError(error) }));
     const matchesSpender = (wallet: WalletBinding | undefined) =>
       executionWallet(wallet)?.account.toLowerCase() === approvalSpender?.toLowerCase();
-    const walletLookup = client && onlyProvider !== veloraProvider ? resolveWallet() : undefined;
+    const walletLookup = resolveWallet();
     let accountWait: ReturnType<typeof setTimeout> | undefined;
     const wallet =
       walletLookup &&
@@ -519,7 +517,6 @@ export async function fetchFlashprofitsPrices(
     } else {
       url.searchParams.set("inputAmount", String(swap.inputAmount));
     }
-    if (onlyProvider === veloraProvider) url.searchParams.set("provider", "velora");
     if (maxHops !== undefined) url.searchParams.set("maxHops", String(maxHops));
     if (quotedAccount) url.searchParams.set("executionAccount", quotedAccount.account);
     if (client) {

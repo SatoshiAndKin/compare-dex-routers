@@ -176,12 +176,12 @@
     gap: 0.5rem;
     min-height: 44px;
     padding: 0.5rem 0.75rem;
-    border-bottom: 1px solid var(--border-light);
+    border: var(--control-border);
     cursor: pointer;
   }
 
-  .dropdown-option:last-child {
-    border-bottom: 0;
+  .dropdown-option + .dropdown-option {
+    margin-block-start: -1px;
   }
 
   .dropdown-option.current {

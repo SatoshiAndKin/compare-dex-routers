@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TokenLogo from "./TokenLogo.svelte";
   import { canonicalToken } from "../native.js";
   import { tokensStore } from "../stores/tokensStore.svelte.js";
 
@@ -26,18 +27,7 @@
 </script>
 
 <span class="token-symbol">
-  {#if source}
-    {#key source}
-      <img
-        src={source}
-        alt=""
-        decoding="async"
-        onerror={(event) => {
-          (event.currentTarget as HTMLImageElement).hidden = true;
-        }}
-      />
-    {/key}
-  {/if}
+  <TokenLogo src={source} />
   <span class="symbol-text">{symbol}</span>
 </span>
 
@@ -47,14 +37,7 @@
     align-items: center;
     gap: 0.25em;
     max-width: 100%;
-    vertical-align: middle;
-  }
-  img {
-    flex: 0 0 var(--token-icon-size, 1em);
-    width: var(--token-icon-size, 1em);
-    height: var(--token-icon-size, 1em);
-    border-radius: 50%;
-    object-fit: contain;
+    vertical-align: baseline;
   }
   .symbol-text {
     min-width: 0;

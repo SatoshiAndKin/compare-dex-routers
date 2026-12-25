@@ -30,6 +30,7 @@
   import ChainSelector from "./ChainSelector.svelte";
   import TokenInput from "./TokenInput.svelte";
   import AmountFields from "./AmountFields.svelte";
+  import SlippagePresets from "./SlippagePresets.svelte";
 
   let {
     wallet,
@@ -356,14 +357,14 @@
   onsubmit={handleSubmit}
   novalidate
 >
-  <AmountFields conversion={Boolean(conversion)} {metadataFailed}>
+  <AmountFields conversion={Boolean(conversion)}>
     {#snippet chain()}<ChainSelector />{/snippet}
     {#snippet sellToken(dropdownAnchor)}<TokenInput type="from" {dropdownAnchor} />{/snippet}
     {#snippet buyToken(dropdownAnchor)}<TokenInput type="to" {dropdownAnchor} />{/snippet}
     {#snippet reverse(reverseTrade)}
       <button
         type="button"
-        class="swap-tokens"
+        class="swap-tokens icon-button"
         aria-label="Swap tokens"
         title="Swap tokens"
         disabled={!formStore.fromToken ||
@@ -426,10 +427,12 @@
 
   {#if conversion}
     <span class="balance-display">Converts 1:1. Network fees apply.</span>
+  {:else}
+    <SlippagePresets />
   {/if}
   <div class="swap-actions">
     <button
-      class="submit-btn"
+      class={["trade-button submit-btn", walletStore.isConnected && "btn-primary"]}
       type="submit"
       disabled={transactionStore.busy ||
         (conversion
@@ -453,23 +456,34 @@
     width: var(--swap-switch-size);
     height: var(--swap-switch-size);
     padding: 0;
-    font-size: 1.375rem;
+    font-size: 1.125rem;
     line-height: 1;
     letter-spacing: 0;
-    border: 1px solid var(--border-light);
-    background: var(--bg-card);
-    color: var(--text-muted);
+    background: transparent;
+    color: var(--accent);
   }
-  .swap-tokens:focus-visible {
-    outline-offset: -3px;
+  /* The visible button fits between the text lines inside the larger tap target. */
+  .swap-tokens span {
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 1px solid var(--accent);
+    background: var(--bg);
   }
-  .swap-tokens:hover:not(:disabled) {
+  .swap-tokens:focus {
+    outline: none;
+  }
+  .swap-tokens:focus-visible span {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .swap-tokens:hover:not(:disabled) span {
     color: var(--text);
     background: var(--bg-hover);
   }
   button.balance-display {
     min-width: 0;
-    border: 0;
     background: transparent;
     padding: 0 0.375rem;
     text-align: right;
@@ -486,7 +500,7 @@
   .balance-shortcuts {
     display: flex;
     align-items: center;
-    gap: 0.125rem;
+    gap: var(--control-gap);
   }
   .balance-shortcuts {
     flex: none;
@@ -499,49 +513,19 @@
     margin-bottom: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.375rem;
+    gap: var(--section-gap);
   }
 
-  .submit-btn {
-    width: 100%;
-    padding: 0.25rem 0.5rem;
-    background: transparent;
-    color: var(--text);
-    border: 1px solid var(--border-light);
-    cursor: pointer;
-    font-size: 0.875rem;
-    font-weight: 600;
-    font-family: inherit;
-    line-height: 1.2;
-    text-transform: none;
-    letter-spacing: normal;
-    transition: background 0.1s;
-  }
   .swap-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.375rem;
+    gap: var(--section-gap);
     align-items: start;
   }
   .wallet-row {
     display: grid;
     min-width: 0;
     gap: 0;
-  }
-
-  .submit-btn:hover:not(:disabled) {
-    background: var(--bg-hover);
-    border-color: var(--border);
-  }
-
-  .submit-btn:focus {
-    outline: 2px solid var(--accent, #0055ff);
-    outline-offset: 2px;
-  }
-
-  .submit-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
   }
 
   .balance-display {

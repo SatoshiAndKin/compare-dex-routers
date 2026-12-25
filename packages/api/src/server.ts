@@ -18,6 +18,7 @@ import {
   closeCurve,
   warmCurve,
   getTokenDecimals,
+  getDefillamaWarningBps,
   getTokenSymbol,
   getTokenName,
   SUPPORTED_CHAINS,
@@ -208,6 +209,7 @@ window.onload = function() {
     sendJson(res, 200, {
       flags: getAllFlags(),
       defaultTokens: DEFAULT_TOKENS,
+      defillamaWarningBps: getDefillamaWarningBps(),
       nativeAssets: Object.fromEntries(
         Object.entries(NATIVE_ASSETS).map(([chainId, native]) => [
           chainId,

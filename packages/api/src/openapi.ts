@@ -232,6 +232,12 @@ const ConfigSchema = z
     defaultTokens: z
       .record(z.string(), DefaultTokenPairSchema)
       .openapi({ description: "Map of chainId to default token pair" }),
+    defillamaWarningBps: z
+      .number()
+      .int()
+      .min(0)
+      .max(10000)
+      .openapi({ description: "Default DeFiLlama warning threshold in basis points before gas" }),
     walletConnectProjectId: z
       .string()
       .openapi({ description: "WalletConnect project ID (empty string if not configured)" }),
@@ -431,7 +437,8 @@ registry.registerPath({
   path: "/config",
   operationId: "getConfig",
   summary: "Get server configuration",
-  description: "Returns default token pairs per chain and wallet connect project ID.",
+  description:
+    "Returns default token pairs, the DeFiLlama warning threshold, and the WalletConnect project ID.",
   responses: {
     200: jsonContent(ConfigSchema, "Server configuration"),
   },

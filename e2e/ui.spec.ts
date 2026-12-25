@@ -1,8 +1,33 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
 
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
+
+async function expectVisibleControls(page: Page) {
+  const controls = page.locator(
+    'button:visible, a[href]:visible, summary:visible, [role="option"]:visible, .token-input-field:visible, .amount-input:visible'
+  );
+  const unmarked = await controls.evaluateAll((elements) =>
+    elements.flatMap((element) => {
+      if (element.matches(".icon-button")) {
+        return getComputedStyle(element).borderWidth === "0px"
+          ? []
+          : [element.getAttribute("aria-label")];
+      }
+      const box = element.matches(".disclosure-summary") ? element.parentElement : element;
+      if (!box) throw new Error("Missing control box");
+      const style = getComputedStyle(box);
+      const bordered = ["top", "right", "bottom", "left"].every(
+        (side) => parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0
+      );
+      const outlined = parseFloat(style.outlineWidth) > 0 && style.outlineOffset.startsWith("-");
+      if (bordered || outlined || style.textDecorationLine.includes("underline")) return [];
+      return [element.getAttribute("aria-label") ?? element.textContent?.trim()];
+    })
+  );
+  expect(unmarked).toEqual([]);
+}
 
 test("uses one trailing chevron for pickers and disclosures", async ({ page }) => {
   await fixture(page, (comparison) => {
@@ -24,7 +49,6 @@ test("uses one trailing chevron for pickers and disclosures", async ({ page }) =
     expect(bounds.x + bounds.width - (arrow.x + arrow.width)).toBeLessThanOrEqual(16);
   };
 
-  const routeDetails = page.getByRole("button", { name: "Details", exact: true });
   const providers = page.locator(".provider-list > summary");
   const failure = page.locator(".provider-failure > summary");
   await expect(providers).toHaveCSS("list-style-type", "none");
@@ -36,7 +60,7 @@ test("uses one trailing chevron for pickers and disclosures", async ({ page }) =
   await page.keyboard.press("Escape");
   await assertChevron(chain, false);
 
-  for (const disclosure of [routeDetails, providers, failure]) {
+  for (const disclosure of [providers, failure]) {
     await assertChevron(disclosure, false);
     await disclosure.press("Enter");
     await assertChevron(disclosure, true);
@@ -53,6 +77,7 @@ test("uses one trailing chevron for pickers and disclosures", async ({ page }) =
   await assertChevron(tokenPicker, false);
   await token.fill("eth");
   await expect(page.getByRole("option").first()).toBeVisible();
+  await expectVisibleControls(page);
   await assertChevron(tokenPicker, true);
   await token.press("Escape");
   await assertChevron(tokenPicker, false);
@@ -125,10 +150,15 @@ test("both token dropdowns filter immediately from the selected label", async ({
     await page.keyboard.type(query);
     await expect(input).toHaveValue(query);
     await expect(list.getByRole("option")).toHaveCount(1);
+    await expect(
+      list.locator(".autocomplete-identity > .autocomplete-symbol:first-child")
+    ).toHaveText(symbol);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await expect(input).toHaveValue(symbol);
     await expect(list).toBeHidden();
+    const field = page.locator(".token-input-field").filter({ has: input });
+    await expect(field.locator(".token-name:first-child")).toBeVisible();
   }
 
   const input = page.getByRole("combobox", { name: "To token" });
@@ -151,17 +181,51 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByRole("heading", { name: "Swap Anything", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Compare Quotes", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
-    await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true
     );
+    await expectVisibleControls(page);
+    const actions = await page.locator(".trade-button:visible:not(:hover)").evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const style = getComputedStyle(button);
+        return {
+          primary: button.matches(".btn-primary, [aria-pressed=true]"),
+          appearance: [style.backgroundColor, style.color, style.border, style.fontWeight],
+          height: button.getBoundingClientRect().height,
+          fits: button.scrollWidth <= button.clientWidth,
+        };
+      })
+    );
+    for (const primary of [true, false]) {
+      const group = actions.filter((button) => button.primary === primary);
+      expect(group.length).toBeGreaterThanOrEqual(2);
+      for (const button of group) {
+        expect(button.appearance).toEqual(group[0]?.appearance);
+        expect(button.height).toBe(44);
+        expect(button.fits).toBe(true);
+      }
+    }
+    const input = page.locator("#sell-amount");
+    const panel = page.locator(".amount-group").first();
+    const background = await panel.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const border = await panel.evaluate((el) => getComputedStyle(el).borderColor);
+    for (const field of [input, panel.locator(".token-input-field")]) {
+      await expect(field).not.toHaveCSS("background-color", background);
+      await expect(field).not.toHaveCSS("outline-color", border);
+    }
     await page.screenshot({ path: info.outputPath(`trade-${theme}.png`), fullPage: true });
+    await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Select wallet provider" })).toBeVisible();
+    await expectVisibleControls(page);
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Open settings" }).click();
     const settings = page.getByRole("dialog", { name: "Settings" });
     await expect(
       settings.getByText("Enabled lists update once per day while this page is open.")
     ).toBeVisible();
     await expect(settings.getByRole("button", { name: "Close settings" })).toBeFocused();
+    await expectVisibleControls(page);
     await page.keyboard.press("Shift+Tab");
     await expect(settings.getByRole("link", { name: "Read Flashbots Protect docs" })).toBeFocused();
     await page.keyboard.press("Tab");

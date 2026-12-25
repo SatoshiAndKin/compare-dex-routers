@@ -67,7 +67,7 @@ test("wraps and unwraps POL with a stable action and no trade quote", async ({ p
     "href",
     `https://polygonscan.com/address/${SENDER}`
   );
-  await expect(page.getByRole("spinbutton", { name: "YOU RECEIVE WPOL" })).toHaveValue("1.25");
+  await expect(page.getByRole("spinbutton", { name: "YOU SEND POL" })).toHaveValue("1.25");
 
   await page.getByRole("button", { name: "From token balance" }).click();
   await expect(page.getByRole("spinbutton", { name: "YOU SEND POL" })).toHaveValue(

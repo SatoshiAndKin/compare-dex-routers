@@ -341,10 +341,10 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
         blockNumber: Number(head.number),
         blockHash: head.hash,
         routers: [
-          { id: "electric", name: "Flashprofits HiGHS" },
-          { id: "direct", name: "Flashprofits Direct" },
+          { id: "amount-flow-highs", name: "Flashprofits HiGHS" },
+          { id: "single-hop-direct", name: "Flashprofits Direct" },
         ],
-        electric: {
+        "amount-flow-highs": {
           status: "quoted",
           route: {
             inputAmount: funding.toString(),
@@ -378,7 +378,7 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
             },
           },
         },
-        direct: { status: "unavailable", reason: "fixture uses two hops" },
+        "single-hop-direct": { status: "unavailable", reason: "fixture uses two hops" },
       })
     );
   });

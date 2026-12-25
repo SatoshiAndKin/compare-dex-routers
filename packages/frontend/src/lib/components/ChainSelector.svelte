@@ -143,8 +143,7 @@
 
 <style>
   .chain-selector {
-    width: 11rem;
-    max-width: 100%;
+    min-width: 0;
   }
   .chain-button {
     width: 100%;
@@ -152,13 +151,14 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0.5rem 0.75rem;
-    background: var(--bg-muted);
-    border: 1px solid var(--border-light);
+    gap: var(--control-gap);
+    padding: 0.5rem 15px 0.5rem var(--card-inset);
+    background: var(--bg-input);
+    border: var(--input-border);
     cursor: pointer;
     font: inherit;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
+    line-height: 1.25;
     color: var(--text, #000);
     text-align: left;
     text-transform: none;
@@ -183,7 +183,7 @@
     width: 100%;
     min-height: 44px;
     padding: 0.4rem 0.5rem;
-    border: 1px solid var(--border-light);
+    border: var(--input-border);
     background: var(--bg-input, #fff);
     color: var(--text, #000);
     font: inherit;

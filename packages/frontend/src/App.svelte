@@ -164,7 +164,7 @@
         href="https://github.com/SatoshiAndKin/compare-dex-routers"
         target="_blank"
         rel="noopener noreferrer"
-        class="github-link"
+        class="github-link icon-button"
         title="View on GitHub"
         aria-label="View on GitHub"
       >
@@ -176,7 +176,7 @@
       </a>
       <button
         type="button"
-        class="settings-btn"
+        class="settings-btn icon-button"
         aria-label="Open settings"
         aria-expanded={settingsStore.isSettingsOpen}
         onclick={() => settingsStore.openSettings()}
@@ -214,11 +214,6 @@
 <SettingsModal />
 
 <style>
-  .app-main {
-    background: var(--bg-card);
-    padding: 0.375rem 0.75rem;
-    border: 1px solid var(--border-light);
-  }
   .brand {
     display: flex;
     align-items: center;
@@ -229,7 +224,7 @@
   h1 {
     margin: 0;
     line-height: 1.15;
-    font-size: clamp(1.25rem, 3vw, 1.75rem);
+    font-size: clamp(1.375rem, 5.8vw, 1.875rem);
     color: var(--text);
     font-family: inherit;
   }
@@ -241,25 +236,30 @@
       margin-left: auto;
     }
   }
+  @media (max-width: 375px) {
+    h1 {
+      font-size: 1.25rem;
+    }
+  }
   .app {
-    max-width: 36rem;
+    max-width: 45rem;
     margin: 0 auto;
-    padding-inline: 0.5rem;
   }
 
   .app-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 0.25rem;
-    gap: 0.5rem;
+    margin-bottom: var(--section-gap);
+    padding-inline: calc(var(--card-inset) + var(--panel-border)) var(--panel-border);
+    gap: var(--section-gap);
     flex-wrap: wrap;
   }
 
   .header-actions {
     display: flex;
     align-items: center;
-    gap: 0.25rem;
+    gap: var(--control-gap);
   }
 
   .github-link {
@@ -269,9 +269,8 @@
     width: 44px;
     height: 44px;
     padding: 0;
-    background: var(--bg-card, #fff);
+    background: transparent;
     color: var(--text, #000);
-    border: 0;
     cursor: pointer;
     flex-shrink: 0;
     text-decoration: none;
@@ -293,12 +292,12 @@
     width: 44px;
     height: 44px;
     padding: 0;
-    background: var(--bg-card, #fff);
+    background: transparent;
     color: var(--text, #000);
-    border: 0;
     cursor: pointer;
     flex-shrink: 0;
     font-size: 1.125rem;
+    line-height: 1;
   }
 
   .settings-btn:hover {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import QuoteWalletButton from "./QuoteWalletButton.svelte";
   import { isPreviewQuote } from "../quote-preview.js";
   import { comparisonStore } from "../stores/comparisonStore.svelte.js";
@@ -8,6 +8,7 @@
   import { formStore } from "../stores/formStore.svelte.js";
   import VenueComparison from "./VenueComparison.svelte";
   import QuoteCard from "./QuoteCard.svelte";
+  import QuoteDetails from "./QuoteDetails.svelte";
   import QuoteSimulation from "./QuoteSimulation.svelte";
   import QuoteCosts from "./QuoteCosts.svelte";
   import QuoteRefresh from "./QuoteRefresh.svelte";
@@ -20,7 +21,6 @@
 
   const refreshDisabled = $derived(!formStore.canSubmit || transactionStore.busy);
   const providerListId = $props.id();
-  let routeDetailsOpen = $state(false);
 
   const recommendedVerified = $derived(
     comparisonStore.quotes.some(
@@ -28,13 +28,16 @@
         quote.provider === comparisonStore.recommendation && quote.simulation_status === "succeeded"
     )
   );
+  const rankingRate = $derived(
+    comparisonStore.recommendationBasis === "gas_adjusted"
+      ? comparisonStore.gasAdjustedRate
+      : undefined
+  );
   const providerRanking = $derived(
     rankProviderQuotes(
       comparisonStore.quotes,
       comparisonStore.mode,
-      comparisonStore.recommendationBasis === "gas_adjusted"
-        ? comparisonStore.gasAdjustedRate
-        : undefined,
+      rankingRate,
       comparisonStore.usdConversion?.native_price_usd
     )
   );
@@ -68,30 +71,42 @@
   <VenueComparison
     params={comparisonStore.params}
     {watching}
-    slippageBps={formStore.slippageBps}
-    dex={comparisonStore.hasResults ? dexDetails : undefined}
+    dex={comparisonStore.hasResults ? dexActions : undefined}
+    providers={comparisonStore.hasResults ? providerList : undefined}
     quotes={comparisonStore.quotes}
-    gasAdjustedRate={comparisonStore.gasAdjustedRate}
+    recommendation={comparisonStore.recommendation}
+    selectedProvider={comparisonStore.workflowProvider ?? comparisonStore.selectedProvider}
+    gasAdjustedRate={rankingRate}
+    nativePriceUsd={comparisonStore.usdConversion?.native_price_usd}
     dexRefreshDisabled={refreshDisabled}
     stale={comparisonStore.venuePricesStale}
     dexRefreshing={comparisonStore.isLoading}
     quoteRequestedAt={(quote) => comparisonStore.quoteRequestedAt(quote)}
     onReviewDex={(setupProvider) => {
-      if (setupProvider && !transactionStore.busy && !comparisonStore.isLoading) {
-        selectProvider(setupProvider);
-        comparisonStore.workflowProvider = setupProvider;
-        routeDetailsOpen = false;
-        return true;
-      }
-      routeDetailsOpen = true;
-      return false;
+      if (transactionStore.busy || comparisonStore.isLoading) return false;
+      selectProvider(setupProvider);
+      comparisonStore.workflowProvider = setupProvider;
+      return true;
     }}
   >
+    {#snippet dexInfo(close, displayedProvider)}
+      {#if comparisonStore.activeQuote}
+        {#if comparisonStore.activeQuote.provider !== displayedProvider}
+          <strong>Selected route · {comparisonStore.activeQuote.provider}</strong>
+        {/if}
+        <QuoteDetails
+          quote={comparisonStore.activeQuote}
+          recommendationBasis={comparisonStore.recommendationBasis}
+          {rankingNote}
+          {watching}
+          {close}
+        />
+      {/if}
+    {/snippet}
     {#snippet dexRefresh(now, ageTime)}
       <QuoteRefresh
         label="Refresh DEX quotes"
         timerLabel="DEX quote age"
-        compactAge
         updatedAt={ageTime}
         {now}
         loading={comparisonStore.isLoading}
@@ -113,25 +128,17 @@
   </VenueComparison>
 </div>
 
-{#snippet dexDetails(bestPriceProvider: string | null)}
+{#snippet dexActions(displayedProvider: string | null, actions: Snippet)}
   <div class="quote-body">
     {#if comparisonStore.activeQuote}
       <QuoteCard
-        provider={comparisonStore.activeQuote.provider}
         quote={comparisonStore.activeQuote}
-        error={null}
-        loading={false}
-        showProvider={comparisonStore.activeQuote.provider !== bestPriceProvider}
+        {actions}
+        showSelected={comparisonStore.activeQuote.provider !== displayedProvider}
         refreshing={comparisonStore.isLoading}
-        isRecommended={comparisonStore.activeQuote.provider === comparisonStore.recommendation}
-        gasPriceGwei={comparisonStore.gasPriceGwei}
-        recommendationBasis={comparisonStore.recommendationBasis}
-        usdConversion={comparisonStore.usdConversion}
-        {rankingNote}
-        {watching}
-        bind:routeDetailsOpen
       />
     {:else}
+      {@render actions()}
       <div class="quote-placeholder" aria-label="Quote result">
         {#if comparisonStore.isLoading}<span>Finding your best route…</span>
         {:else}<p class="quote-error" role="alert">
@@ -151,11 +158,14 @@
     </div>{/if}
   {#if comparisonStore.recommendation && (comparisonStore.activeProvider !== comparisonStore.recommendation || comparisonStore.routeChoiceRequired)}
     <div class="route-choice">
-      <span>
-        {recommendedVerified ? "Recommended" : "Best quoted price"}: {comparisonStore.recommendation}
-      </span>
-      <PositiveSlippageWarning provider={comparisonStore.recommendation} />
+      {#if comparisonStore.recommendation !== displayedProvider}
+        <span>
+          {recommendedVerified ? "Recommended" : "Best quoted price"}: {comparisonStore.recommendation}
+        </span>
+        <PositiveSlippageWarning provider={comparisonStore.recommendation} />
+      {/if}
       <button
+        class="trade-button"
         type="button"
         disabled={transactionStore.busy || comparisonStore.isLoading}
         onclick={() => selectProvider(comparisonStore.recommendation!)}
@@ -166,9 +176,8 @@
   {/if}
   {#if comparisonStore.workflowProvider}
     <div class="route-choice">
-      <span>Selected for approval / swap: {comparisonStore.workflowProvider}</span>
-      <PositiveSlippageWarning provider={comparisonStore.workflowProvider} />
       <button
+        class="trade-button"
         type="button"
         disabled={transactionStore.busy}
         onclick={() => transactionStore.cancelSwap()}
@@ -177,6 +186,9 @@
       </button>
     </div>
   {/if}
+{/snippet}
+
+{#snippet providerList(displayedProvider: string | null)}
   <details class="provider-list accordion">
     <summary class="disclosure-summary">
       <span>
@@ -201,8 +213,6 @@
           <article class={["provider-entry", { selected }]} aria-labelledby={titleId}>
             <header class="provider-header">
               <div class="provider-title">
-                <h3 id={titleId}>{quote.provider}</h3>
-                <PositiveSlippageWarning provider={quote.provider} />
                 {#if best}
                   <span
                     role="img"
@@ -211,6 +221,8 @@
                     ⭐
                   </span>
                 {/if}
+                <h3 id={titleId}>{quote.provider}</h3>
+                <PositiveSlippageWarning provider={quote.provider} />
               </div>
               <button
                 class="select-provider"
@@ -225,16 +237,19 @@
               </button>
             </header>
             <p class="provider-rank">{providerRanking.labels.get(quote.provider)}</p>
-            <dl class="provider-amounts">
-              <div>
-                <dt>{simulated && quote.mode === "exactOut" ? "Simulated sell" : "Sell"}</dt>
-                <dd>{quote.input_amount} {quote.from_symbol}</dd>
-              </div>
-              <div>
-                <dt>{simulated && quote.mode === "exactIn" ? "Simulated buy" : "Buy"}</dt>
-                <dd>{quote.output_amount} {quote.to_symbol}</dd>
-              </div>
-            </dl>
+            {#if quote.provider !== displayedProvider}
+              <dl class="provider-amounts">
+                <div>
+                  {#if quote.mode === "exactOut"}
+                    <dt>{simulated ? "Simulated sell" : "Sell"}</dt>
+                    <dd>{quote.input_amount} {quote.from_symbol}</dd>
+                  {:else}
+                    <dt>{simulated ? "Simulated buy" : "Buy"}</dt>
+                    <dd>{quote.output_amount} {quote.to_symbol}</dd>
+                  {/if}
+                </div>
+              </dl>
+            {/if}
             <QuoteCosts {quote} basis={comparisonStore.recommendationBasis} providerCard />
             {#if quote.access_list_comparison}
               <span class="provider-access-list">
@@ -263,7 +278,6 @@
 {/snippet}
 
 <style>
-  .quote-body,
   .quote-placeholder {
     min-height: 7rem;
   }
@@ -274,11 +288,12 @@
     color: var(--text-muted);
   }
   .quote-results {
-    margin-top: 0.25rem;
-    border: 0;
-    background: var(--bg-card, #fff);
+    margin-top: var(--section-gap);
   }
 
+  .provider-list {
+    margin-top: var(--section-gap);
+  }
   .quote-status {
     color: var(--text-muted);
     font-size: 0.75rem;
@@ -286,28 +301,21 @@
 
   .route-choice {
     position: relative;
-    padding: 0.5rem 0;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
   }
   .route-choice button {
-    font: inherit;
-    color: var(--text);
-    background: var(--bg-card);
-    border: 0;
-    border-bottom: 1px solid var(--border-light);
-    padding: 0.5rem;
-    cursor: pointer;
+    width: 100%;
   }
   .provider-entry {
     position: relative;
     display: grid;
-    gap: 0.375rem;
+    gap: var(--control-gap);
     min-width: 0;
-    margin-block-end: 0.5rem;
-    padding: 0.25rem 0.625rem 0.625rem;
+    margin-block-end: var(--section-gap);
+    padding: var(--control-gap) var(--card-inset) var(--card-inset);
     border: 1px solid var(--border-light);
     background: var(--bg-card);
     overflow-wrap: anywhere;
@@ -319,7 +327,7 @@
   .provider-title {
     display: flex;
     align-items: center;
-    gap: 0.375rem;
+    gap: var(--control-gap);
     min-width: 0;
   }
   .provider-title {
@@ -327,7 +335,7 @@
   }
   .provider-title h3 {
     margin: 0;
-    font-size: 1rem;
+    font-size: 1.125rem;
     line-height: 1.25;
   }
   .provider-title > :global(.slippage-warning) {
@@ -377,7 +385,7 @@
   .provider-rank,
   .provider-access-list {
     margin: 0;
-    font-size: 0.8125rem;
+    font-size: 0.9375rem;
     color: var(--text-muted);
   }
   .provider-amounts {
@@ -397,6 +405,7 @@
   }
   .provider-amounts dd {
     margin: 0;
+    font-size: 0.9375rem;
     font-weight: 600;
     text-align: end;
   }

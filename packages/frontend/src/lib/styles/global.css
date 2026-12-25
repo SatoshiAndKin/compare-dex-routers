@@ -5,8 +5,9 @@
   --bg-card: #fffdf8;
   --bg-hover: #e7eafa;
   --bg-muted: #eeedf7;
-  --bg-input: #ffffff;
+  --bg-input: #f5f8ff;
   --bg-secondary: var(--bg-muted);
+  --panel-bg: var(--bg-card);
   --text: #17233e;
   --text-muted: #4d5670;
   --text-inverse: #ffffff;
@@ -39,6 +40,7 @@
   --bg-hover: #243453;
   --bg-muted: #1a2644;
   --bg-input: #0d1630;
+  --panel-bg: var(--bg-muted);
   --text: #f8f4e8;
   --text-muted: #b8c6df;
   --text-inverse: #091329;
@@ -68,6 +70,13 @@
   touch-action: manipulation;
 }
 html {
+  --control-gap: 0.25rem;
+  --section-gap: 0.5rem;
+  --card-inset: 0.75rem;
+  --amount-size: 1.375rem;
+  --panel-border: 1px;
+  --input-border: 1px solid var(--border);
+  --control-border: 1px solid color-mix(in srgb, var(--text-muted) 60%, var(--bg-muted));
   font-size: 16px;
 }
 
@@ -84,7 +93,7 @@ body {
   color: var(--text);
   max-width: 1040px;
   margin: 0 auto;
-  padding: 8px;
+  padding: 1rem;
   line-height: 1.5;
   transition:
     background-color 0.15s,
@@ -134,7 +143,7 @@ select {
   font-size: 0.875rem;
   background: var(--bg-input);
   color: var(--text);
-  border: 2px solid var(--border);
+  border: var(--input-border);
 }
 input:focus,
 select:focus {
@@ -314,7 +323,7 @@ input::placeholder {
   font-weight: 600;
 }
 .modal-link:hover {
-  text-decoration: none;
+  color: var(--accent-hover);
 }
 
 /* Chain-specific content */
@@ -661,7 +670,8 @@ input::placeholder {
 }
 
 /* Buttons - Accent Color: Electric Blue #0055FF (color-blind safe) */
-button {
+button,
+:where(a.trade-button) {
   font-family:
     system-ui,
     -apple-system,
@@ -670,13 +680,14 @@ button {
   font-weight: 600;
   padding: 0.625rem 1rem;
   cursor: pointer;
-  border: 2px solid var(--border);
+  border: var(--control-border);
   background: var(--bg-card);
   color: var(--text);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
-button:hover {
+button:hover,
+a.trade-button:hover {
   background: var(--bg-hover);
 }
 button:disabled {
@@ -688,13 +699,17 @@ button:focus {
   outline-offset: 0;
 }
 
-.btn-primary {
+.btn-primary,
+.trade-button[aria-pressed="true"] {
   background: var(--accent);
   color: var(--text-inverse);
   border-color: var(--accent);
-  min-width: 180px; /* Accommodate "Compare Quotes" (longest label) without resize */
 }
-.btn-primary:hover {
+.btn-primary:not(.trade-button) {
+  min-width: 180px;
+}
+.btn-primary:hover:not(:disabled),
+.trade-button[aria-pressed="true"]:hover {
   background: var(--accent-hover);
 }
 
@@ -1035,54 +1050,6 @@ button:focus {
   margin-top: 0.25rem;
   padding-left: 0.25rem;
 }
-.autocomplete-logo {
-  width: 18px;
-  height: 18px;
-  object-fit: cover;
-  background: var(--icon-bg);
-  flex-shrink: 0;
-}
-
-/* Token Input Wrapper - for icon display */
-.token-input-wrapper {
-  position: relative;
-  width: 100%;
-}
-.token-input-wrapper input {
-  width: 100%;
-  padding-left: calc(1em + 0.875rem); /* Make room for 1em icon + margin */
-}
-.token-input-wrapper.no-icon input {
-  padding-left: 0.5rem; /* Standard padding when no icon */
-}
-.token-input-icon {
-  position: absolute;
-  left: 0.5rem;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 1em;
-  height: 1em;
-  object-fit: cover;
-  background: var(--icon-bg);
-  border-radius: 50%;
-  pointer-events: none; /* Don't interfere with input clicks */
-}
-.token-input-wrapper.no-icon .token-input-icon {
-  display: none;
-}
-
-/* Result Token Icon - small icon next to token symbols in results */
-.result-token-icon {
-  width: 1em;
-  height: 1em;
-  object-fit: cover;
-  background: var(--icon-bg);
-  border-radius: 50%;
-  vertical-align: middle;
-  margin-right: 0.25rem;
-  flex-shrink: 0;
-}
-
 /* Results Section - Inline below form */
 #result {
   display: none;
@@ -1306,18 +1273,18 @@ button:focus {
 }
 
 .accordion {
-  border: 1px solid var(--border-light);
-  background: var(--bg-muted);
+  border: var(--panel-border) solid var(--border-light);
+  background: var(--panel-bg);
   overflow-wrap: anywhere;
 }
 
 .accordion > .disclosure-summary {
   width: 100%;
-  padding: 0 0.625rem;
+  padding: 0 var(--card-inset);
   background: transparent;
   color: var(--text);
   border: 0;
-  font: 600 0.875rem/1.4 system-ui;
+  font: 600 1rem/1.25 system-ui;
   text-transform: none;
   letter-spacing: normal;
 }
@@ -1338,9 +1305,9 @@ button:focus {
 .accordion > .details-content {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.625rem;
-  border-top: 1px solid var(--border-light);
+  gap: var(--section-gap);
+  padding: var(--card-inset);
+  border-top: var(--panel-border) solid var(--border-light);
 }
 
 /* Field Display */
@@ -1528,9 +1495,12 @@ button:focus {
   }
 }
 
-/* Force 16px on all inputs to prevent iOS auto-zoom */
+/* Keep inputs at least 16px to prevent iOS auto-zoom. */
 @media (max-width: 600px) {
-  input,
+  html {
+    --amount-size: 1.25rem;
+  }
+  input:not(.amount-input),
   select,
   textarea {
     font-size: 1rem !important;
@@ -1539,9 +1509,11 @@ button:focus {
 
 /* Extra-small viewport (375px) - ensure no horizontal overflow */
 @media (max-width: 375px) {
-  /* Reduce body padding to maximize usable space */
+  html {
+    --card-inset: 0.5rem;
+  }
   body {
-    padding: 12px;
+    padding: 0.75rem;
   }
   /* Slippage area mobile - ensure no overflow */
   /* Hide outer presets at 375px to fit within viewport while maintaining 44px touch targets */
@@ -1609,6 +1581,31 @@ select {
 button {
   font-weight: 700;
 }
+a[href] {
+  text-decoration: underline;
+}
+a[href],
+button {
+  text-underline-offset: 0.15em;
+}
+.icon-button {
+  border: 0;
+}
+.trade-button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.125rem 0.375rem;
+  font: 600 0.875rem/1.25 system-ui;
+  text-align: center;
+  text-transform: none;
+  letter-spacing: normal;
+}
+a.trade-button[href] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
 button:focus-visible,
 a:focus-visible {
   outline: 3px solid var(--orbit);
@@ -1630,11 +1627,6 @@ a:focus-visible {
   color: var(--text-muted);
   font-size: 0.8rem;
   margin: 0.5rem 0;
-}
-@media (max-width: 600px) {
-  body {
-    padding: 4px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
