@@ -158,6 +158,7 @@ function checkBalances(args: {
   amounts: Map<string, bigint>;
   allowed: Set<string>;
   refundOnly: Set<string>;
+  reservations: Set<string>;
   gasPayer: string;
   fees: bigint;
 }) {
@@ -166,6 +167,7 @@ function checkBalances(args: {
     const delta = readState(args.after, id) - readState(args.before, id) + fee;
     if (delta !== (args.amounts.get(id) ?? 0n))
       throw new Error("Wallet balance changes do not match the transfer logs");
+    if (delta === 1n && args.reservations.has(id) && readState(args.before, id) === 0n) continue;
     if (delta !== 0n && !args.allowed.has(id) && !(delta > 0n && args.refundOnly.has(id)))
       throw new Error("Simulation left unexpected balances in the wallet or executor");
   }
@@ -258,6 +260,7 @@ export async function simulateWalletTrade(args: {
   approvals: Pair[];
   venueDirect?: boolean;
   allowIntermediateRefunds?: boolean;
+  reservationFlags?: number;
   setup?: ReadonlyArray<{ to: Address; data: Hex }>;
   permit2Setup?: { to: Address; data: Hex };
 }) {
@@ -276,6 +279,14 @@ export async function simulateWalletTrade(args: {
           .map((token) => `${wallet}:${token}`)
       : []
   );
+  const reservations = new Set<string>();
+  if (!args.venueDirect && args.reservationFlags) {
+    for (const token of assets) {
+      if (token === native) continue;
+      const flag = token === input ? 1 : token === output ? 2 : 4;
+      if (args.reservationFlags & flag) reservations.add(`${account}:${token}`);
+    }
+  }
   const balanceProbes = [...owners].flatMap((owner) =>
     [...assets].map((token) => balance(owner, token))
   );
@@ -402,6 +413,7 @@ export async function simulateWalletTrade(args: {
     amounts: observed.amounts,
     allowed: new Set([`${wallet}:${input}`, `${wallet}:${output}`, gasPayer]),
     refundOnly,
+    reservations,
     gasPayer,
     fees,
   });

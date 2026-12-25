@@ -204,7 +204,7 @@ it.each([
       const response = await first.json();
       response["amount-flow-highs"].route.execution = {
         account: proxy,
-        plan: "0x04",
+        plan: `0x04${"00".repeat(69)}1107`,
         nativeExecutionCost: "0",
         approvals: [],
         requiredContracts: [mismatched ? output : venue],
@@ -242,7 +242,11 @@ it.each([
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(flashprofitsWallet).toHaveBeenCalledTimes(1);
     expect(simulateWalletTrade).toHaveBeenCalledWith(
-      expect.objectContaining({ venueDirect: false, allowIntermediateRefunds: true })
+      expect.objectContaining({
+        venueDirect: false,
+        allowIntermediateRefunds: true,
+        reservationFlags: 7,
+      })
     );
   }
 );
