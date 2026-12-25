@@ -374,19 +374,24 @@
 </script>
 
 {#snippet venueTitle(venue: "dex" | "coinbase", name: string)}
-  <h3 class="venue-title">
-    {#if comparison?.winner === venue || comparison?.winner === "tie"}
-      <span
-        role="img"
-        aria-label={comparison.provisional
-          ? `Potential ${comparison.label.toLowerCase()}`
-          : comparison.label}
-      >
-        ⭐
-      </span>
+  <div class="venue-title">
+    <h3>
+      {#if comparison?.winner === venue || comparison?.winner === "tie"}
+        <span
+          role="img"
+          aria-label={comparison.provisional
+            ? `Potential ${comparison.label.toLowerCase()}`
+            : comparison.label}
+        >
+          ⭐
+        </span>
+      {/if}
+      <span>{name}</span>
+    </h3>
+    {#if venue === "dex" && quoteForDexAge}
+      <PositiveSlippageWarning provider={quoteForDexAge.provider} />
     {/if}
-    <span>{name}</span>
-  </h3>
+  </div>
 {/snippet}
 
 {#snippet amount(
@@ -397,9 +402,6 @@
 )}
   {@const difference = comparison?.differences[venue]}
   <div class="amounts">
-    {#if venue === "dex" && displayedDex}
-      <PositiveSlippageWarning provider={displayedDex.provider} />
-    {/if}
     <strong aria-label={exactOut ? "Sell amount" : "Buy amount"}>
       <span>{value}</span>
       <TokenSymbol chainId={pair.chainId} address={exactOut ? pair.from : pair.to} {symbol} />
@@ -767,6 +769,10 @@
   }
   .venue-title {
     grid-area: title;
+  }
+  .venue-title,
+  .venue-title h3 {
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: var(--control-gap);

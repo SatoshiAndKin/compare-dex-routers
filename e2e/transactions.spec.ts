@@ -296,9 +296,9 @@ for (const scenario of [
     await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
     await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
     await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
-    await expect(page.locator(".venue-heading .info-popover").first()).toContainText(
-      "Simulation passed. Wallet checks required."
-    );
+    await expect(
+      page.locator(".venue-heading > .info-control .info-popover").first()
+    ).toContainText("Simulation passed. Wallet checks required.");
     if (scenario === "reject approval") {
       await page.evaluate(() =>
         (

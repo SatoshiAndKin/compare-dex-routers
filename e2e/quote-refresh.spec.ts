@@ -132,6 +132,21 @@ test("shows compact provider headings, price gaps and visible Select buttons", a
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
   const summary = page.getByRole("region", { name: "DEX router quotes" });
   await expect(summary).toContainText("<0.01% (<$0.01) more value vs Flashprofits HiGHS");
+  const title = summary.getByRole("heading").getByText("0x", { exact: true });
+  const triangle = summary.getByRole("button", { name: "0x: may keep positive slippage" });
+  const star = summary.getByRole("heading").getByRole("img");
+  await expect(triangle).toBeVisible();
+  const [starBox, titleBox, triangleBox] = await Promise.all([
+    star.boundingBox(),
+    title.boundingBox(),
+    triangle.boundingBox(),
+  ]);
+  if (!starBox || !titleBox || !triangleBox) throw new Error("Expected the DEX heading controls");
+  expect(starBox.x + starBox.width).toBeLessThanOrEqual(titleBox.x);
+  expect(triangleBox.x - titleBox.x - titleBox.width).toBeCloseTo(4, 0);
+  expect(triangleBox.width).toBe(44);
+  expect(triangleBox.y + triangleBox.height / 2).toBeCloseTo(titleBox.y + titleBox.height / 2, 0);
+  await expect(summary.locator(".amounts .slippage-warning")).toHaveCount(0);
   await page.getByText(/Provider results and failures/).click();
   const best = page.getByRole("article", { name: "0x" });
   const second = page.getByRole("article", { name: "Flashprofits HiGHS" });
@@ -203,7 +218,7 @@ test("offers one wallet action per preview section without changing the selected
   const info = route.getByRole("button", { name: "About DEX prices" });
   await info.click();
   await checkAction(
-    route.locator(".venue-heading .info-popover:visible"),
+    route.locator(".venue-heading > .info-control .info-popover:visible"),
     "Connect wallet to simulate",
     info
   );
@@ -345,9 +360,9 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
         await expect(spinner).toBeVisible();
         await expect(spinner).toHaveCSS("animation-name", "spin");
       }
-      await expect(page.locator(".venue-heading .info-popover").first()).toContainText(
-        "Simulation passed. Wallet checks required."
-      );
+      await expect(
+        page.locator(".venue-heading > .info-control .info-popover").first()
+      ).toContainText("Simulation passed. Wallet checks required.");
     }
     expect(await buttonPositions()).toEqual(beforeButtons);
     expect(await position()).toEqual(before);
@@ -575,9 +590,9 @@ for (const mode of ["exactIn", "exactOut"] as const) {
     await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&mode=${mode}`);
     await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
     await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
-    await expect(page.locator(".venue-heading .info-popover").first()).toContainText(
-      "Simulation passed."
-    );
+    await expect(
+      page.locator(".venue-heading > .info-control .info-popover").first()
+    ).toContainText("Simulation passed.");
     await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
     await page.locator("details.provider-list summary").click();
     const label =
@@ -693,7 +708,7 @@ test("keeps unfunded provider prices visible until a funded refresh can simulate
   await expect(card).toContainText("Not simulated.");
   await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);
   release.resolve(true);
-  await expect(page.locator(".venue-heading .info-popover").first()).toContainText(
+  await expect(page.locator(".venue-heading > .info-control .info-popover").first()).toContainText(
     "Simulation passed. Wallet checks required."
   );
   await expect(page.getByRole("button", { name: "Execute swap" })).toBeEnabled();
@@ -724,9 +739,9 @@ for (const funded of [false, true]) {
     await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
     const card = page.locator(".quote-card");
     if (funded)
-      await expect(page.locator(".venue-heading .info-popover").first()).toContainText(
-        "Simulation passed."
-      );
+      await expect(
+        page.locator(".venue-heading > .info-control .info-popover").first()
+      ).toContainText("Simulation passed.");
     else await expect(card).toContainText("Insufficient USDC balance.");
     await expect(page.locator(".quote-results")).toHaveAttribute("aria-busy", "false");
     const senders: (string | null)[] = [];
