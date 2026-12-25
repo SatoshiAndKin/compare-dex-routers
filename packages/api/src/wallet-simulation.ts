@@ -204,6 +204,12 @@ function checkAllowances(args: {
   return effects.sort();
 }
 
+export class WalletOutputShortfall extends Error {
+  constructor(readonly missing: bigint) {
+    super("Simulated trade amounts differ from the request: output below minimum");
+  }
+}
+
 function checkTradeAmounts(args: {
   amounts: Map<string, bigint>;
   wallet: Address;
@@ -234,14 +240,14 @@ function checkTradeAmounts(args: {
     sent <= 0n ||
     sent > maximum ||
     (swap.mode === "exactIn" && sent < inputAmount) ||
-    received <= 0n ||
-    received < minimum
+    received <= 0n
   )
     throw new Error("Simulated trade amounts differ from the request");
+  if (received < minimum) throw new WalletOutputShortfall(minimum - received);
   return { sent, received };
 }
 
-export async function simulateFlashprofitsTrade(args: {
+export async function simulateWalletTrade(args: {
   client: PublicClient;
   swap: SwapParams;
   tx: Transaction;

@@ -104,7 +104,7 @@ describe("Venue price comparison", () => {
     expect(view.getByText(/Excludes deposits, withdrawals/)).not.toBeVisible();
     await fireEvent.click(view.getByRole("button", { name: "About the Coinbase estimate" }));
     expect(view.getByRole("region", { name: "Coinbase Advanced estimate" })).toHaveTextContent(
-      /Sell\s*2 ETH Buy\s*3900 USDC/
+      /3900 USDC/
     );
     const rates = view.getByRole("group", { name: "Coinbase average trade price" });
     expect(within(rates).getByText("1 ETH = 1950 USDC")).toBeVisible();
@@ -365,8 +365,8 @@ describe("Venue price winners and mobile availability", () => {
     }
   );
   it.each([
-    ["exactIn", "0.008", "≈ 3784 USDC", "2.88% more value vs Curve"],
-    ["exactOut", "0.02", "≈ 2.02 ETH", "3.86% lower cost vs Curve"],
+    ["exactIn", "0.008", "≈ 3784 USDC", "2.88% ($106.00) more value vs Curve"],
+    ["exactOut", "0.02", "≈ 2.02 ETH", "3.86% ($162.00) lower cost vs Curve"],
   ] as const)(
     "ranks the %s winner and runner-up by price including gas",
     async (mode, gas, amount, lead) => {
@@ -385,6 +385,7 @@ describe("Venue price winners and mobile availability", () => {
       });
       const view = renderVenue({
         params: trade,
+        nativePriceUsd: "2000",
         quotes: [
           makeQuote({
             ...best,
@@ -401,9 +402,8 @@ describe("Venue price winners and mobile availability", () => {
         stale: false,
       });
       const dex = view.getByRole("region", { name: "DEX router quotes" });
-      const rates = within(dex).getByRole("group", { name: "DEX average trade price" });
       expect(within(dex).getByText("0x", { exact: true })).toBeVisible();
-      expect(await within(rates).findByText(lead, { exact: true })).toBeVisible();
+      expect(await within(dex).findByText(lead, { exact: true })).toBeVisible();
       expect(within(dex).getByText(amount)).toBeVisible();
     }
   );
@@ -448,8 +448,7 @@ describe("Venue price winners and mobile availability", () => {
     ).toBeEnabled();
     expect(within(dex).queryByText("Potential best")).toBeNull();
     expect(within(dex).getByText("Curve", { exact: true })).toBeVisible();
-    const rates = within(dex).getByRole("group", { name: "DEX average trade price" });
-    expect(within(rates).getByText("5.26% more value vs 0x", { exact: true })).toBeVisible();
+    expect(within(dex).getByText("5.26% more value vs 0x", { exact: true })).toBeVisible();
     await view.rerender({
       quotes: [quote(), { ...noGas, output_amount: "3700", output_amount_raw: "3700000000" }],
     });

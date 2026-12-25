@@ -102,10 +102,15 @@ The check uses both token prices when they are at most 35 minutes old and have
 confidence of at least 0.8. This limit covers feeds that update about every
 30 minutes. A failed refresh can use the last price within the applicable age
 limit. The native asset and its canonical wrapper share one reference price.
-The confirmation dialog uses the refreshed route.
+The confirmation dialog uses the refreshed route. It shows the percentage
+shortfall and its dollar value. The API subtracts the value received from the
+value paid using the same token prices. It rounds the percentage down to whole
+basis points and returns the exact dollar difference in `shortfall_usd`.
 A shortfall at or above the threshold shows a warning and a **Swap Anyway**
-button. The threshold defaults to 0.50% before gas. Users can change it in
-Settings, and the browser saves it across chains. A threshold of 0% warns on
+button. The API reads `DEFILLAMA_WARNING_BPS` and serves the default through
+`/config` as `defillamaWarningBps`. It uses 50 basis points (0.50%) when the
+value is missing or outside the integer range 0 to 10000. A saved threshold
+in Settings takes priority across chains. A threshold of 0% warns on
 any shortfall. If either price is unavailable, the dialog shows that it could
 not check the price.
 
@@ -167,7 +172,7 @@ A Svelte 5 SPA built with Vite. In production it is served as static files by ng
 | `SlippagePresets.svelte`        | Slippage tolerance selector                               |
 | `QuoteResults.svelte`           | Container for quote comparison results                    |
 | `QuoteCard.svelte`              | Individual quote summary card                             |
-| `QuoteDetails.svelte`           | Expanded quote details (gas, calldata, approvals)         |
+| `QuoteDetails.svelte`           | DEX info popover content (gas, route, explorer links, approvals) |
 | `WalletButton.svelte`           | Wallet connect/disconnect button                          |
 | `WalletProviderMenu.svelte`     | Wallet provider selection menu                            |
 | `SwapConfirmationModal.svelte`  | Swap confirmation dialog                                  |
@@ -214,10 +219,15 @@ and transaction data for general trading. CDR consumes that wallet quote service
 It simulates the wallet transaction, and the user signs it. Flashprofits runs
 its own arbitrage pipeline separately, with its own funding and settlement.
 
-The Flashprofits API returns the `electric` and `direct` fields separately.
-CDR displays them as Flashprofits HiGHS and Flashprofits Direct. The API
-supplies their execution plans. Direct describes the quote's route shape. The execution payload identifies
-how the wallet transaction runs.
+Flashprofits lists router IDs and display names in `routers`. CDR reads
+each result by its ID and uses its display name for provider selection.
+The router ID identifies the search. The route's `walletExecution.kind`
+determines how the wallet executes the trade.
+
+| Flashprofits result field | CDR provider | Search |
+| --- | --- | --- |
+| `amount-flow-highs` | Flashprofits HiGHS | Routes within the requested hop limit |
+| `single-hop-direct` | Flashprofits Direct | One hop |
 
 For wallet quotes, CDR requests execution
 classification before resolving any proxy. A venue-direct response is
@@ -298,15 +308,20 @@ CDR simulates each Flashprofits Exact Output candidate and ranks executable
 candidates by verified debit plus gas. A failed simulation leaves the price
 visible and makes that candidate ineligible for execution.
 
-Ethereum Velora BUY prices come from the same Flashprofits quote API. When
-Flashprofits returns an indicative route, CDR displays the price without
-offering a wallet transaction.
+CDR requests Ethereum Velora BUY quotes directly through Spandex with
+`targetOut`. The API checks the Augustus v6.2 transaction, input cap, token
+pair, beneficiary and spender. It simulates the approval and swap and ranks
+the actual wallet debit after refunds. The wallet approves only the cap.
+If the measured receipt is one raw unit short, CDR can request one more unit
+with half the slippage tolerance. The replacement must stay within the first
+cap and pass a new simulation for the original minimum. A failed simulation
+leaves the price visible without a wallet transaction.
 
-The API requests all providers concurrently and delegates wallet simulation to
-Spandex. There is no token storage discovery or ERC-20 balance override. The SDK
-supplies native funds for simulation; actual gas affordability remains a wallet
-readiness check. Approval estimates use actual wallet allowances and retain their
-existing synthetic native funding for estimation.
+The API requests providers concurrently. Flashprofits routes and Velora BUY
+use CDR's wallet balance and allowance checks. Other Spandex routes use SDK
+simulation with synthetic native funding. The wallet checks gas affordability
+before submission. CDR does not discover token storage or override ERC-20
+balances.
 
 Preview prices have `simulation_status: "not_run"`, null sender and execution,
 and no wallet approval or swap gas estimate. Failed wallet simulations retain the
@@ -394,11 +409,20 @@ when their prices tie.
 The DEX age uses the displayed quote's pricing block timestamp. When the provider
 omits its pricing block, the API uses the chain head observed when the comparison
 started. If a block lookup fails, the age uses the time the browser requested
-that quote. The display age is informational.
-The selected DEX route and its wallet controls follow below the comparison.
-Its quoted amounts remain visible in the swap form. Each venue card uses one
-quote to calculate both rate directions.
-The server recommendation continues to select only DEX routes.
+that quote. The confirmation dialog uses the same rule for the route under
+review. If the refresh selects another route, the timer follows that route.
+The display age is informational.
+The DEX card shows trade actions for the selected route. A manual selection or
+active wallet workflow sets the displayed router, price, rates, gas and quote age.
+The star stays with the best price. The card compares a lower-ranked choice
+with the best available quote.
+The info button shows the selected route, simulation status, gas costs and
+approval details. It links available token, pool and contract addresses to
+the explorer for the quote chain. The server
+recommends the best quoted DEX price for a preview. With a wallet, it selects
+the best route that passed simulation. The DEX card labels a better unverified
+price separately. A manual selection or active approval can override the default.
+Each venue card uses one quote to calculate both rate directions.
 
 The Coinbase estimate assumes the funds are on the exchange and excludes
 transfer costs. The browser sends the default Coinbase taker fee unless the user
@@ -419,7 +443,7 @@ market pair for search if Coinbase opens without selecting it.
 
 The API compares swap gas with and without an access list for Ethereum
 wallet quotes. The browser shows both costs under **Provider results and
-failures**. The selected route's **Details** shows its gas difference and
+failures**. The DEX info button shows the selected route's gas difference and
 the transaction choice. Swap gas includes the access-list charge.
 Approval and setup gas appear separately.
 

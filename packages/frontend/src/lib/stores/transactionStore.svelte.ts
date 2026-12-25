@@ -616,7 +616,7 @@ class TransactionStore {
           ? "Swap can use an approved route."
           : approval
             ? "Approval required before swapping."
-            : "Wallet checks passed.",
+            : "",
       });
     } catch (error) {
       apply({

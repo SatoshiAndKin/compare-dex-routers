@@ -50,7 +50,7 @@ test("keeps token fields compact with one full address and a working copy button
   }
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.goto(`/?chainId=1&from=${FROM}&to=${YFI}&amount=1500&slippageBps=50`);
-  await expect(page.locator("#receive-amount")).toHaveValue("0.75");
+  await expect(page.locator(".venue-card .amounts > strong")).toContainText("0.75");
   await page.screenshot({ path: info.outputPath("token-fields.png"), fullPage: true });
   await expect(page.getByRole("combobox", { name: "From token", exact: true })).toHaveValue("USDC");
   await expect(page.getByRole("combobox", { name: "To token", exact: true })).toHaveValue("YFI");
@@ -59,7 +59,7 @@ test("keeps token fields compact with one full address and a working copy button
     ["to", YFI],
   ] as const) {
     if (browserName === "chromium") await page.mouse.move(0, 0);
-    await expect(page.getByText(address, { exact: true })).toBeHidden();
+    await expect(page.locator(".token-pair").getByText(address, { exact: true })).toBeHidden();
     const trigger = page.getByRole("button", {
       name: side === "from" ? "Sell token details" : "Buy token details",
     });
@@ -107,7 +107,7 @@ test("keeps token fields compact with one full address and a working copy button
     ] as const) {
       const trigger = page.getByRole("button", { name: `${side} token details` });
       await trigger.tap();
-      const text = page.getByText(address, { exact: true });
+      const text = page.locator(".token-pair").getByText(address, { exact: true });
       await expect(text).toBeVisible();
       const bounds = await text.locator("../..").boundingBox();
       if (!bounds) throw new Error("Missing token details popover");
@@ -131,7 +131,7 @@ test("shows the symbol and full address above the wrapping name in both token dr
   const token = {
     chainId: 1,
     address: YFI,
-    name: "A Long Token Name for Wrapped Assets With Several Words That Should All Stay Visible in the Dropdown",
+    name: "A Long Token Name for Wrapped Assets With Several Words That Should All Stay Visible in the Dropdown Even When the Browser Uses a Narrower System Font on a Wide Desktop Screen",
     symbol: "YFI",
     decimals: 18,
   };
@@ -547,14 +547,17 @@ for (const mode of ["exactIn", "exactOut"] as const) {
     const swap = page.getByRole("button", { name: "Swap tokens", exact: true });
     await expect(from).toHaveValue("USDC");
     await expect(to).toHaveValue("USDT");
-    const sell = page.locator("#sell-amount");
-    const buy = page.locator("#receive-amount");
+    const exact = page.locator(mode === "exactIn" ? "#sell-amount" : "#receive-amount");
+    const quoted = page.locator(".venue-card .amounts > strong");
     const selectedMode = page.getByRole("button", {
       name: mode === "exactIn" ? "Exact Input" : "Exact Output",
       exact: true,
     });
-    await expect(sell).toHaveValue(sellAmount);
-    await expect(buy).toHaveValue(buyAmount);
+    const exactInput = page.getByRole("button", { name: "Exact Input", exact: true });
+    await expect(exactInput).toHaveAccessibleDescription("Recommended");
+    await expect(exactInput.getByText("⭐")).toBeVisible();
+    await expect(exact).toHaveValue(mode === "exactIn" ? sellAmount : buyAmount);
+    await expect(quoted).toContainText(mode === "exactIn" ? buyAmount : sellAmount);
     const compare = page.getByRole("button", { name: "Compare Quotes", exact: true });
     const position = () =>
       Promise.all([swap.boundingBox(), page.locator(".submit-btn").boundingBox()]);
@@ -572,10 +575,10 @@ for (const mode of ["exactIn", "exactOut"] as const) {
       await swap.click();
       await expect(from).toHaveValue("USDT");
       await expect(to).toHaveValue("USDC");
-      await expect(sell).toHaveValue(buyAmount);
-      await expect(buy).toHaveValue(sellAmount);
+      await expect(exact).toHaveValue(mode === "exactIn" ? buyAmount : sellAmount);
+      await expect(quoted).toHaveCount(0);
       await expect(selectedMode).toHaveAttribute("aria-pressed", "true");
-      await expect(page.getByText("Previous amount", { exact: true })).toBeVisible();
+
       expect(await position()).toEqual(before);
       const params = new URL((await reversedQuote).url()).searchParams;
       expect(params.get("amount")).toBe(mode === "exactIn" ? buyAmount : sellAmount);
@@ -583,8 +586,8 @@ for (const mode of ["exactIn", "exactOut"] as const) {
     } finally {
       reverseQuote.resolve(undefined);
     }
-    await expect(sell).toHaveValue(reverseSell);
-    await expect(buy).toHaveValue(reverseBuy);
+    await expect(exact).toHaveValue(mode === "exactIn" ? reverseSell : reverseBuy);
+    await expect(quoted).toContainText(mode === "exactIn" ? reverseBuy : reverseSell);
     await expect(selectedMode).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText("Previous amount", { exact: true })).toHaveCount(0);
     await expect(compare).toBeEnabled();

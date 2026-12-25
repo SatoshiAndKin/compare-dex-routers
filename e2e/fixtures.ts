@@ -1,10 +1,12 @@
 import { parseUnits } from "viem";
 import { mainnet } from "viem/chains";
 import type { Page } from "@playwright/test";
+import { rankProviderQuotes } from "../packages/frontend/src/lib/provider-ranking.js";
 import { FROM, TO, makeComparison } from "../packages/frontend/src/__tests__/quote-fixture.js";
 export async function fixture(
   page: Page,
-  transform?: (comparison: ReturnType<typeof makeComparison>) => void | Promise<void>
+  transform?: (comparison: ReturnType<typeof makeComparison>) => void | Promise<void>,
+  defillamaWarningBps = 50
 ) {
   const tokens = [
     { chainId: 1, address: FROM, name: "USD Coin", symbol: "USDC", decimals: 6 },
@@ -37,6 +39,7 @@ export async function fixture(
           },
         },
         walletConnectProjectId: "",
+        defillamaWarningBps,
       },
     })
   );
@@ -67,14 +70,21 @@ export async function fixture(
       quote.sender = params.get("sender");
       const native = quote.from.toLowerCase() === "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
       quote.from_symbol = native ? "ETH" : "USDC";
-      quote.input_amount = quote.amount;
-      quote.input_amount_raw = parseUnits(quote.amount, native ? 18 : 6).toString();
+      if (quote.mode === "exactOut") {
+        quote.input_amount = quote.output_amount;
+        quote.input_amount_raw = parseUnits(quote.input_amount, native ? 18 : 6).toString();
+        quote.output_amount = quote.amount;
+        quote.output_amount_raw = parseUnits(quote.amount, 6).toString();
+      } else {
+        quote.input_amount = quote.amount;
+        quote.input_amount_raw = parseUnits(quote.amount, native ? 18 : 6).toString();
+      }
       if (quote.execution) {
         quote.execution.value = native ? quote.input_amount_raw : "0";
         if (native) quote.execution.approval = null;
       }
     }
-    if (!new URL(route.request().url()).searchParams.get("sender")) {
+    if (!params.get("sender")) {
       comparison.recommendation_basis = "raw_amount";
       for (const quote of comparison.quotes) {
         if (quote) {
@@ -91,6 +101,26 @@ export async function fixture(
       }
     }
     await transform?.(comparison);
+    rankFixture(comparison, Boolean(params.get("sender")));
     return route.fulfill({ json: comparison });
   });
+}
+
+function rankFixture(comparison: ReturnType<typeof makeComparison>, wallet: boolean) {
+  const eligible = comparison.quotes.filter((quote) =>
+    wallet ? quote.simulation_status === "succeeded" : quote.simulation_status !== "failed"
+  );
+  const rate =
+    comparison.recommendation_basis === "gas_adjusted" &&
+    eligible.every((quote) => quote.gas_cost_native !== null)
+      ? comparison.gas_adjusted_rate
+      : undefined;
+  const { bestProvider } = rankProviderQuotes(eligible, comparison.mode, rate, undefined);
+  comparison.recommendation = bestProvider ?? null;
+  comparison.recommendation_basis = !bestProvider ? "none" : rate ? "gas_adjusted" : "raw_amount";
+  if (!bestProvider) comparison.recommendation_reason = "No verified route.";
+  else if (!wallet)
+    comparison.recommendation_reason = "Best quoted price — preview. Connect a wallet to simulate.";
+  else if (!rate)
+    comparison.recommendation_reason = "Comparing simulated routes by quoted amounts.";
 }

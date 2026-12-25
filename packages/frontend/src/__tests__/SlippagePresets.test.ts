@@ -123,7 +123,7 @@ describe("SlippagePresets", () => {
 
   it("shows current slippage in basis points in the editor", async () => {
     const { getByRole, getByText } = render(SlippagePresets);
-    await fireEvent.click(getByRole("button", { name: "Edit slippage" }));
+    await fireEvent.click(getByRole("button", { name: "Edit slippage, 0.50%" }));
     expect(getByText(/50 bps/)).toBeVisible();
   });
 });

@@ -183,7 +183,7 @@ test("simulates a watched address while keeping wallet actions disabled", async 
   await expect(
     dialog.getByRole("button", { name: "Connect with Local fork wallet" })
   ).toBeVisible();
-  const details = page.locator(".quote-details > .disclosure-summary");
+  const details = page.locator(".provider-list > .disclosure-summary");
   await expectAccordion(watch, details);
   await watch.press("Enter");
   await expectJoinedContent(dialog.locator(".watch-section"));

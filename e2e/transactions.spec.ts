@@ -2,18 +2,28 @@ import { test, expect } from "@playwright/test";
 import { expectAccordion, expectJoinedContent } from "./accordion.js";
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
-import { deferred, FROM, TO, SENDER } from "../packages/frontend/src/__tests__/quote-fixture.js";
+import {
+  deferred,
+  FROM,
+  TO,
+  SENDER,
+  ROUTER,
+} from "../packages/frontend/src/__tests__/quote-fixture.js";
 
 test("approval retains its provider through refresh, then cancellation follows the recommendation", async ({
   page,
 }) => {
   let approved = false;
-  await fixture(page);
+  const curveSpender = "0x3333333333333333333333333333333333333333";
+  await fixture(page, ({ quotes }) => {
+    const approval = quotes.find((quote) => quote.provider === "curve")?.execution?.approval;
+    if (approval) approval.spender = curveSpender;
+  });
   await installWallet(page, 1, SENDER, async (method, params) => {
     if (method === "eth_call")
       return (params[0] as { data: string }).data.startsWith("0x70a08231")
         ? "0x5f5e100"
-        : approved
+        : approved && !(params[0] as { data: string }).data.endsWith(curveSpender.slice(2))
           ? `0x${"f".repeat(64)}`
           : "0x0";
     if (method === "eth_getBalance") return "0x8ac7230489e80000";
@@ -31,22 +41,58 @@ test("approval retains its provider through refresh, then cancellation follows t
   await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
   await expect(page.getByRole("button", { name: "Approve token spending" })).toBeEnabled();
   await page.locator("details.provider-list summary").click();
-  await page.getByRole("button", { name: "Select curve" }).click();
-  await page.getByRole("button", { name: "Approve token spending" }).click();
+  await page.getByRole("button", { name: "Select 0x" }).click();
+  const dex = page.getByRole("region", { name: "DEX router quotes" });
+  await expect(dex.getByRole("heading")).toHaveText("0x");
+  await expect(dex.getByRole("heading").getByRole("img")).toHaveCount(0);
+  await expect(dex.locator(".amounts > strong")).toHaveText("99.95 USDT");
+  await expect(dex.locator(".selected-price")).toHaveCount(0);
+  await expect(dex.locator(".price-difference")).toContainText("less value vs curve");
+  await expect(dex.getByRole("group", { name: "DEX average trade price" })).toContainText(
+    "1 USDC = 0.9995 USDT"
+  );
+  await expect(dex.getByRole("button", { name: "0x: may keep positive slippage" })).toBeVisible();
+  const info = dex.getByRole("button", { name: "About DEX prices and route details" });
+  await info.click();
+  await expect(dex.getByRole("link", { name: ROUTER })).toHaveAttribute(
+    "href",
+    `https://etherscan.io/address/${ROUTER}`
+  );
+  await expect(dex.getByRole("link", { name: curveSpender })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await dex.getByRole("button", { name: "Approve token spending" }).click();
   await expect(page.getByRole("button", { name: "Execute swap" })).toBeEnabled();
-  await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
-  await expect(page.getByText("Recommended: 0x", { exact: true })).toBeVisible();
+  await expect(dex.getByRole("button", { name: "Already approved" })).toHaveText("Approved ✓");
+  await expect(dex.locator(".wallet-check")).toBeEmpty();
+  await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Use recommended route" })).toBeVisible();
   await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
   await expect(page.getByRole("button", { name: "Execute swap" })).toBeEnabled();
-  await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Execute swap" }).click();
   const dialog = page.getByRole("dialog", { name: "Confirm Swap" });
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "0x", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("timer", { name: "Swap quote age" })).toHaveText(/^\d+s ago$/);
+  await expect(dialog.getByRole("group", { name: "Average trade price" })).toContainText(
+    "1 USDC = 0.9995 USDT"
+  );
+  await dialog.getByRole("button", { name: "Route and contract addresses" }).click();
+  for (const address of [FROM, TO, ROUTER, SENDER]) {
+    await expect(dialog.getByRole("link", { name: address })).toHaveAttribute(
+      "href",
+      `https://etherscan.io/address/${address}`
+    );
+  }
+  await expect(dialog.getByRole("link", { name: curveSpender })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByRole("link", { name: ROUTER })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Use recommended route" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Select 0x" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Select curve" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
-  await expect(page.getByText("Selected for approval / swap: curve")).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
+  await expect(dex.getByRole("heading")).toContainText("curve");
+  await expect(dex.getByRole("heading").getByRole("img")).toBeVisible();
 });
 
 test("a worse refreshed DeFiLlama price warns before the wallet receives the swap", async ({
@@ -54,14 +100,19 @@ test("a worse refreshed DeFiLlama price warns before the wallet receives the swa
 }) => {
   let shortfallBps = 0;
   let sends = 0;
-  await fixture(page, (comparison) => {
-    for (const quote of comparison.quotes) {
-      quote.defillama_price_check = {
-        worse_than_reference: shortfallBps > 0,
-        shortfall_bps: shortfallBps,
-      };
-    }
-  });
+  await fixture(
+    page,
+    (comparison) => {
+      for (const quote of comparison.quotes) {
+        quote.defillama_price_check = {
+          worse_than_reference: shortfallBps > 0,
+          shortfall_bps: shortfallBps,
+          shortfall_usd: String(shortfallBps / 100),
+        };
+      }
+    },
+    60
+  );
   await installWallet(page, 1, SENDER, async (method, params) => {
     if (method === "eth_call")
       return (params[0] as { data: string }).data.startsWith("0x70a08231")
@@ -94,12 +145,17 @@ test("a worse refreshed DeFiLlama price warns before the wallet receives the swa
       "Refreshing…"
     );
   };
-  await refreshPrice(50);
-  await swap.click();
   const dialog = page.getByRole("dialog", { name: "Confirm Swap" });
+  await refreshPrice(59);
+  await swap.click();
+  await expect(dialog.getByRole("button", { name: "Confirm Swap", exact: true })).toBeEnabled();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await refreshPrice(60);
+  await swap.click();
   const warning = dialog.getByRole("alert");
   await expect(warning).toContainText("worse price than DeFiLlama");
-  await expect(warning).toContainText("0.50% below");
+  await expect(warning).toContainText("0.60% ($0.60) below");
   expect(sends).toBe(0);
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(dialog).toBeHidden();
@@ -108,7 +164,7 @@ test("a worse refreshed DeFiLlama price warns before the wallet receives the swa
   await page.getByRole("button", { name: "Open settings" }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   const threshold = settings.getByLabel("DeFiLlama warning threshold (%)");
-  await expect(threshold).toHaveValue("0.50");
+  await expect(threshold).toHaveValue("0.60");
   await threshold.fill("0.75");
   await settings.getByRole("button", { name: "Save threshold" }).click();
   await expect(settings.getByText("Warning threshold saved.")).toBeVisible();
@@ -122,7 +178,7 @@ test("a worse refreshed DeFiLlama price warns before the wallet receives the swa
 
   await refreshPrice(75);
   await swap.click();
-  await expect(warning).toContainText("0.75% below");
+  await expect(warning).toContainText("0.75% ($0.75) below");
   await dialog.getByRole("button", { name: "Swap Anyway", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Swap confirmed ·" })).toBeVisible();
   expect(sends).toBe(1);
@@ -239,10 +295,10 @@ for (const scenario of [
     await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
     await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
     await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
-    await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
-    await expect(page.locator(".quote-card")).toContainText(
-      "Simulation passed. Wallet checks required."
-    );
+    await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
+    await expect(
+      page.locator(".venue-heading > .info-control .info-popover").first()
+    ).toContainText("Simulation passed. Wallet checks required.");
     if (scenario === "reject approval") {
       await page.evaluate(() =>
         (
@@ -367,7 +423,7 @@ test("zero balances keep prices visible and block an unfunded wallet", async ({ 
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
   await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
   await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
-  await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
   await expect(page.getByLabel("From token balance")).toContainText("Balance: 0 USDC");
   await expect(page.getByLabel("To token balance")).toContainText("Balance: 0 USDT");
   await expect(
@@ -436,7 +492,7 @@ test("transaction links follow saved explorer preferences and retain the submitt
   await expect(link).toHaveAttribute("href", `https://eth.blockscout.com/tx/${hash}`);
   await expect(link).toHaveAttribute("target", "_blank");
   const summary = status.locator("summary").filter({ hasText: "Transaction details" });
-  const details = page.locator(".quote-details > .disclosure-summary");
+  const details = page.locator(".provider-list > .disclosure-summary");
   await expectAccordion(summary, details);
   await expectAccordion(page.locator(".tx-status summary"), details);
   const chevron = summary.locator(".disclosure-chevron");

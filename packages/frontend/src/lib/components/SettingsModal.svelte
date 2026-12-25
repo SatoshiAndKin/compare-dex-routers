@@ -220,7 +220,12 @@
     >
       <div class="modal-header">
         <h2 id="settings-modal-title" class="modal-title">Settings</h2>
-        <button type="button" class="modal-close" aria-label="Close settings" onclick={handleClose}>
+        <button
+          type="button"
+          class="modal-close icon-button"
+          aria-label="Close settings"
+          onclick={handleClose}
+        >
           ×
         </button>
       </div>
@@ -423,7 +428,7 @@
               {#if list.url !== null && list.url !== FLASHPROFITS_ALLOWED_PATH}
                 <button
                   type="button"
-                  class="tokenlist-remove-btn"
+                  class="tokenlist-remove-btn icon-button"
                   aria-label="Remove {list.name}"
                   onclick={() => tokenListStore.removeList(list.url!)}
                 >
@@ -501,7 +506,7 @@
                 <span class="local-token-chain">Chain {token.chainId}</span>
                 <button
                   type="button"
-                  class="local-token-remove-btn"
+                  class="local-token-remove-btn icon-button"
                   aria-label="Remove {token.symbol}"
                   onclick={() => tokenListStore.removeLocalToken(token.address, token.chainId)}
                 >
@@ -621,7 +626,6 @@
 
   .modal-close {
     background: transparent;
-    border: none;
     color: var(--bg, #fff);
     font-size: 1.5rem;
     cursor: pointer;
@@ -780,7 +784,6 @@
     grid-row: 1;
     min-inline-size: 44px;
     background: transparent;
-    border: none;
     color: var(--text-muted, #666);
     font-size: 0.875rem;
     padding: 0.25rem;
@@ -810,7 +813,7 @@
     font-size: 0.8rem;
     background: var(--bg-input, #fff);
     color: var(--text, #000);
-    border: 2px solid var(--border, #000);
+    border: var(--input-border);
   }
 
   .add-list-btn {
@@ -916,7 +919,6 @@
 
   .local-token-remove-btn {
     background: transparent;
-    border: none;
     color: var(--text-muted, #666);
     font-size: 0.875rem;
     padding: 0.25rem;
@@ -990,7 +992,7 @@
   }
 
   .flashbots-link:hover {
-    text-decoration: none;
+    color: var(--accent-hover);
   }
 
   .flashbots-link:focus {

@@ -65,7 +65,7 @@
     </div>
     <button
       type="button"
-      class="disconnect-btn"
+      class="disconnect-btn icon-button"
       onclick={() => walletStore.disconnect()}
       aria-label="Disconnect"
       title="Disconnect"
@@ -76,7 +76,7 @@
 {:else}
   <button
     type="button"
-    class="connect-btn"
+    class="trade-button btn-primary"
     onclick={(event) => {
       event.currentTarget.focus();
       onConnectClick?.();
@@ -156,38 +156,6 @@
     overflow-wrap: anywhere;
   }
 
-  .connect-btn {
-    width: 100%;
-    height: 44px;
-    padding: 0 0.25rem;
-    font-size: 0.9rem;
-    font-weight: 600;
-    font-family: inherit;
-    cursor: pointer;
-    border: 0;
-    background: var(--accent, #0055ff);
-    color: var(--text-inverse, #fff);
-    transition: background 0.1s;
-    white-space: nowrap;
-    text-transform: none;
-    letter-spacing: normal;
-  }
-
-  .connect-btn:hover:not(:disabled) {
-    background: var(--accent-hover, #0046cc);
-    border-color: var(--accent-hover, #0046cc);
-  }
-
-  .connect-btn:focus {
-    outline: 2px solid var(--accent, #0055ff);
-    outline-offset: 2px;
-  }
-
-  .connect-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
   .disconnect-btn {
     align-self: flex-start;
     flex: 0 0 2rem;
@@ -198,7 +166,6 @@
     line-height: 1;
     cursor: pointer;
     background: transparent;
-    border: 0;
     color: var(--text-muted, #666);
     transition: background 0.1s;
   }

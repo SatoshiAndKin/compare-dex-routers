@@ -10,6 +10,7 @@
   import { blockedTokenMessage, tokenListStore } from "../stores/tokenListStore.svelte.js";
   import UnrecognizedTokenModal from "./UnrecognizedTokenModal.svelte";
   import InfoPopover from "./InfoPopover.svelte";
+  import TokenLogo from "./TokenLogo.svelte";
   import DisclosureChevron from "./DisclosureChevron.svelte";
   import DropdownPanel from "./DropdownPanel.svelte";
   import { flushSync, onMount } from "svelte";
@@ -272,7 +273,9 @@
         address.getBoundingClientRect().width +
         (separator?.getBoundingClientRect().width ?? 0) +
         gap * (separator ? 2 : 1);
-      title.toggleAttribute("data-stacked", width > title.getBoundingClientRect().width);
+      const available = title.getBoundingClientRect().width;
+      // Keep the full address on its own line in narrow phone menus, even with compact fonts.
+      title.toggleAttribute("data-stacked", available < 280 || width > available);
     };
 
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(position);
@@ -378,18 +381,7 @@
 
 <div class="token-input-wrapper" bind:this={containerEl}>
   <label class="token-input-field">
-    {#if currentToken?.logoURI}
-      <img
-        class="token-icon-selected"
-        src={currentToken.logoURI}
-        alt=""
-        onerror={(e) => {
-          (e.currentTarget as HTMLImageElement).style.visibility = "hidden";
-        }}
-      />
-    {:else}
-      <span class="token-icon-selected" aria-hidden="true">{currentToken?.symbol?.[0] ?? ""}</span>
-    {/if}
+    <TokenLogo src={currentToken?.logoURI} />
     <div class="token-name">
       <input
         bind:this={inputEl}
@@ -422,7 +414,7 @@
   {#snippet clearButton()}
     <button
       type="button"
-      class="clear-token-button"
+      class="clear-token-button icon-button"
       aria-label={type === "from" ? "Clear from token" : "Clear to token"}
       onmousedown={handleClearMousedown}
       onclick={clearToken}
@@ -441,7 +433,7 @@
           <span class="selected-token-address">{currentToken.address}</span>
           <button
             type="button"
-            class="copy-address-button"
+            class="copy-address-button icon-button"
             aria-label={`Copy ${type} token address`}
             title={copied ? "Copied" : copyFailed ? "Retry copy" : "Copy address"}
             onclick={copyAddress}
@@ -506,19 +498,7 @@
         <div class="autocomplete-meta">
           <div class="autocomplete-title" use:fitTokenTitle={hasName}>
             <span class="autocomplete-identity">
-              {#if token.logoURI}
-                <img
-                  class="autocomplete-logo"
-                  src={token.logoURI}
-                  alt=""
-                  loading="lazy"
-                  onerror={(e) => {
-                    (e.target as HTMLImageElement).style.visibility = "hidden";
-                  }}
-                />
-              {:else}
-                <span class="autocomplete-logo autocomplete-logo-placeholder"></span>
-              {/if}
+              <TokenLogo src={token.logoURI} lazy />
               <span class="autocomplete-symbol">{token.symbol}</span>
             </span>
             {#if hasName}
@@ -576,7 +556,6 @@
     padding: 0;
     color: var(--text-muted);
     background: transparent;
-    border: none;
     cursor: pointer;
   }
   .copy-address-button:hover {
@@ -618,36 +597,27 @@
     position: static;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 44px;
+    column-gap: var(--control-gap);
     width: 100%;
     min-height: 44px;
   }
 
   .token-input-field {
     display: flex;
+    gap: var(--control-gap);
     align-items: center;
     min-width: 0;
     margin: 0;
-    padding-inline: 0.25rem;
+    padding-inline-start: var(--section-gap);
+    background: var(--bg-input);
+    outline: var(--input-border);
+    outline-offset: -1px;
+    cursor: pointer;
     font: inherit;
     letter-spacing: inherit;
     text-transform: none;
   }
 
-  .token-icon-selected {
-    width: 1rem;
-    height: 1rem;
-    border-radius: 50%;
-    object-fit: cover;
-    flex-shrink: 0;
-  }
-  span.token-icon-selected {
-    display: grid;
-    place-items: center;
-    background: var(--icon-bg);
-    color: var(--text-muted);
-    font-size: 0.625rem;
-    font-weight: 700;
-  }
   .token-name {
     display: grid;
     flex: 1;
@@ -663,12 +633,17 @@
     -webkit-line-clamp: 2;
     line-clamp: 2;
     align-self: center;
-    padding-inline-start: 0.25rem;
     overflow: hidden;
     overflow-wrap: anywhere;
     pointer-events: none;
     font-weight: 650;
-    line-height: 1.25;
+    line-height: 1.125;
+  }
+  @media (max-width: 375px) {
+    .selected-symbol {
+      font-size: 0.875rem;
+      letter-spacing: -0.02em;
+    }
   }
   .token-name:has(.selected-symbol) .token-input:not(:focus) {
     color: transparent;
@@ -677,7 +652,7 @@
     visibility: hidden;
   }
   .token-input-field .token-input {
-    padding: 0.25rem 0 0.25rem 0.25rem;
+    padding: 0.25rem 0;
     border: none;
     background: transparent;
     color: var(--text, #000);
@@ -687,6 +662,9 @@
     min-width: 0;
   }
   .token-input-field > :global(.disclosure-chevron) {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-inline: 0.75rem;
     color: var(--text-muted);
   }
 
@@ -698,7 +676,6 @@
     min-width: 44px;
     height: 44px;
     padding: 0;
-    border: none;
     border-radius: 0;
     background: transparent;
     color: var(--text, #000);
@@ -725,19 +702,6 @@
   .token-input-field:focus-within {
     outline: 2px solid var(--accent, #0055ff);
     outline-offset: -2px;
-  }
-
-  .autocomplete-logo {
-    align-self: center;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    object-fit: cover;
-    flex-shrink: 0;
-  }
-
-  .autocomplete-logo-placeholder {
-    background: var(--icon-bg, #e0e0e0);
   }
 
   .autocomplete-meta {
@@ -771,6 +735,7 @@
   }
 
   .autocomplete-identity {
+    --token-icon-size: 20px;
     display: inline-flex;
     align-items: baseline;
     gap: 0.375rem;
@@ -785,7 +750,7 @@
 
   .autocomplete-name {
     color: var(--text-muted, #666);
-    font-size: 0.8rem;
+    font-size: 0.9375rem;
   }
 
   .autocomplete-addr {

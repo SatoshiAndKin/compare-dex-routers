@@ -21,11 +21,19 @@ export async function expectAccordion(header: Locator, reference: Locator) {
 }
 
 export async function expectJoinedContent(panel: Locator) {
-  const header = await panel.locator(":scope > .disclosure-summary").boundingBox();
-  const body = await panel.locator(":scope > .details-content").boundingBox();
-  if (!header || !body) throw new Error("Missing accordion header or body");
+  await expect(panel.locator(":scope > .details-content")).toBeVisible();
+  const { header, body, bounds } = await panel.evaluate((element) => {
+    const header = element.querySelector(":scope > .disclosure-summary");
+    const body = element.querySelector(":scope > .details-content");
+    if (!header || !body) throw new Error("Missing accordion header or body");
+    return {
+      header: header.getBoundingClientRect().toJSON(),
+      body: body.getBoundingClientRect().toJSON(),
+      bounds: element.getBoundingClientRect().toJSON(),
+    };
+  });
   expect(header.height).toBeGreaterThanOrEqual(44);
   expect(body.x).toBe(header.x);
-  expect(body.width).toBe(header.width);
+  expect(body.x + body.width).toBeCloseTo(bounds.x + bounds.width - 1, 0);
   expect(body.y).toBeCloseTo(header.y + header.height, 1);
 }

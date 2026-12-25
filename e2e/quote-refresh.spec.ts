@@ -4,6 +4,46 @@ import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
 import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
 
+for (const [mode, provider, amount] of [
+  ["exactIn", "curve", "99.98 USDT"],
+  ["exactOut", "0x", "99.95 USDC"],
+] as const) {
+  test(`selects the best ${mode} price before wallet connection`, async ({ page }) => {
+    await fixture(page);
+    await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&mode=${mode}`);
+    const dex = page.getByRole("region", { name: "DEX router quotes" });
+    await expect(dex.getByRole("heading")).toContainText(provider);
+    await expect(dex.locator(".amounts > strong")).toHaveText(amount);
+    await expect(dex.locator(".selected-price")).toHaveCount(0);
+    await expect(dex.getByRole("group", { name: `Quote from ${provider}` })).toBeVisible();
+    await dex.getByRole("button", { name: "About DEX prices" }).click();
+    await expect(dex.getByText("Quote only", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.locator("details.provider-list summary").click();
+    await expect(page.getByRole("button", { name: `Select ${provider}` })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    const other = provider === "curve" ? "0x" : "curve";
+    await page.getByRole("button", { name: `Select ${other}` }).click();
+    await expect(dex.getByRole("heading")).toHaveText(other);
+    await expect(dex.getByRole("heading").getByRole("img")).toHaveCount(0);
+    await expect(dex.locator(".amounts > strong")).toHaveText(
+      mode === "exactIn" ? "99.95 USDT" : "99.98 USDC"
+    );
+    await expect(dex.locator(".price-difference")).toContainText(
+      `${mode === "exactIn" ? "less value" : "higher cost"} vs ${provider}`
+    );
+    await expect(dex.locator(".selected-price")).toHaveCount(0);
+    await expect(
+      page.getByRole("article", { name: provider }).getByRole("img", { name: "Best quoted price" })
+    ).toBeVisible();
+    await dex.getByRole("button", { name: "Show best quoted price" }).click();
+    await expect(dex.getByRole("heading")).toContainText(provider);
+    await expect(dex.getByRole("heading").getByRole("img")).toBeVisible();
+  });
+}
+
 test("pauses input-driven quotes after a rate limit response", async ({ page }) => {
   await fixture(page);
   let requests = 0;
@@ -25,7 +65,7 @@ test("pauses input-driven quotes after a rate limit response", async ({ page }) 
   expect(requests).toBe(1);
 
   await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
-  await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
   expect(requests).toBe(2);
 });
 
@@ -38,7 +78,6 @@ test("explains and skips positive-slippage routers using the saved browser prefe
     first.provider = "nordstern";
     first.output_amount_raw = "100000000";
     first.output_amount = "100";
-    comparison.recommendation = first.provider;
   });
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
   const dex = page.getByRole("region", { name: "DEX router quotes" });
@@ -91,6 +130,23 @@ test("shows compact provider headings, price gaps and visible Select buttons", a
     }
   });
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  const summary = page.getByRole("region", { name: "DEX router quotes" });
+  await expect(summary).toContainText("<0.01% (<$0.01) more value vs Flashprofits HiGHS");
+  const title = summary.getByRole("heading").getByText("0x", { exact: true });
+  const triangle = summary.getByRole("button", { name: "0x: may keep positive slippage" });
+  const star = summary.getByRole("heading").getByRole("img");
+  await expect(triangle).toBeVisible();
+  const [starBox, titleBox, triangleBox] = await Promise.all([
+    star.boundingBox(),
+    title.boundingBox(),
+    triangle.boundingBox(),
+  ]);
+  if (!starBox || !titleBox || !triangleBox) throw new Error("Expected the DEX heading controls");
+  expect(starBox.x + starBox.width).toBeLessThanOrEqual(titleBox.x);
+  expect(triangleBox.x - titleBox.x - titleBox.width).toBeCloseTo(4, 0);
+  expect(triangleBox.width).toBe(44);
+  expect(triangleBox.y + triangleBox.height / 2).toBeCloseTo(titleBox.y + titleBox.height / 2, 0);
+  await expect(summary.locator(".amounts .slippage-warning")).toHaveCount(0);
   await page.getByText(/Provider results and failures/).click();
   const best = page.getByRole("article", { name: "0x" });
   const second = page.getByRole("article", { name: "Flashprofits HiGHS" });
@@ -145,13 +201,13 @@ test("offers one wallet action per preview section without changing the selected
     }
   });
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
-  const route = page.getByRole("region", { name: "Selected DEX route" });
+  const route = page.getByRole("region", { name: "DEX router quotes" });
   const picker = page.getByRole("dialog", { name: "Select wallet provider" });
 
   async function checkAction(section: Locator, name: string, returnFocus?: Locator) {
     const action = section.getByRole("button", { name, exact: true });
     await expect(action).toBeEnabled();
-    await expect(section.getByText(/connect (your )?wallet/i)).toHaveCount(1);
+    await expect(section.getByRole("button", { name: /connect wallet/i })).toHaveCount(1);
     if (isMobile) await action.tap();
     else await action.press("Enter");
     await expect(picker).toBeVisible();
@@ -159,30 +215,24 @@ test("offers one wallet action per preview section without changing the selected
     await expect(returnFocus ?? action).toBeFocused();
   }
 
-  const info = route.getByRole("button", { name: "Selected route details" });
+  const info = route.getByRole("button", { name: "About DEX prices" });
   await info.click();
   await checkAction(
-    route.locator(".route-header .info-popover:visible"),
+    route.locator(".venue-heading > .info-control .info-popover:visible"),
     "Connect wallet to simulate",
     info
   );
   await expect(info).toHaveAttribute("aria-expanded", "false");
-  await route.getByRole("button", { name: "Details", exact: true }).click();
-  await checkAction(
-    route.locator(".quote-details .details-content"),
-    "Connect wallet for gas and approval costs"
-  );
-
-  const providers = route.locator("details.provider-list");
+  const providers = page.locator("details.provider-list");
   await providers.locator("summary").click();
   await expect(providers.locator(".provider-entry")).toHaveCount(2);
   await expect(providers.locator(".provider-entry button button")).toHaveCount(0);
   await checkAction(providers, "Connect wallet to simulate routes");
-  await expect(providers.getByRole("button", { name: "Select 0x" })).toHaveAttribute(
+  await expect(providers.getByRole("button", { name: "Select curve" })).toHaveAttribute(
     "aria-pressed",
     "true"
   );
-  await expect(route.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
+  await expect(route.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
 });
 
 for (const wallet of ["preview", "approved", "needs approval"]) {
@@ -231,13 +281,15 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
       await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
       await expect(approved ? swap : approve).toBeEnabled();
     }
-    const amount = page.locator("#receive-amount");
-    await expect(amount).toHaveValue("99.95");
+    const amount = page.locator(".venue-card .amounts > strong");
+    await expect(amount).toHaveText("99.98 USDT");
     if (!connected) {
       const route = page.getByRole("region", { name: "Selected DEX route" });
       const connect = page.getByRole("button", { name: "Connect wallet", exact: true });
       await expect(connect).toHaveCount(1);
-      await expect(route.getByRole("button", { name: /^Connect wallet\b/i })).toHaveCount(0);
+      await expect(
+        route.getByRole("button", { name: "Connect wallet for gas estimates" })
+      ).toHaveCount(1);
       await connect.click();
       const picker = page.getByRole("dialog", { name: "Select wallet provider" });
       await expect(picker).toBeVisible();
@@ -247,7 +299,7 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
     const providers = page.locator("details.provider-list");
     await providers.locator("summary").click();
     await page.getByRole("button", { name: "Select curve" }).click();
-    await expect(amount).toHaveValue("99.98");
+    await expect(amount).toHaveText("99.98 USDT");
     if (connected) {
       await expect(approved ? swap : approve).toBeEnabled();
       await expect(page.locator(".quote-refresh-spinner")).toHaveCount(0);
@@ -255,6 +307,10 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
     if (approved) {
       await expect(providers.getByRole("article").getByRole("heading")).toHaveText(["curve", "0x"]);
       const selected = providers.getByRole("article", { name: "curve" });
+      await expect(selected.locator(".provider-amounts")).toHaveCount(0);
+      await expect(
+        providers.getByRole("article", { name: "0x" }).locator(".provider-amounts dd")
+      ).toHaveText("99.95 USDT");
       await expect(selected.getByRole("img", { name: "Best simulated route" })).toBeVisible();
       await expect(selected).toContainText("0.03% ($0.03) ahead of 0x");
       await expect(selected).toContainText("Simulated output value: $99.98");
@@ -293,8 +349,7 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
     const timer = dex.getByRole("timer", { name: "DEX quote age" });
     await expect(timer).toHaveText(/^\d+s ago$/);
     await requested;
-    await expect(amount).toHaveValue("");
-    await expect(amount).toHaveAttribute("placeholder", "Loading…");
+    await expect(amount).toHaveCount(0);
     await expect(providers).toHaveAttribute("open", "");
     await expect(page.getByRole("button", { name: "Select curve" })).toBeDisabled();
     if (connected) {
@@ -305,9 +360,9 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
         await expect(spinner).toBeVisible();
         await expect(spinner).toHaveCSS("animation-name", "spin");
       }
-      await expect(page.locator(".quote-card")).toContainText(
-        "Simulation passed. Wallet checks required."
-      );
+      await expect(
+        page.locator(".venue-heading > .info-control .info-popover").first()
+      ).toContainText("Simulation passed. Wallet checks required.");
     }
     expect(await buttonPositions()).toEqual(beforeButtons);
     expect(await position()).toEqual(before);
@@ -318,8 +373,8 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
       await expect(approved ? swap : approve).toBeEnabled();
       await expect(approved ? approve : swap).toBeDisabled();
     }
-    await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
-    await expect(page.getByRole("article", { name: "curve" })).toContainText("200 USDC");
+    await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
+    await expect(page.getByRole("article", { name: "curve" })).not.toContainText("200 USDC");
     await expect(providers).toHaveAttribute("open", "");
   });
 }
@@ -330,7 +385,8 @@ for (const action of ["Approve", "Swap"] as const) {
       ? "refreshes all three approved routes and reviews the best route before swap confirmation"
       : "can start approval while a manual wallet quote is refreshing";
   test(testName, async ({ page }) => {
-    await page.clock.install();
+    const start = new Date("2026-01-01T00:00:00Z");
+    await page.clock.install({ time: start });
     const isSwap = action === "Swap";
     const unapprovedSpender = "0x3333333333333333333333333333333333333333";
     let swapRefresh = false;
@@ -339,6 +395,11 @@ for (const action of ["Approve", "Swap"] as const) {
       const [zeroX, curve] = comparison.quotes;
       if (!zeroX?.execution?.approval || !curve?.execution?.approval) return;
       curve.execution.approval.spender = unapprovedSpender;
+      curve.quote_block = {
+        number: "122",
+        source: "reference",
+        timestamp: start.getTime() / 1000 + 1,
+      };
       for (const [provider, spender, amount, raw] of [
         ["kyberswap", "0x4444444444444444444444444444444444444444", "98.73025", "98730250"],
         ["lifi", "0x5555555555555555555555555555555555555555", "97", "97000000"],
@@ -346,7 +407,12 @@ for (const action of ["Approve", "Swap"] as const) {
         comparison.quotes.push({
           ...zeroX,
           provider,
+          quote_block:
+            swapRefresh && provider === "kyberswap"
+              ? { number: "123", source: "provider", timestamp: start.getTime() / 1000 + 113 }
+              : undefined,
           output_amount: swapRefresh ? amount : zeroX.output_amount,
+          trade_value_usd: swapRefresh ? amount : zeroX.trade_value_usd,
           output_amount_raw: swapRefresh ? raw : zeroX.output_amount_raw,
           execution: {
             ...zeroX.execution,
@@ -410,6 +476,7 @@ for (const action of ["Approve", "Swap"] as const) {
       await expect(actionButton).toBeEnabled();
     }
     swapRefresh = isSwap;
+    if (isSwap) await page.clock.pauseAt(start.getTime() + 120_000);
     await actionButton.click();
     await requested;
     expect(promptRequested).toBe(false);
@@ -420,14 +487,29 @@ for (const action of ["Approve", "Swap"] as const) {
       const status = dialog.getByRole("status");
       await expect(status).toHaveText("Refreshing approved routes…");
       await expect(confirm).toBeDisabled();
+      const age = dialog.getByRole("timer", { name: "Swap quote age" });
+      await expect(age).toHaveText("1:59 ago");
       expect(checkedSpenders.size).toBe(0);
       const position = await confirm.boundingBox();
+      const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
+      const cancelPosition = await cancel.boundingBox();
       quote.resolve(true);
       await expect(confirm).toBeEnabled();
-      await expect(status).toHaveText("Receive 1.25% less than original quote");
-      await expect(dialog.getByText("98.73025 USDT")).toBeVisible();
+      await expect(age).toHaveText("7s ago");
+      await page.clock.runFor(1000);
+      await expect(age).toHaveText("8s ago");
+      await expect(status).toHaveText("Receive 1.25% ($1.25) less than original quote");
+      await expect(dialog.locator(".trade-amount").last()).toHaveText("98.73025 USDT");
+      await dialog.getByRole("button", { name: "Route and contract addresses" }).click();
+      await expect(
+        dialog.getByRole("link", { name: "0x4444444444444444444444444444444444444444" })
+      ).toBeVisible();
+      await expect(dialog.getByRole("link", { name: unapprovedSpender })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeVisible();
       await expect(dialog.getByText("kyberswap", { exact: true })).toBeVisible();
       expect(await confirm.boundingBox()).toEqual(position);
+      expect(await cancel.boundingBox()).toEqual(cancelPosition);
       await confirm.click();
     } else {
       const preparing = page.getByRole("button", { name: "Preparing…" });
@@ -450,15 +532,29 @@ for (const action of ["Approve", "Swap"] as const) {
 
 for (const mode of ["exactIn", "exactOut"] as const) {
   test(`follows recommendation changes and shows ${mode} comparison costs`, async ({ page }) => {
-    let recommendation = "curve";
+    let curveWins = true;
     let raw = false;
     await fixture(page, (comparison) => {
-      comparison.recommendation = recommendation;
       comparison.recommendation_basis = raw ? "raw_amount" : "gas_adjusted";
       comparison.recommendation_reason = raw
         ? "Gas comparison unavailable."
         : "Comparable gas estimates available.";
+      comparison.gas_adjusted_rate = {
+        native_raw_per_token: "500000000000000",
+        native_decimals: 18,
+        token_decimals: 6,
+      };
       for (const quote of comparison.quotes) {
+        if (quote.provider === "curve") {
+          const amount = curveWins ? "102" : "99";
+          if (mode === "exactIn") {
+            quote.output_amount = amount;
+            quote.output_amount_raw = parseUnits(amount, 6).toString();
+          } else {
+            quote.input_amount = curveWins ? "98" : "101";
+            quote.input_amount_raw = parseUnits(quote.input_amount, 6).toString();
+          }
+        }
         quote.net_value_native =
           quote.provider === "curve"
             ? mode === "exactIn"
@@ -494,7 +590,9 @@ for (const mode of ["exactIn", "exactOut"] as const) {
     await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&mode=${mode}`);
     await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
     await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
-    await expect(page.locator(".quote-card")).toContainText("Simulation passed.");
+    await expect(
+      page.locator(".venue-heading > .info-control .info-popover").first()
+    ).toContainText("Simulation passed.");
     await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
     await page.locator("details.provider-list summary").click();
     const label =
@@ -502,7 +600,7 @@ for (const mode of ["exactIn", "exactOut"] as const) {
         ? "Estimated output value after gas"
         : "Estimated input cost including gas";
     const value = mode === "exactIn" ? "$994.00" : "$1,006.00";
-    await expect(page.locator(".quote-card .quote-costs")).toContainText(`${label}: ${value}`);
+    await expect(page.locator(".venue-heading .quote-costs")).toContainText(`${label}: ${value}`);
     for (const provider of ["0x", "curve"]) {
       const row = page.getByRole("article", { name: provider });
       await expect(row).toContainText(
@@ -515,7 +613,7 @@ for (const mode of ["exactIn", "exactOut"] as const) {
         `${label}: ${provider === "curve" ? value : mode === "exactIn" ? "$995.20" : "$1,004.80"}`
       );
     }
-    recommendation = "0x";
+    curveWins = false;
     await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
     await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Select curve" }).click();
@@ -523,15 +621,14 @@ for (const mode of ["exactIn", "exactOut"] as const) {
       "aria-pressed",
       "true"
     );
-    await expect(page.getByText("Recommended: 0x", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Use recommended route" })).toBeVisible();
     await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
     await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
     raw = true;
     await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
-    await page.getByRole("button", { name: "Selected route details" }).click();
+    await page.getByRole("button", { name: "About DEX prices" }).click();
     await expect(page.getByText(/Ranking by raw/)).toBeVisible();
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: /Details/ }).click();
     await expect(page.getByText(new RegExp(label))).toHaveCount(0);
     await expect(page.getByRole("article", { name: "curve" })).toContainText(
       "Estimated gas cost (excluded from ranking): $6.00"
@@ -577,14 +674,14 @@ test("keeps unfunded provider prices visible until a funded refresh can simulate
   });
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
   const card = page.locator(".quote-card");
-  await card.getByRole("button", { name: "Selected route details" }).click();
+  await page.getByRole("button", { name: "About DEX prices" }).click();
   await expect(card).not.toContainText("Connect a funded wallet");
-  await card.getByRole("button", { name: "Connect wallet to simulate" }).click();
+  await page.getByRole("button", { name: "Connect wallet to simulate", exact: true }).click();
   await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
   await expect(card).toContainText("Insufficient USDC balance.");
   await expect(card).not.toContainText("Connect wallet");
   await expect(page.locator("#sell-amount")).toHaveValue("100");
-  await expect(page.locator("#receive-amount")).toHaveValue("99.95");
+  await expect(page.locator(".venue-card .amounts > strong")).toHaveText("99.98 USDT");
   await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);
   await expect(card.getByText(/Estimated output value after gas/)).toHaveCount(0);
   await expect(page.locator(".quote-results")).toHaveAttribute("aria-busy", "false");
@@ -611,7 +708,9 @@ test("keeps unfunded provider prices visible until a funded refresh can simulate
   await expect(card).toContainText("Not simulated.");
   await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);
   release.resolve(true);
-  await expect(card).toContainText("Simulation passed. Wallet checks required.");
+  await expect(page.locator(".venue-heading > .info-control .info-popover").first()).toContainText(
+    "Simulation passed. Wallet checks required."
+  );
   await expect(page.getByRole("button", { name: "Execute swap" })).toBeEnabled();
   await expect(page.getByRole("article", { name: "curve" })).toContainText(
     "Simulation passed. Wallet checks required."
@@ -639,7 +738,11 @@ for (const funded of [false, true]) {
     await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
     await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
     const card = page.locator(".quote-card");
-    await expect(card).toContainText(funded ? "Simulation passed." : "Insufficient USDC balance.");
+    if (funded)
+      await expect(
+        page.locator(".venue-heading > .info-control .info-popover").first()
+      ).toContainText("Simulation passed.");
+    else await expect(card).toContainText("Insufficient USDC balance.");
     await expect(page.locator(".quote-results")).toHaveAttribute("aria-busy", "false");
     const senders: (string | null)[] = [];
     await page.route("**/api/quote?**", async (route) => {
@@ -684,7 +787,7 @@ test("shows the automatic access-list choice and keeps swap controls in place du
   const release = deferred<boolean>();
   let delay = false;
   await fixture(page, async (comparison) => {
-    const first = comparison.quotes[0];
+    const first = comparison.quotes.find((quote) => quote.provider === "curve");
     if (!first?.sender || !first.execution) return;
     if (delay) {
       requestStarted.resolve(true);
@@ -695,14 +798,14 @@ test("shows the automatic access-list choice and keeps swap controls in place du
       entries: [{ address: first.execution.to, storageKeys: [] }],
       gas_limit: "206400",
     };
-    comparison.quotes[0].access_list_comparison = {
+    first.access_list_comparison = {
       block_number: "26669580",
       without_access_list_gas: "180000",
       with_access_list_gas: "172000",
       generated_access_list_gas: "175000",
       variant: "trimmed",
     };
-    if (comparison.quotes[1]) comparison.quotes[1].access_list_comparison = null;
+    if (comparison.quotes[0]) comparison.quotes[0].access_list_comparison = null;
   });
   await installWallet(
     page,
@@ -748,14 +851,14 @@ test("shows the automatic access-list choice and keeps swap controls in place du
   expect(await position()).toEqual(before);
   release.resolve(true);
 
-  await route.getByRole("button", { name: "Details", exact: true }).click();
-  await expect(route.getByText("8000 saved", { exact: true })).toBeVisible();
-  await expect(route.getByText("Access list", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "About DEX prices" }).click();
+  await expect(page.getByText(/8000 saved/)).toBeVisible();
+  await expect(page.getByText("Access list", { exact: true })).toBeVisible();
   await page.getByText(/Provider results and failures/).click();
-  await expect(page.getByRole("article", { name: "0x" })).toContainText(
+  await expect(page.getByRole("article", { name: "curve" })).toContainText(
     "Gas without access list 180000 · with access list 172000"
   );
-  await expect(page.getByRole("article", { name: "curve" })).toContainText(
+  await expect(page.getByRole("article", { name: "0x" })).toContainText(
     "Access-list comparison unavailable"
   );
 });

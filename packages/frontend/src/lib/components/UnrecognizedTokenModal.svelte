@@ -120,7 +120,12 @@
     <div class="modal-card">
       <div class="modal-header">
         <h2 id="unrecognized-token-title" class="modal-title">Unrecognized Token</h2>
-        <button type="button" class="modal-close" aria-label="Cancel" onclick={handleCancel}>
+        <button
+          type="button"
+          class="modal-close icon-button"
+          aria-label="Cancel"
+          onclick={handleCancel}
+        >
           ×
         </button>
       </div>
@@ -202,7 +207,6 @@
 
   .modal-close {
     background: none;
-    border: none;
     font-size: 1.5rem;
     cursor: pointer;
     padding: 0 0.25rem;

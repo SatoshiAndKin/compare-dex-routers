@@ -18,7 +18,7 @@ describe("AmountFields", () => {
   });
 
   it.each(["exactIn", "exactOut"] as const)(
-    "shows the selected %s quote alongside the exact amount without losing precision",
+    "carries the selected %s quote into the other mode without losing precision",
     async (mode) => {
       formStore.mode = mode;
       formStore.fromToken = { address: FROM, symbol: "USDC", decimals: 18 };
@@ -34,17 +34,14 @@ describe("AmountFields", () => {
       comparisonStore.quotes = [quote];
       comparisonStore.recommendation = "0x";
       const view = render(AmountFields);
-      const sell = view.getByLabelText("YOU SELL USDC") as HTMLInputElement;
-      const receive = view.getByLabelText("YOU RECEIVE USDT") as HTMLInputElement;
-      expect(sell.value).toBe(quote.input_amount);
-      expect(receive.value).toBe(quote.output_amount);
-      expect(view.queryByText("Estimate")).toBeNull();
+      const exact = view.getByRole("spinbutton");
+      expect(exact).toHaveValue(Number(quote.amount));
+      expect((exact as HTMLInputElement).value).toBe(quote.amount);
+      expect(view.getAllByRole("spinbutton")).toHaveLength(1);
       comparisonStore.isLoading = true;
       comparisonStore.isStale = true;
       await tick();
-      expect(sell.value).toBe(quote.input_amount);
-      expect(receive.value).toBe(quote.output_amount);
-      expect(view.queryByText("Previous estimate")).toBeNull();
+      expect((exact as HTMLInputElement).value).toBe(quote.amount);
       comparisonStore.isLoading = false;
       comparisonStore.isStale = false;
       comparisonStore.quotes = [
@@ -55,9 +52,6 @@ describe("AmountFields", () => {
         }),
       ];
       await tick();
-      expect(mode === "exactIn" ? receive.value : sell.value).toBe(
-        mode === "exactIn" ? "1400.000000000000000002" : "4000.000000000000000001"
-      );
       const otherMode = mode === "exactIn" ? "Exact Output" : "Exact Input";
       await fireEvent.click(view.getByRole("button", { name: otherMode }));
       expect(mode === "exactIn" ? formStore.receiveAmount : formStore.sellAmount).toBe(
@@ -66,13 +60,14 @@ describe("AmountFields", () => {
     }
   );
 
-  it("does not show an old quote for another token pair", () => {
+  it("does not carry an old quote into another token pair", async () => {
     formStore.fromToken = { address: TO, symbol: "USDT", decimals: 6 };
     formStore.toToken = { address: FROM, symbol: "USDC", decimals: 6 };
     comparisonStore.quotes = [makeQuote()];
     comparisonStore.recommendation = "0x";
     const view = render(AmountFields);
-    expect((view.getByLabelText("YOU RECEIVE USDC") as HTMLInputElement).value).toBe("");
+    await fireEvent.click(view.getByRole("button", { name: "Exact Output" }));
+    expect(view.getByLabelText("YOU RECEIVE USDC")).toHaveValue(null);
   });
 
   it.each(["exactIn", "exactOut"] as const)("shows no quote for a zero %s price", async (mode) => {
@@ -83,9 +78,6 @@ describe("AmountFields", () => {
     else formStore.receiveAmount = "100";
     comparisonStore.isLoading = true;
     const view = render(AmountFields);
-    const computed = view.getByLabelText(mode === "exactIn" ? "YOU RECEIVE USDT" : "YOU SELL USDC");
-    expect(computed).toHaveAttribute("placeholder", "Loading…");
-
     comparisonStore.quotes = [
       makeQuote({
         mode,
@@ -97,41 +89,19 @@ describe("AmountFields", () => {
     comparisonStore.recommendation = "0x";
     comparisonStore.isLoading = false;
     await tick();
-    expect(computed).toHaveValue(null);
-    expect(computed).toHaveAttribute("placeholder", "No quote");
+    await fireEvent.click(
+      view.getByRole("button", { name: mode === "exactIn" ? "Exact Output" : "Exact Input" })
+    );
+    expect(view.getByRole("spinbutton")).toHaveValue(null);
   });
 
-  it("renders sell and receive inputs", () => {
-    const { getByLabelText } = render(AmountFields);
-
-    expect(getByLabelText("YOU SELL")).toBeTruthy();
-    expect(getByLabelText("YOU RECEIVE")).toBeTruthy();
-  });
-
-  it("sell input is active in exactIn mode (default)", () => {
-    const { container } = render(AmountFields);
-
-    // Sell group should have 'active' class in exactIn mode
-    const sellGroup = container.querySelector("#sell-amount")?.closest(".amount-group");
-    expect(sellGroup?.classList.contains("active")).toBe(true);
-
-    // Receive group should be computed
-    const receiveGroup = container.querySelector("#receive-amount")?.closest(".amount-group");
-    expect(receiveGroup?.classList.contains("computed")).toBe(true);
-  });
-
-  it("receive input is active in exactOut mode", async () => {
-    formStore.mode = "exactOut";
-
-    const { container } = render(AmountFields);
-
-    // Receive group should have 'active' class in exactOut mode
-    const receiveGroup = container.querySelector("#receive-amount")?.closest(".amount-group");
-    expect(receiveGroup?.classList.contains("active")).toBe(true);
-
-    // Sell group should be computed
-    const sellGroup = container.querySelector("#sell-amount")?.closest(".amount-group");
-    expect(sellGroup?.classList.contains("computed")).toBe(true);
+  it.each(["exactIn", "exactOut"] as const)("renders only the editable %s field", (mode) => {
+    formStore.mode = mode;
+    const view = render(AmountFields);
+    expect(view.getByRole("spinbutton")).toHaveAccessibleName(
+      mode === "exactIn" ? "YOU SELL" : "YOU RECEIVE"
+    );
+    expect(view.getAllByRole("spinbutton")).toHaveLength(1);
   });
 
   it("Exact Output button switches from exactIn to exactOut", async () => {
@@ -168,30 +138,12 @@ describe("AmountFields", () => {
   it("typing in receive input updates formStore.receiveAmount and mode", async () => {
     const { getByLabelText } = render(AmountFields);
 
+    formStore.mode = "exactOut";
+    await tick();
     const receiveInput = getByLabelText("YOU RECEIVE");
     await fireEvent.input(receiveInput, { target: { value: "100" } });
 
     expect(formStore.receiveAmount).toBe("100");
-    expect(formStore.mode).toBe("exactOut");
-  });
-
-  it("focusing sell input switches mode to exactIn", async () => {
-    formStore.mode = "exactOut";
-
-    const { getByLabelText } = render(AmountFields);
-
-    const sellInput = getByLabelText("YOU SELL");
-    await fireEvent.focus(sellInput);
-
-    expect(formStore.mode).toBe("exactIn");
-  });
-
-  it("focusing receive input switches mode to exactOut", async () => {
-    const { getByLabelText } = render(AmountFields);
-
-    const receiveInput = getByLabelText("YOU RECEIVE");
-    await fireEvent.focus(receiveInput);
-
     expect(formStore.mode).toBe("exactOut");
   });
 
@@ -210,6 +162,8 @@ describe("AmountFields", () => {
     const { getByLabelText } = render(AmountFields);
 
     expect(getByLabelText("YOU SELL USDC")).toBeTruthy();
+    formStore.mode = "exactOut";
+    await tick();
     expect(getByLabelText("YOU RECEIVE USDT")).toBeTruthy();
   });
 

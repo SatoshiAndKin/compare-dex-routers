@@ -13,6 +13,7 @@
   let customValue = $state("");
   let isCustomActive = $state(false);
   let slippageError = $state("");
+  const percentage = $derived(`${(formStore.slippageBps / 100).toFixed(2)}%`);
   let pendingHighSlippage = $state<number | null>(null);
 
   let activePreset = $derived(
@@ -77,15 +78,18 @@
 </script>
 
 <div class="slippage-presets">
-  <InfoPopover label="Edit slippage" hover={false}>
-    {#snippet icon()}<span class="settings-icon" aria-hidden="true">⚙</span>{/snippet}
-    <strong>Slippage tolerance</strong>
+  <span>Max slippage</span>
+  <InfoPopover label={`Edit slippage, ${percentage}`} hover={false} iconOnly={false}>
+    {#snippet icon()}
+      {percentage}
+    {/snippet}
+    <strong>Max slippage</strong>
     <span>{formStore.slippageBps} bps · Maximum price movement before the swap fails.</span>
     <div class="slippage-controls">
       <div class="slippage-buttons">
         {#each PRESETS as bps}
           <button
-            class={`slippage-btn${activePreset === bps ? " active" : ""}`}
+            class={["trade-button slippage-btn", { active: activePreset === bps }]}
             type="button"
             data-bps={bps}
             onclick={() => handlePresetClick(bps)}
@@ -132,11 +136,26 @@
 
 <style>
   .slippage-presets {
+    position: relative;
     display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--control-gap);
+    padding: var(--control-gap);
+    padding-inline-start: var(--card-inset);
+    background: var(--bg-muted);
+    font: 500 0.8125rem/1.25 system-ui;
   }
 
-  .settings-icon {
-    font-size: 1.125rem;
+  .slippage-presets :global(.info-trigger) {
+    width: 5.5rem;
+    font: inherit;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .slippage-presets :global(.info-trigger:focus-visible) {
+    outline-offset: -3px;
   }
 
   .slippage-controls {
@@ -152,32 +171,6 @@
     flex-wrap: wrap;
   }
 
-  .slippage-btn {
-    padding: 0.25rem 0.5rem;
-    background: var(--bg-muted, #f0f0f0);
-    border: 1px solid var(--border-light);
-    cursor: pointer;
-    font-size: 0.85rem;
-    font-family: inherit;
-    color: var(--text, #000);
-    transition: background 0.1s;
-  }
-
-  .slippage-btn:hover {
-    background: var(--bg-hover, #e0e0e0);
-  }
-
-  .slippage-btn.active {
-    background: var(--accent, #0055ff);
-    color: var(--text-inverse, #fff);
-    border-color: var(--accent, #0055ff);
-  }
-
-  .slippage-btn:focus {
-    outline: 2px solid var(--accent, #0055ff);
-    outline-offset: 1px;
-  }
-
   .slippage-custom {
     display: flex;
     align-items: center;
@@ -187,7 +180,7 @@
   .slippage-custom-input {
     width: 76px;
     padding: 0.25rem 0.5rem;
-    border: 1px solid var(--border-light);
+    border: var(--input-border);
     background: var(--bg-input, #fff);
     color: var(--text, #000);
     font-size: 0.85rem;
