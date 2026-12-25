@@ -125,6 +125,9 @@
               {priceWarning.shortfall_bps === 0
                 ? "less than 0.01%"
                 : `${(priceWarning.shortfall_bps / 100).toFixed(2)}%`}
+              {#if priceWarning.shortfall_usd}
+                ({formatUsd(priceWarning.shortfall_usd)})
+              {/if}
               below what you pay, before gas.
             </p>
           </div>

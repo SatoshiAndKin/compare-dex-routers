@@ -85,6 +85,25 @@ describe("server integration", () => {
     expect(res.headers["access-control-allow-origin"]).toBe("*");
   });
 
+  it.each([
+    [undefined, 50],
+    ["0", 0],
+    ["75", 75],
+    ["10000", 10000],
+    ["10001", 50],
+    ["-1", 50],
+    ["0.5", 50],
+    ["", 50],
+  ])("GET /config uses the DeFiLlama threshold for %s", async (value, expected) => {
+    vi.stubEnv("DEFILLAMA_WARNING_BPS", value);
+    try {
+      const res = await request(`${baseUrl}/config`);
+      expect(JSON.parse(res.body).defillamaWarningBps).toBe(expected);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("GET /config returns defaultTokens object", async () => {
     const res = await request(`${baseUrl}/config`);
     expect(res.status).toBe(200);

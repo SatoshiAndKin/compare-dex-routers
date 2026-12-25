@@ -246,13 +246,17 @@ describe("SwapConfirmationModal", () => {
       routerName: "spandex",
       quote: {
         ...mockSpandexQuote,
-        defillama_price_check: { worse_than_reference: true, shortfall_bps: bps },
+        defillama_price_check: {
+          worse_than_reference: true,
+          shortfall_bps: bps,
+          shortfall_usd: "1.25",
+        },
       },
     };
 
     const { getByRole, queryByRole } = render(SwapConfirmationModal);
     if (warns) {
-      expect(getByRole("alert")).toHaveTextContent(`${(bps / 100).toFixed(2)}% below`);
+      expect(getByRole("alert")).toHaveTextContent(`${(bps / 100).toFixed(2)}% ($1.25) below`);
       expect(getByRole("button", { name: "Swap Anyway" })).toBeVisible();
     } else {
       expect(queryByRole("alert")).toBeNull();
@@ -293,11 +297,15 @@ describe("SwapConfirmationModal", () => {
       routerName: "spandex",
       quote: {
         ...mockSpandexQuote,
-        defillama_price_check: { worse_than_reference: true, shortfall_bps: 0 },
+        defillama_price_check: {
+          worse_than_reference: true,
+          shortfall_bps: 0,
+          shortfall_usd: "0.000001",
+        },
       },
     };
     const { getByRole } = render(SwapConfirmationModal);
-    expect(getByRole("alert")).toHaveTextContent("less than 0.01% below");
+    expect(getByRole("alert")).toHaveTextContent("less than 0.01% (<$0.01) below");
     expect(getByRole("button", { name: "Swap Anyway" })).toBeVisible();
   });
 

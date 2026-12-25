@@ -9,12 +9,12 @@
  */
 
 import { canonicalToken } from "../native.js";
+import { configStore } from "./configStore.svelte.js";
 import { formStore } from "./formStore.svelte.js";
 import { explorerBase } from "../explorers.js";
 import type { TokenInfo } from "./formStore.svelte.js";
 
 const PREFERENCES_KEY = "compare-dex-preferences";
-const DEFAULT_DEFILLAMA_WARNING_BPS = 50;
 export const MIN_QUOTE_HOPS = 1;
 const DEFAULT_QUOTE_HOPS = 3;
 export const MAX_QUOTE_HOPS = 8;
@@ -150,7 +150,7 @@ class PreferencesStore {
     const bps = loadPreferences()?.defillamaWarningBps;
     return typeof bps === "number" && Number.isInteger(bps) && bps >= 0 && bps <= 10_000
       ? bps
-      : DEFAULT_DEFILLAMA_WARNING_BPS;
+      : configStore.defillamaWarningBps;
   }
 
   setDefillamaWarningPercent(value: string): string | null {

@@ -142,6 +142,7 @@ describe("DeFiLlama quote price check", () => {
       expect(compareDefiLlamaPrice(amounts, prices.input, prices.output)).toEqual({
         worse_than_reference: true,
         shortfall_bps: 2000,
+        shortfall_usd: "200",
       });
     }
   );
@@ -166,10 +167,10 @@ describe("DeFiLlama quote price check", () => {
       expect(output).toEqual(input);
       expect(
         compareDefiLlamaPrice({ input_amount: "1", output_amount: "1" }, input, output)
-      ).toEqual({ worse_than_reference: false, shortfall_bps: 0 });
+      ).toEqual({ worse_than_reference: false, shortfall_bps: 0, shortfall_usd: "0" });
       expect(
         compareDefiLlamaPrice({ input_amount: "1", output_amount: "0.99" }, input, output)
-      ).toEqual({ worse_than_reference: true, shortfall_bps: 100 });
+      ).toEqual({ worse_than_reference: true, shortfall_bps: 100, shortfall_usd: "20" });
     }
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       `https://coins.llama.fi/prices/current/${ETH_KEY}`,
@@ -199,6 +200,7 @@ describe("DeFiLlama quote price check", () => {
       expect(compareDefiLlamaPrice(amounts, input, output)).toEqual({
         worse_than_reference: true,
         shortfall_bps: 1000,
+        shortfall_usd: "200",
       });
     }
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -257,12 +259,12 @@ describe("DeFiLlama quote price check", () => {
   });
 
   it.each([
-    ["1", "1900", 500, true],
-    ["1.05", "2000", 476, true],
-    ["1", "1999.999999", 0, true],
-    ["1", "2000", 0, false],
-    ["1", "2001", 0, false],
-  ])("compares %s ETH for %s USDC", async (input_amount, output_amount, shortfall, worse) => {
+    ["1", "1900", 500, true, "100"],
+    ["1.05", "2000", 476, true, "100"],
+    ["1", "1999.999999", 0, true, "0.000001"],
+    ["1", "2000", 0, false, "0"],
+    ["1", "2001", 0, false, "0"],
+  ])("compares %s ETH for %s USDC", async (input_amount, output_amount, shortfall, worse, usd) => {
     const { compareDefiLlamaPrice } = await import("../usd-price.js");
     const source = { timestamp: NOW / 1000, confidence: 0.99 };
     expect(
@@ -271,7 +273,7 @@ describe("DeFiLlama quote price check", () => {
         { ...source, price: 2000 },
         { ...source, price: 1 }
       )
-    ).toEqual({ shortfall_bps: shortfall, worse_than_reference: worse });
+    ).toEqual({ shortfall_bps: shortfall, worse_than_reference: worse, shortfall_usd: usd });
   });
 
   it("leaves the check unavailable if either price is missing, stale, or low confidence", async () => {

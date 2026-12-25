@@ -5,7 +5,8 @@ import { rankProviderQuotes } from "../packages/frontend/src/lib/provider-rankin
 import { FROM, TO, makeComparison } from "../packages/frontend/src/__tests__/quote-fixture.js";
 export async function fixture(
   page: Page,
-  transform?: (comparison: ReturnType<typeof makeComparison>) => void | Promise<void>
+  transform?: (comparison: ReturnType<typeof makeComparison>) => void | Promise<void>,
+  defillamaWarningBps = 50
 ) {
   const tokens = [
     { chainId: 1, address: FROM, name: "USD Coin", symbol: "USDC", decimals: 6 },
@@ -38,6 +39,7 @@ export async function fixture(
           },
         },
         walletConnectProjectId: "",
+        defillamaWarningBps,
       },
     })
   );

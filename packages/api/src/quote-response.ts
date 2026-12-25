@@ -152,11 +152,17 @@ const QuoteSchema = z.object({
   defillama_price_check: z
     .object({
       worse_than_reference: z.boolean(),
-      shortfall_bps: z.number().int().min(0).max(10000),
+      shortfall_bps: z
+        .number()
+        .int()
+        .min(0)
+        .max(10000)
+        .describe("Shortfall in basis points, rounded down"),
+      shortfall_usd: z.string().describe("Exact USD shortfall from the same token prices, or zero"),
     })
     .nullable()
     .optional()
-    .describe("Trade value shortfall versus DeFiLlama token prices, before gas, rounded down"),
+    .describe("Trade value shortfall versus DeFiLlama token prices, before gas"),
 });
 
 const ProviderFailureSchema = z.object({

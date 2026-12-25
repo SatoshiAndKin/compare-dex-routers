@@ -151,13 +151,14 @@ export function compareDefiLlamaPrice(
   const inputUsd = decimal(String(input.price));
   const outputUsd = decimal(String(output.price));
   // Scale both USD values to the same precision before comparing.
-  const inputValue =
-    paid.units * inputUsd.units * 10n ** BigInt(received.decimals + outputUsd.decimals);
-  const outputValue =
-    received.units * outputUsd.units * 10n ** BigInt(paid.decimals + inputUsd.decimals);
+  const paidDecimals = paid.decimals + inputUsd.decimals;
+  const receivedDecimals = received.decimals + outputUsd.decimals;
+  const inputValue = paid.units * inputUsd.units * 10n ** BigInt(receivedDecimals);
+  const outputValue = received.units * outputUsd.units * 10n ** BigInt(paidDecimals);
   const shortfall = inputValue - outputValue;
   return {
     worse_than_reference: shortfall > 0n,
+    shortfall_usd: shortfall > 0n ? formatUnits(shortfall, paidDecimals + receivedDecimals) : "0",
     shortfall_bps: shortfall > 0n ? Number((shortfall * 10_000n) / inputValue) : 0,
   };
 }

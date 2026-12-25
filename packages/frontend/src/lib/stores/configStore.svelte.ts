@@ -1,7 +1,9 @@
 /**
  * Config store — fetches server configuration from /api/config and /api/chains.
- * Provides WALLETCONNECT_PROJECT_ID and supported chain list.
+ * Provides trade defaults, wallet configuration, and supported chains.
  */
+
+import type { components } from "../../generated/api-types.js";
 
 export interface NativeAsset {
   chainId: number;
@@ -19,6 +21,7 @@ export interface ChainInfo {
 
 class ConfigStore {
   walletConnectProjectId = $state("");
+  defillamaWarningBps = $state(50);
   supportedChains = $state<ChainInfo[]>([]);
   nativeAssets = $state<Record<string, NativeAsset>>({});
   defaultTokens = $state<Record<string, { from: string; to: string }>>({});
@@ -31,12 +34,11 @@ class ConfigStore {
     try {
       const response = await fetch("/api/config");
       if (!response.ok) return;
-      const data = (await response.json()) as {
-        walletConnectProjectId?: string;
-        nativeAssets?: Record<string, NativeAsset>;
-        defaultTokens?: Record<string, { from: string; to: string }>;
-      };
+      const data = (await response.json()) as Partial<components["schemas"]["Config"]>;
       this.walletConnectProjectId = data.walletConnectProjectId ?? "";
+      const bps = data.defillamaWarningBps;
+      if (typeof bps === "number" && Number.isInteger(bps) && bps >= 0 && bps <= 10_000)
+        this.defillamaWarningBps = bps;
       this.nativeAssets = data.nativeAssets ?? {};
       this.defaultTokens = data.defaultTokens ?? {};
     } catch {

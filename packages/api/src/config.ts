@@ -42,6 +42,12 @@ export function getNativeAsset(chainId: number) {
   return asset;
 }
 
+export function getDefillamaWarningBps(): number {
+  const value = process.env.DEFILLAMA_WARNING_BPS?.trim();
+  const bps = Number(value);
+  return value && Number.isInteger(bps) && bps >= 0 && bps <= 10_000 ? bps : 50;
+}
+
 const APP_ID = process.env.APP_ID || "compare-dex-routers";
 
 export const SUPPORTED_CHAINS: Record<number, { name: string; alchemySubdomain: string }> = {

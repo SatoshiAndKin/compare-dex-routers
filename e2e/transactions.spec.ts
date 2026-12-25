@@ -99,14 +99,19 @@ test("a worse refreshed DeFiLlama price warns before the wallet receives the swa
 }) => {
   let shortfallBps = 0;
   let sends = 0;
-  await fixture(page, (comparison) => {
-    for (const quote of comparison.quotes) {
-      quote.defillama_price_check = {
-        worse_than_reference: shortfallBps > 0,
-        shortfall_bps: shortfallBps,
-      };
-    }
-  });
+  await fixture(
+    page,
+    (comparison) => {
+      for (const quote of comparison.quotes) {
+        quote.defillama_price_check = {
+          worse_than_reference: shortfallBps > 0,
+          shortfall_bps: shortfallBps,
+          shortfall_usd: String(shortfallBps / 100),
+        };
+      }
+    },
+    60
+  );
   await installWallet(page, 1, SENDER, async (method, params) => {
     if (method === "eth_call")
       return (params[0] as { data: string }).data.startsWith("0x70a08231")
@@ -139,12 +144,17 @@ test("a worse refreshed DeFiLlama price warns before the wallet receives the swa
       "Refreshing…"
     );
   };
-  await refreshPrice(50);
-  await swap.click();
   const dialog = page.getByRole("dialog", { name: "Confirm Swap" });
+  await refreshPrice(59);
+  await swap.click();
+  await expect(dialog.getByRole("button", { name: "Confirm Swap", exact: true })).toBeEnabled();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await refreshPrice(60);
+  await swap.click();
   const warning = dialog.getByRole("alert");
   await expect(warning).toContainText("worse price than DeFiLlama");
-  await expect(warning).toContainText("0.50% below");
+  await expect(warning).toContainText("0.60% ($0.60) below");
   expect(sends).toBe(0);
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(dialog).toBeHidden();
@@ -153,7 +163,7 @@ test("a worse refreshed DeFiLlama price warns before the wallet receives the swa
   await page.getByRole("button", { name: "Open settings" }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   const threshold = settings.getByLabel("DeFiLlama warning threshold (%)");
-  await expect(threshold).toHaveValue("0.50");
+  await expect(threshold).toHaveValue("0.60");
   await threshold.fill("0.75");
   await settings.getByRole("button", { name: "Save threshold" }).click();
   await expect(settings.getByText("Warning threshold saved.")).toBeVisible();
@@ -167,7 +177,7 @@ test("a worse refreshed DeFiLlama price warns before the wallet receives the swa
 
   await refreshPrice(75);
   await swap.click();
-  await expect(warning).toContainText("0.75% below");
+  await expect(warning).toContainText("0.75% ($0.75) below");
   await dialog.getByRole("button", { name: "Swap Anyway", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Swap confirmed ·" })).toBeVisible();
   expect(sends).toBe(1);
