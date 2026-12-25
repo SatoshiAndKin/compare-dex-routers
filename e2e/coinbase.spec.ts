@@ -1,9 +1,19 @@
 import { parseUnits } from "viem";
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { expectAccordion, expectJoinedContent } from "./accordion.js";
+import { expectJoinedContent } from "./accordion.js";
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
-import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
+import {
+  FROM,
+  TO,
+  SENDER,
+  deferred,
+  type makeComparison,
+} from "../packages/frontend/src/__tests__/quote-fixture.js";
+
+function priceUsdt({ quotes }: ReturnType<typeof makeComparison>) {
+  for (const quote of quotes) quote.trade_value_usd = quote.output_amount;
+}
 
 test("reviews the selected DEX route during a delayed refresh", async ({ page, isMobile }) => {
   const refresh = deferred<undefined>();
@@ -14,19 +24,26 @@ test("reviews the selected DEX route during a delayed refresh", async ({ page, i
   await mockCoinbase(page);
   try {
     await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
-    const link = page.getByRole("link", { name: /Review DEX route/ });
-    const selected = page.getByRole("region", { name: "Selected DEX route" });
-    const details = selected.getByRole("button", { name: "Details", exact: true });
+    const link = page.getByRole("button", { name: /Review DEX route/ });
+    const selected = page.getByRole("region", { name: "DEX router quotes" });
+    const details = selected.getByRole("button", { name: "About DEX prices" });
+    await expect(link).toBeVisible();
     await expect(details).toHaveAttribute("aria-expanded", "false");
     hold = true;
     await page.getByRole("button", { name: "Refresh DEX quotes" }).click();
     await expect(page.getByRole("button", { name: "Refresh DEX quotes" })).toBeDisabled();
     if (isMobile) await link.tap();
     else await link.press("Enter");
-    await expect(selected).toBeFocused();
+    await expect(details).toBeFocused();
+    await expect(selected.getByRole("link", { name: FROM })).toHaveAttribute(
+      "href",
+      `https://etherscan.io/address/${FROM}`
+    );
     await expect(details).toHaveAttribute("aria-expanded", "true");
     await expect(selected).toBeInViewport();
-    await expect(selected.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
+    await expect(
+      selected.getByRole("group", { name: "Quote from curve", exact: true })
+    ).toBeVisible();
     refresh.resolve(undefined);
     await expect(page.getByRole("button", { name: "Refresh DEX quotes" })).toBeEnabled();
     await expect(details).toHaveAttribute("aria-expanded", "true");
@@ -35,40 +52,48 @@ test("reviews the selected DEX route during a delayed refresh", async ({ page, i
   }
 });
 
-test("matches the Details and provider accordions when closed and open", async ({
-  page,
-  isMobile,
-}) => {
+test("keeps the provider accordion aligned below the venue cards", async ({ page, isMobile }) => {
   if (isMobile) await page.setViewportSize({ width: 320, height: 844 });
   await fixture(page);
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
-  const details = page.locator(".quote-details");
   const providers = page.locator("details.provider-list");
-  const toggle = details.getByRole("button", { name: "Details", exact: true });
   const summary = providers.locator(":scope > summary");
   const activate = (control: Locator) => (isMobile ? control.tap() : control.press("Enter"));
-  const expectMatchingHeaders = async () => {
-    await expectAccordion(summary, toggle);
-    const first = await toggle.boundingBox();
-    const second = await summary.boundingBox();
-    expect(second?.x).toBe(first?.x);
-    expect(second?.width).toBe(first?.width);
-  };
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".venue-card .amounts > strong")).toHaveText("99.98 USDT");
   await expect(providers).not.toHaveAttribute("open");
-  await expect(details).toHaveCSS("border-style", "solid");
-  await expectMatchingHeaders();
-  await activate(toggle);
+  await expect(page.getByRole("button", { name: "About DEX prices" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Details ·/ })).toHaveCount(0);
+  const sections = [
+    ".app-header",
+    ".trade-options",
+    ".amount-group",
+    ".slippage-presets",
+    ".swap-actions",
+    ".venue-card",
+    ".provider-list",
+  ];
+  const positions = await page.locator(sections.join(", ")).evaluateAll((elements) =>
+    elements.map((element) => {
+      const { top, bottom } = element.getBoundingClientRect();
+      return { top, bottom };
+    })
+  );
+  // Side-by-side cards share a row. Measure from the bottom of the taller card.
+  let row = positions[0];
+  if (!row) throw new Error("Missing layout sections");
+  for (const current of positions.slice(1)) {
+    if (current.top === row.top) {
+      row.bottom = Math.max(row.bottom, current.bottom);
+    } else {
+      expect(current.top - row.bottom).toBeCloseTo(8, 0);
+      row = current;
+    }
+  }
+  await expect(providers).toHaveCSS("border-style", "solid");
   await activate(summary);
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(providers).toHaveAttribute("open", "");
-  await expectMatchingHeaders();
-  await expectJoinedContent(details);
   await expectJoinedContent(providers);
   await activate(summary);
-  await activate(toggle);
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(details.locator(".details-content")).toBeHidden();
   await expect(providers.locator(":scope > .details-content")).toBeHidden();
 });
 
@@ -90,60 +115,92 @@ test("keeps venue headings and adjacent icon targets compact with a long warning
   const warning = coinbase.getByRole("status", { name: "Coinbase quote status" });
   await expect(warning).toHaveText(reason);
   for (const [panel, label] of [
-    [dex, "DEX routers"],
+    [dex, "curve"],
     [coinbase, "Coinbase Advanced"],
   ] as const) {
     const heading = panel.getByRole("heading", { name: new RegExp(label) });
     const header = panel.locator("header");
     await expect(heading).toBeVisible();
-    const lines = await heading.evaluate((element) => {
+    const title = heading.getByText(label, { exact: true });
+    const lines = await title.evaluate((element) => {
       const range = document.createRange();
       range.selectNodeContents(element);
       return range.getClientRects().length;
     });
     expect(lines).toBe(1);
 
+    const centers = await header.getByRole("button").evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const icon = button.firstElementChild?.getBoundingClientRect();
+        if (!icon) throw new Error("Missing heading icon");
+        const box = button.getBoundingClientRect();
+        return {
+          x: icon.x + icon.width / 2,
+          y: icon.y + icon.height / 2,
+          offsetX: icon.x + icon.width / 2 - box.x - box.width / 2,
+          offsetY: icon.y + icon.height / 2 - box.y - box.height / 2,
+        };
+      })
+    );
+    const panelBounds = await panel.boundingBox();
+    const lastIcon = centers.at(-1);
+    if (!panelBounds || !lastIcon) throw new Error("Missing rightmost heading icon");
+    expect(panelBounds.x + panelBounds.width - lastIcon.x).toBeCloseTo(23, 0);
+    const titleBounds = await heading.boundingBox();
+    if (!titleBounds) throw new Error("Missing heading");
+    for (const center of centers) {
+      expect(center.offsetX).toBeCloseTo(0, 0);
+      expect(center.offsetY).toBeCloseTo(0, 0);
+      expect(center.y).toBeCloseTo(titleBounds.y + titleBounds.height / 2, 0);
+    }
     const controls = await header.getByRole("button").evaluateAll((buttons) =>
       buttons.map((button) => {
         const { x, y, width, height } = button.getBoundingClientRect();
         return { x, y, width, height };
       })
     );
-    const [refresh, info, gear] = controls;
+    const [refresh, info] = controls;
     if (!refresh || !info) throw new Error("Expected a refresh and an info button");
-    expect(controls).toHaveLength(label === "DEX routers" ? 3 : 2);
+    expect(controls).toHaveLength(2);
     expect(refresh).toMatchObject({ width: 44, height: 44 });
     expect(info).toEqual({ ...refresh, x: refresh.x + 44 });
-    if (label === "DEX routers") {
-      const age = panel.getByRole("timer", { name: "DEX quote age" });
-      const lead = header.getByText("curve", { exact: true });
-      await expect(lead).toBeVisible();
-      const [titleBox, ageBox, leadBox] = await Promise.all([
-        heading.boundingBox(),
-        age.boundingBox(),
-        lead.boundingBox(),
-      ]);
-      if (!titleBox || !ageBox || !leadBox) throw new Error("Missing DEX heading contents");
-      expect(ageBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width);
-      expect(ageBox.y).toBeLessThan(titleBox.y + titleBox.height);
-      expect(ageBox.y + ageBox.height).toBeGreaterThan(titleBox.y);
-      expect(leadBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
+    const age = header.getByRole("timer");
+    const refreshButton = header.getByRole("button", { name: /Refresh/ });
+    await expect(refreshButton).toHaveCSS("border-style", "solid");
+    await expect(refreshButton).toHaveCSS("border-width", "1px");
+    await expect(refreshButton).toHaveCSS("text-decoration-line", "none");
+    await expect(header).toHaveCSS("height", "44px");
+    if (panel === dex) {
+      await expect(age).toBeVisible();
+      expect(titleBounds.x + titleBounds.width).toBeLessThanOrEqual(refresh.x);
+      await expect(heading).toHaveCSS("font-size", isMobile ? "16px" : "18px");
       expect(await age.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
         true
       );
-      const bounds = await header.boundingBox();
-      if (!bounds) throw new Error("Missing DEX header");
-      expect(gear).toEqual({
-        x: bounds.x + bounds.width - 44,
-        y: bounds.y,
-        width: 44,
-        height: 44,
-      });
+    } else {
+      await expect(age).toHaveCount(0);
+      await expect(refreshButton.locator("svg")).toBeVisible();
+      await expect(refreshButton).toHaveText("");
     }
   }
   expect(await warning.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
     true
   );
+  const refresh = coinbase.getByRole("button", { name: "Refresh estimate" });
+  // The new estimate can change the height of the DEX card above this heading.
+  const position = () =>
+    refresh.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const heading = button.closest("header")?.getBoundingClientRect();
+      if (!heading) throw new Error("Missing quote heading");
+      return [box.x - heading.x, box.y - heading.y, box.width, box.height];
+    });
+  const before = await position();
+  await mockCoinbase(page);
+  await refresh.click();
+  await expect(refresh.getByRole("timer")).toHaveText(/^\d+s ago$/);
+  await expect(refresh.locator("svg")).toHaveCount(0);
+  expect(await position()).toEqual(before);
 });
 
 async function mockCoinbase(
@@ -263,6 +320,8 @@ async function expectCompactSymbol(amount: Locator) {
     const value = element.firstElementChild?.getBoundingClientRect();
     const symbol = element.querySelector(".symbol-text")?.getBoundingClientRect();
     if (!value || !symbol || symbol.top >= value.bottom) throw new Error("Expected inline symbol");
+    if (Math.abs(value.y + value.height / 2 - symbol.y - symbol.height / 2) > 1)
+      throw new Error("Amount and symbol must align");
     return (symbol.left - value.right) / parseFloat(getComputedStyle(element).fontSize);
   });
   expect(gap).toBeGreaterThan(0);
@@ -302,16 +361,58 @@ test("keeps token logos and removes the gap when an image fails", async ({ page 
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
   const amounts = page
     .getByRole("region", { name: "DEX router quotes" })
-    .locator(".amounts strong");
-  await expect(amounts.first().locator("img")).toBeVisible();
-  await expect(amounts.last().locator("img")).toHaveAttribute("hidden", "");
-  await expectCompactSymbol(amounts.last());
+    .locator(".amounts > strong");
+  await expect(amounts.locator("img")).toHaveAttribute("hidden", "");
+  await expectCompactSymbol(amounts);
+  await page.getByRole("button", { name: "Exact Output" }).click();
+  await expect(amounts.locator("img")).toBeVisible();
+
+  await page.getByRole("combobox", { name: "From token" }).click();
+  const usdc = page.getByRole("option", { name: /USDC/ });
+  await expect(usdc.locator("img")).toBeVisible();
+  await usdc.click();
+  await expect(page.locator(".token-input-field").first().locator("img")).toBeVisible();
+
+  await page.getByRole("combobox", { name: "To token" }).click();
+  const usdt = page.getByRole("option", { name: /USDT/ });
+  await expect(usdt.locator("img")).toHaveAttribute("hidden", "");
+  await usdt.click();
+  await expect(page.locator(".token-input-field").last().locator("img")).toHaveAttribute(
+    "hidden",
+    ""
+  );
 });
+
+async function expectVenuePrices(venue: Locator) {
+  const gap = await venue.locator(".amounts").evaluate((amounts) => {
+    const heading = amounts.closest("section")?.querySelector("header");
+    if (!heading) throw new Error("Missing venue heading");
+    return amounts.getBoundingClientRect().top - heading.getBoundingClientRect().bottom;
+  });
+  expect(gap).toBeLessThanOrEqual(4);
+  const amount = venue.locator(".amounts > strong");
+  await expectCompactSymbol(amount);
+  const difference = venue.locator(".price-difference");
+  const rates = venue.getByRole("group", { name: /average trade price/ });
+  await expect(rates.getByText("Rate", { exact: true })).toHaveCount(0);
+  await expect(difference).toHaveCSS("text-align", "center");
+  await expect(amount).toHaveCSS("justify-content", "center");
+  await expect(difference).toHaveCSS("font-size", "13px");
+  const [card, total, comparison, prices] = await Promise.all(
+    [venue, amount, difference, rates].map((element) => element.boundingBox())
+  );
+  if (!card || !total || !comparison || !prices) throw new Error("Missing venue prices");
+  for (const row of [total, comparison]) {
+    expect(row.x + row.width / 2).toBeCloseTo(card.x + card.width / 2, 0);
+  }
+  expect(comparison.y - total.y - total.height).toBeLessThanOrEqual(12);
+  expect(prices.y).toBeGreaterThanOrEqual(comparison.y + comparison.height);
+}
 
 test("shows a fee-adjusted Coinbase estimate without changing the selected DEX", async ({
   page,
 }) => {
-  await fixture(page);
+  await fixture(page, priceUsdt);
   await mockCoinbase(page);
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
   const panel = page.getByRole("region", { name: "Coinbase Advanced estimate" });
@@ -319,12 +420,23 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   await expect(feeButton).toHaveText("Assumed fee 0.9%");
   const dex = page.getByRole("region", { name: "DEX router quotes" });
   await expect(panel.getByRole("heading", { level: 3 })).toHaveText("Coinbase Advanced");
-  await expect(dex.getByRole("heading", { level: 3 })).toHaveText("DEX routers");
+  await expect(dex.getByRole("heading", { level: 3 })).toContainText("curve");
   await expect(dex.getByRole("img", { name: "Potential better quoted price" })).toBeVisible();
   await expect(dex.getByRole("button", { name: "Connect wallet for gas estimates" })).toBeEnabled();
   await expect(panel.getByText("Mobile trading not verified")).toBeHidden();
-  await expect(panel.getByText("0.88% less value", { exact: true })).toBeVisible();
-  await expect(dex.getByText("0.03% more value vs 0x", { exact: true })).toBeVisible();
+  await expect(dex.locator(".amounts > strong")).toHaveText("99.98 USDT");
+  await expect(panel.locator(".amounts > strong")).toHaveText("99.1 USDT");
+  await expect(panel.getByText("0.88% ($0.88) less value", { exact: true })).toBeVisible();
+  await expect(dex.getByText("0.03% ($0.03) more value vs 0x", { exact: true })).toBeVisible();
+  await expect(dex).toBeInViewport({ ratio: 1 });
+  const size = await page
+    .locator("#sell-amount")
+    .evaluate((input) => getComputedStyle(input).fontSize);
+  await expect(dex.locator(".amounts > strong")).toHaveCSS("font-size", size);
+  const rates = await dex.locator(".quote-rates").boundingBox();
+  const review = await dex.getByRole("button", { name: /Review DEX route/ }).boundingBox();
+  if (!rates || !review) throw new Error("Missing rates or review button");
+  expect(review.y - rates.y - rates.height).toBeCloseTo(8, 0);
   const boxes = await page.locator(".venue-card").evaluateAll((cards) =>
     cards.map((card) => {
       const rect = card.getBoundingClientRect();
@@ -346,18 +458,13 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   const viewport = page.viewportSize();
   const [dexBox, coinbaseBox] = boxes;
   if (!viewport || !dexBox || !coinbaseBox) throw new Error("Missing comparison layout");
+  if (viewport.width >= 390) {
+    await expect(page.locator(".chain-button")).toHaveCSS("height", "44px");
+  }
   if (viewport.width >= 600) expect(dexBox.y).toBe(coinbaseBox.y);
   else expect(coinbaseBox.y).toBeGreaterThan(dexBox.y);
   for (const venue of [dex, panel]) {
-    const gap = await venue.locator(".amounts").evaluate((amounts) => {
-      const heading = amounts.closest("section")?.querySelector("header");
-      if (!heading) throw new Error("Missing venue heading");
-      return amounts.getBoundingClientRect().top - heading.getBoundingClientRect().bottom;
-    });
-    expect(gap).toBeLessThanOrEqual(4);
-    for (const amount of await venue.locator(".amounts strong").all()) {
-      await expectCompactSymbol(amount);
-    }
+    await expectVenuePrices(venue);
   }
   await expect(panel.getByRole("status", { name: "Coinbase quote status" })).toContainText(
     "Limit only"
@@ -386,8 +493,10 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   expect(await feePosition()).toEqual(beforeFee);
   await expect(dex.getByRole("img", { name: "Better quoted price" })).toHaveText("⭐");
   await expect(panel.getByRole("img", { name: "Better quoted price" })).toHaveCount(0);
-  await expect(panel.getByText("0.02% less value", { exact: true })).toBeVisible();
-  await expect(dex.getByText("0.02% more value vs Coinbase", { exact: true })).toBeVisible();
+  await expect(panel.getByText("0.02% ($0.02) less value", { exact: true })).toBeVisible();
+  await expect(
+    dex.getByText("0.02% ($0.02) more value vs Coinbase", { exact: true })
+  ).toBeVisible();
   await expect(dex.getByText(/less value/)).toHaveCount(0);
   const link = panel.getByRole("link", { name: "Open Coinbase Advanced ↗" });
   await expect(link).toHaveAttribute(
@@ -396,7 +505,7 @@ test("shows a fee-adjusted Coinbase estimate without changing the selected DEX",
   );
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(panel.getByRole("button", { name: /swap|approve/i })).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
   await page.reload();
   await expect(feeButton).toHaveText("Assumed fee 0.04%");
   await expect(panel.getByRole("textbox")).toHaveCount(0);
@@ -448,10 +557,11 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     const [highs, relay] = comparison.quotes;
     if (!highs || !relay) throw new Error("Missing fixture quotes");
     highs.provider = "Flashprofits HiGHS";
+    highs.trade_value_usd = highs.output_amount;
     relay.provider = "relay";
     relay.output_amount = "100.13";
+    relay.trade_value_usd = relay.output_amount;
     relay.output_amount_raw = "100130000";
-    comparison.recommendation = relay.provider;
   });
   await mockCoinbase(page, "101");
   try {
@@ -461,8 +571,18 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     const coinbaseStar = coinbase.getByRole("img", { name: "Better quoted price" });
     const dexStar = dex.getByRole("img", { name: "Potential better quoted price" });
     await expect(coinbaseStar).toBeVisible();
+    const expectStarBeforeName = async (star: Locator, name: Locator) => {
+      const [icon, title] = await Promise.all([star.boundingBox(), name.boundingBox()]);
+      if (!icon || !title) throw new Error("Missing winner heading");
+      expect(icon.x + icon.width).toBeLessThanOrEqual(title.x);
+      expect(icon.y + icon.height / 2).toBeCloseTo(title.y + title.height / 2, 0);
+    };
+    await expectStarBeforeName(
+      coinbaseStar,
+      coinbase.getByText("Coinbase Advanced", { exact: true })
+    );
 
-    const review = dex.getByRole("link", { name: /Review DEX route/ });
+    const review = dex.getByRole("button", { name: /Review DEX route/ });
     const reviewTop = () =>
       review.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
     const before = await reviewTop();
@@ -480,18 +600,14 @@ test("keeps the best trade starred during refresh and moves the star to the new 
     expect(await reviewTop()).toBe(before);
     coinbasePending.resolve(undefined);
     await expect(dexStar).toBeVisible();
+    await expectStarBeforeName(dexStar, dex.getByText("relay", { exact: true }));
     await expect(coinbaseStar).toHaveCount(0);
-    const rates = dex.getByRole("group", { name: "DEX average trade price" });
-    await expect(dex.locator("header").getByText("relay", { exact: true })).toBeVisible();
-    const summary = rates.getByText("0.18% more value vs Flashprofits HiGHS", { exact: true });
+    await expect(dex.getByRole("heading", { name: /relay/ })).toBeVisible();
+    const summary = dex.getByText("0.18% ($0.18) more value vs Flashprofits HiGHS", {
+      exact: true,
+    });
     await expect(summary).toBeVisible();
-    await expect(dex.locator(".amounts")).not.toContainText("more value");
-    const rateBox = await rates.locator(".rate-values").boundingBox();
-    const summaryBox = await summary.boundingBox();
-    if (!rateBox || !summaryBox) throw new Error("Missing rate or comparison");
-    expect(summaryBox.y).toBeGreaterThanOrEqual(rateBox.y + rateBox.height);
-    expect(summaryBox.x + summaryBox.width).toBeCloseTo(rateBox.x + rateBox.width, 0);
-    await expect(summary).toHaveCSS("text-align", "right");
+    await expect(summary).toHaveCSS("text-align", "center");
     expect(await reviewTop()).toBe(before);
     dexPending.resolve(undefined);
     await expect(refreshDex).toBeEnabled();
@@ -546,7 +662,7 @@ test("uses gas to rank the working DEX routes against Coinbase", async ({ page, 
   await expect(connectForGas).toBeVisible();
   await page.keyboard.press("Escape");
   const connect = dex.getByRole("button", { name: "Connect wallet for gas estimates" });
-  await expect(connect).toHaveText("Connect wallet");
+  await expect(connect).toHaveText("Connect wallet for gas");
   if (isMobile) await connect.tap();
   else await connect.press("Enter");
   const picker = page.getByRole("dialog", { name: "Select wallet provider" });
@@ -675,7 +791,7 @@ test("ages both prices and only updates them on request", async ({ page }) => {
   const start = new Date("2026-01-01T00:00:00Z");
   await page.clock.install({ time: start });
   await page.clock.pauseAt(start.getTime() + 60_000);
-  await fixture(page);
+  await fixture(page, priceUsdt);
   await mockCoinbase(page);
   let quoteRequests = 0;
   let estimateRequests = 0;
@@ -689,24 +805,21 @@ test("ages both prices and only updates them on request", async ({ page }) => {
   await page.clock.runFor(1_000);
   const panel = page.getByRole("region", { name: "Coinbase Advanced estimate" });
   const refresh = panel.getByRole("button", { name: "Refresh estimate" });
-  const timer = panel.getByRole("timer", { name: "Coinbase estimate age" });
+  const timer = refresh.getByRole("timer", { name: "Coinbase estimate age" });
   const dex = page.getByRole("region", { name: "DEX router quotes" });
   const dexRefresh = dex.locator("header").getByRole("button", { name: "Refresh DEX quotes" });
-  const dexTimer = dex.getByRole("timer", { name: "DEX quote age" });
-  const dexLead = dex.getByText("0.03% more value vs 0x", { exact: true });
+  const dexTimer = dexRefresh.getByRole("timer", { name: "DEX quote age" });
+  const dexLead = dex.getByText("0.03% ($0.03) more value vs 0x", { exact: true });
   const rates = panel.getByRole("group", { name: "Coinbase average trade price" });
   await expect(rates).toContainText("1 USDC = 0.991 USDT");
   await expect(dexLead).toBeVisible();
   await expect(timer).toHaveText("0s ago");
   await expect(dexTimer).toHaveText("0s ago");
-  const refreshIcon = refresh.locator("svg path");
-  const iconPath = await refreshIcon.getAttribute("d");
-  expect(iconPath).toBeTruthy();
-  await expect(dexRefresh.locator("svg path")).toHaveAttribute("d", iconPath ?? "");
-  await expect(
-    panel.locator("header").getByRole("button", { name: "Refresh estimate" })
-  ).toBeVisible();
-  await expect(refresh).toHaveText("");
+  for (const button of [refresh, dexRefresh]) {
+    await expect(button).toHaveText("0s ago");
+    await expect(button.locator("svg")).toHaveCount(0);
+    expect(await button.innerText()).toBe("0s\nago");
+  }
   const positions = () =>
     Promise.all(
       [

@@ -1,4 +1,4 @@
-import { test, expect, type Locator } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { fixture } from "./fixtures.js";
 import { deferred, FROM, TO } from "../packages/frontend/src/__tests__/quote-fixture.js";
 
@@ -50,8 +50,21 @@ test("contains focused inputs in the trade form, dropdown, and settings", async 
   await fixture(page);
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=1`);
 
-  await expectFocusWithin(page.locator("#sell-amount"), ".amount-group");
-  await expectFocusWithin(page.locator("#receive-amount"), ".amount-group");
+  const checkInset = async (field: Locator) => {
+    const gap = await field.evaluate((input) => {
+      const panel = input.closest(".amount-group");
+      if (!panel) throw new Error("Missing amount panel");
+      const style = getComputedStyle(panel);
+      const inset = parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth);
+      return input.getBoundingClientRect().left - panel.getBoundingClientRect().left - inset;
+    });
+    expect(gap).toBeCloseTo(0, 0);
+    await expectFocusWithin(field, ".amount-group");
+  };
+  await checkInset(page.locator("#sell-amount"));
+  await page.getByRole("button", { name: "Exact Output" }).click();
+  await checkInset(page.locator("#receive-amount"));
+  await page.getByRole("button", { name: "Exact Input" }).click();
   for (const name of ["From token", "To token"]) {
     await expectFocusWithin(
       page.getByRole("combobox", { name }),
@@ -185,7 +198,9 @@ test("keeps the Flashprofits list status below its toggle during a failed refres
 });
 
 for (const mode of ["exactIn", "exactOut"] as const) {
-  test(`shows loading in the computed ${mode} amount after an edit`, async ({ page }) => {
+  test(`shows loading in the venue for the computed ${mode} amount after an edit`, async ({
+    page,
+  }) => {
     const nextQuote = deferred<boolean>();
     await fixture(page, async ({ quotes }) => {
       const isEditedAmount = quotes[0]?.amount === "200";
@@ -205,24 +220,26 @@ for (const mode of ["exactIn", "exactOut"] as const) {
     const sell = page.locator("#sell-amount");
     const receive = page.locator("#receive-amount");
     const exact = mode === "exactIn" ? sell : receive;
-    const computed = mode === "exactIn" ? receive : sell;
+    const computed = page.locator(".venue-card .amounts > strong");
     const swap = page.getByRole("button", { name: "Swap tokens" });
-    await expect(computed).toHaveValue("99");
-    const positions = () =>
-      Promise.all([sell.boundingBox(), receive.boundingBox(), swap.boundingBox()]);
+    await expect(computed).toContainText("99");
+    await expect(page.locator(".amount-group input.amount-input")).toHaveCount(1);
+    const positions = () => Promise.all([exact.boundingBox(), swap.boundingBox()]);
     const before = await positions();
 
     try {
       await exact.fill("200");
-      await expect(computed).toHaveValue("");
-      await expect(computed).toHaveAttribute("placeholder", "Loading…");
+      await expect(computed).toHaveCount(0);
+      await expect(page.getByRole("status", { name: "Quote loading status" })).toContainText(
+        "Refreshing"
+      );
       await expect(exact).toHaveValue("200");
       expect(await positions()).toEqual(before);
     } finally {
       nextQuote.resolve(true);
     }
 
-    await expect(computed).toHaveValue("198");
+    await expect(computed).toContainText("198");
     expect(await positions()).toEqual(before);
   });
 }
@@ -248,8 +265,8 @@ test("automatically compares a new CRV selection and shows loading", async ({ pa
   );
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
   const sell = page.locator("#sell-amount");
-  const buy = page.locator("#receive-amount");
-  await expect(buy).toHaveValue("99.95");
+  const buy = page.locator(".venue-card .amounts > strong");
+  await expect(buy).toHaveText("99.98 USDT");
   const positions = () =>
     page.locator("#sell-amount, #receive-amount, .swap-tokens").evaluateAll((elements) =>
       elements.map((element) => {
@@ -261,20 +278,18 @@ test("automatically compares a new CRV selection and shows loading", async ({ pa
 
   try {
     await page.getByRole("combobox", { name: "To token" }).fill("CRV");
-    await expect(buy).toHaveAttribute("placeholder", "—");
+    await expect(buy).toHaveCount(0);
     const option = page.getByRole("option").filter({ hasText: CRV });
     if (isMobile) await option.tap();
     else await option.click();
-    await expect(buy).toHaveAccessibleName("YOU RECEIVE CRV");
-    await expect(buy).toHaveValue("");
-    await expect(buy).toHaveAttribute("placeholder", "Loading…");
+    await expect(buy).toHaveCount(0);
     await expect(sell).toHaveValue("100");
     expect(await positions()).toEqual(before);
   } finally {
     quoteReady.resolve(true);
   }
 
-  await expect(buy).toHaveValue("234.56");
+  await expect(buy).toHaveText("234.56 CRV");
   expect(await positions()).toEqual(before);
 });
 
@@ -288,8 +303,13 @@ test("uses the DEX block timestamp and falls back to the request time", async ({
     if (!blockAvailable) await release.promise;
     for (const quote of quotes) {
       // The higher-priced Curve route has an older pricing block than 0x.
-      if (!blockAvailable) quote.quote_block = undefined;
-      else
+      if (!blockAvailable) {
+        quote.quote_block = undefined;
+        if (quote.provider === "0x") {
+          quote.output_amount = "101";
+          quote.output_amount_raw = "101000000";
+        }
+      } else
         quote.quote_block = {
           number: quote.provider === "curve" ? "123" : "124",
           timestamp: Math.floor(start.getTime() / 1000) + (quote.provider === "curve" ? 45 : 60),
@@ -305,6 +325,23 @@ test("uses the DEX block timestamp and falls back to the request time", async ({
   const timer = dex.getByRole("timer", { name: "DEX quote age" });
   const refresh = dex.getByRole("button", { name: "Refresh DEX quotes" });
   await expect(timer).toHaveText(/^1[56]s ago$/);
+  const heading = dex.getByRole("heading");
+  await expect(heading).toContainText("curve");
+  await page.locator("details.provider-list summary").click();
+  await page.getByRole("button", { name: "Select 0x" }).click();
+  await expect(heading).toHaveText("0x");
+  await expect(timer).toHaveText(/^[01]s ago$/);
+  await expect(dex.locator(".amounts > strong")).toHaveText("99.95 USDT");
+  await expect(dex.getByRole("button", { name: "Copy buy amount" })).toBeEnabled();
+  await expect(
+    page.getByRole("article", { name: "curve" }).locator(".provider-amounts")
+  ).toContainText("99.98 USDT");
+  await expect(page.getByRole("article", { name: "0x" }).locator(".provider-amounts")).toHaveCount(
+    0
+  );
+  await dex.getByRole("button", { name: "About DEX prices" }).click();
+  await expect(dex.getByText("Quote age uses pricing block 124.")).toBeVisible();
+  await page.keyboard.press("Escape");
   await refresh.click();
   await expect(refresh).toBeEnabled();
   await expect(timer).toHaveText(/^1[56]s ago$/);
@@ -314,20 +351,48 @@ test("uses the DEX block timestamp and falls back to the request time", async ({
     const requested = page.waitForRequest((request) => request.url().includes("/api/quote?"));
     await refresh.click();
     await requested;
+    await expect(heading).toContainText("curve");
     await page.clock.runFor(7_000);
   } finally {
     release.resolve(true);
   }
   await expect(refresh).toBeEnabled();
   await expect(timer).toHaveText("7s ago");
+  await expect(heading).toContainText("0x");
   await dex.getByRole("button", { name: "About DEX prices" }).press("Enter");
   await expect(dex.getByText(/Quote age uses the request time/)).toBeVisible();
 });
+
+async function expectRightAlignedIcons(page: Page, rightEdge: number) {
+  const actions = page.locator(".header-actions > :is(button, a)");
+  await expect(actions).toHaveCount(3);
+  for (const action of await actions.all()) {
+    const offset = await action.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(button);
+      const icon =
+        button.querySelector("svg")?.getBoundingClientRect() ?? text.getBoundingClientRect();
+      return icon.x + icon.width / 2 - box.x - box.width / 2;
+    });
+    expect(offset).toBeCloseTo(0, 0);
+  }
+  for (const icon of [
+    page.locator(".settings-btn"),
+    page.locator(".chain-button .disclosure-chevron"),
+    page.locator(".amount-group .amount-copy svg"),
+  ]) {
+    const bounds = await icon.boundingBox();
+    if (!bounds) throw new Error("Missing right-aligned icon");
+    expect(rightEdge - bounds.x - bounds.width / 2).toBeCloseTo(23, 0);
+  }
+}
 
 test("keeps precise input and output together through metadata and quote loading", async ({
   page,
   context,
   browserName,
+  hasTouch,
 }, info) => {
   if (browserName === "chromium") {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -377,16 +442,16 @@ test("keeps precise input and output together through metadata and quote loading
   });
   await page.goto(`/?chainId=1&from=${CRV}&to=${CRVUSD}&amount=${amount}&slippageBps=3`);
   const sell = page.locator("#sell-amount");
-  const receive = page.locator("#receive-amount");
+  const receive = page.locator(".venue-card .amounts > strong");
   const copySell = page.getByRole("button", { name: "Copy sell amount" });
   const copyBuy = page.getByRole("button", { name: "Copy buy amount" });
   await expect(sell).toHaveValue(amount);
   await expect(copySell).toBeEnabled();
-  await expect(copyBuy).toBeDisabled();
+  await expect(copyBuy).toHaveCount(0);
   const positions = () =>
     page
       .locator(
-        ".amount-fields, .trade-options button, .amount-group, .swap-tokens, .swap-actions button, .amount-copy"
+        ".amount-fields, .trade-options button, .amount-group, .swap-tokens, .swap-actions button, .amount-group .amount-copy"
       )
       .evaluateAll((elements) =>
         elements.map((element) => {
@@ -395,15 +460,15 @@ test("keeps precise input and output together through metadata and quote loading
         })
       );
   const before = await positions();
-  await expect(receive).toHaveAttribute("placeholder", "Loading…", { timeout: 2_000 });
+  await expect(receive).toHaveCount(0);
   metadata.resolve(true);
-  await expect(receive).toHaveAttribute("placeholder", "Loading…");
-  await expect(receive).toHaveValue("");
-  await expect(copyBuy).toBeDisabled();
+  await expect(page.getByRole("status", { name: "Quote loading status" })).toContainText("Loading");
+  await expect(receive).toHaveCount(0);
+  await expect(copyBuy).toHaveCount(0);
   await expect(sell).toHaveValue(amount);
   expect(await positions()).toEqual(before);
   quote.resolve(true);
-  await expect(receive).toHaveValue(output);
+  await expect(receive).toHaveText(`${output} ${buySymbol}`);
   expect(await positions()).toEqual(before);
   const sellPanel = page.locator(".amount-group").nth(0);
   const buyPanel = page.locator(".amount-group").nth(1);
@@ -415,32 +480,80 @@ test("keeps precise input and output together through metadata and quote loading
   expect(sellBox.x).toBe(buyBox.x);
   expect(sellBox.width).toBe(buyBox.width);
   const seam = (sellBox.y + sellBox.height + buyBox.y) / 2;
-  expect(buyBox.y - sellBox.y - sellBox.height).toBeLessThanOrEqual(4);
+  expect(buyBox.y - sellBox.y - sellBox.height).toBeCloseTo(8, 0);
   expect(swapBox.y + swapBox.height / 2).toBeCloseTo(seam, 0);
   expect(swapBox.x + swapBox.width / 2).toBeCloseTo(sellBox.x + sellBox.width / 2, 0);
   expect(swapBox.width).toBeGreaterThanOrEqual(44);
   expect(swapBox.height).toBeGreaterThanOrEqual(44);
+  const arrows = swap.locator("span");
+  await expect(arrows).toHaveCSS("border-style", "solid");
+  await expect(arrows).toHaveCSS("border-width", "1px");
+  const icon = await arrows.boundingBox();
+  if (!icon) throw new Error("Missing switch icon");
+  const symbolTop = await buyPanel.locator(".selected-symbol").evaluate((symbol) => {
+    const text = document.createRange();
+    text.selectNodeContents(symbol);
+    return text.getBoundingClientRect().top;
+  });
+  expect(symbolTop).toBeGreaterThanOrEqual(icon.y + icon.height);
   const sellInput = await sell.boundingBox();
   const buyPicker = await buyPanel.getByRole("combobox", { name: "To token" }).boundingBox();
   if (!sellInput || !buyPicker) throw new Error("Missing controls beside the switch");
-  expect(sellInput.y + sellInput.height).toBeLessThanOrEqual(swapBox.y);
-  expect(swapBox.y + swapBox.height).toBeLessThanOrEqual(buyPicker.y);
+  expect(sellInput.y + sellInput.height).toBeCloseTo(sellBox.y + sellBox.height - 9, 0);
+  expect(buyPicker.y).toBeCloseTo(buyBox.y + 9, 0);
+  const routeInfo = page.getByRole("button", { name: "About DEX prices" });
+  await expect(routeInfo).toBeVisible();
+  const rightEdge = sellBox.x + sellBox.width;
+  await expectRightAlignedIcons(page, rightEdge);
   for (const [panel, side, symbol] of [
     [sellPanel, "From", sellSymbol],
     [buyPanel, "To", buySymbol],
   ] as const) {
-    const value = await panel.getByRole("spinbutton").boundingBox();
     const token = await panel.getByRole("combobox", { name: `${side} token` }).boundingBox();
-    if (!value || !token) throw new Error("Missing amount or token picker");
-    expect(value.y).toBeGreaterThanOrEqual(token.y + token.height);
-    expect(value.width).toBeGreaterThan(token.width);
-    expect(value.height).toBeGreaterThanOrEqual(44);
+    if (!token) throw new Error("Missing token picker");
+    if (side === "From") {
+      const value = await panel.getByRole("spinbutton").boundingBox();
+      if (!value) throw new Error("Missing amount");
+      expect(value.y).toBeGreaterThanOrEqual(token.y + token.height);
+      expect(value.width).toBeGreaterThan(token.width);
+      const textStart = await panel
+        .getByRole("spinbutton")
+        .evaluate(
+          (input) =>
+            input.getBoundingClientRect().left + parseFloat(getComputedStyle(input).paddingLeft)
+        );
+      const labelBounds = await panel.locator(".amount-label").boundingBox();
+      if (!labelBounds) throw new Error("Missing amount label");
+      expect(textStart).toBeCloseTo(labelBounds.x, 0);
+      expect(value.height).toBeGreaterThanOrEqual(44);
+    } else {
+      await expect(panel.getByRole("spinbutton")).toHaveCount(0);
+    }
     expect(token.height).toBeGreaterThanOrEqual(44);
+    const info = await panel
+      .getByRole("button", { name: `${side === "From" ? "Sell" : "Buy"} token details` })
+      .boundingBox();
+    const copy = await (side === "From" ? copySell : copyBuy).boundingBox();
+    const chevron = await panel.locator(".disclosure-chevron").boundingBox();
+    if (!info || !copy || !chevron) throw new Error("Missing token icons");
+    expect(rightEdge - info.x - info.width).toBeCloseTo(1, 0);
+    if (side === "From") expect(copy.x).toBeCloseTo(info.x, 0);
+    expect(chevron.y + chevron.height / 2).toBeCloseTo(info.y + info.height / 2, 0);
+    const infoIcon = await panel.locator(".info-trigger span").boundingBox();
+    const copyIcon = await (side === "From" ? copySell : copyBuy).locator("svg").boundingBox();
+    if (!infoIcon || !copyIcon) throw new Error("Missing token icons");
+    if (side === "From")
+      expect(copyIcon.x + copyIcon.width / 2).toBeCloseTo(infoIcon.x + infoIcon.width / 2, 0);
+    expect(chevron.x + chevron.width / 2).toBeCloseTo(infoIcon.x + infoIcon.width / 2 - 48, 0);
     const label = panel.locator(".selected-symbol");
     await expect(label).toHaveText(symbol);
-    expect(await label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
-      true
-    );
+    expect(
+      await label.evaluate((element) => {
+        const text = document.createRange();
+        text.selectNodeContents(element);
+        return element.scrollWidth <= element.clientWidth && text.getClientRects().length <= 2;
+      })
+    ).toBe(true);
   }
   const connect = page.getByRole("button", { name: "Connect wallet", exact: true });
   await expect(connect).toBeInViewport({ ratio: 1 });
@@ -475,7 +588,33 @@ test("keeps precise input and output together through metadata and quote loading
   await expect(page.getByRole("group", { name: "Exchange rate", exact: true })).toHaveCount(0);
   expect(await positions()).toEqual(before);
   const dex = page.getByRole("region", { name: "DEX router quotes" });
-  const slippage = dex.getByRole("button", { name: "Edit slippage" });
+  const slippage = page.getByRole("button", { name: "Edit slippage" });
+  await expect(slippage).toHaveText("0.03%");
+  await expect(slippage).toHaveAccessibleName("Edit slippage, 0.03%");
+  const settings = page.locator(".slippage-presets");
+  await expect(settings.locator("> span:first-child")).toHaveText("Max slippage");
+  await expect(dex.getByRole("button", { name: "Edit slippage" })).toHaveCount(0);
+  const row = await settings.boundingBox();
+  const button = await slippage.boundingBox();
+  const actions = await page.locator(".swap-actions").boundingBox();
+  if (!row || !button || !actions) throw new Error("Missing slippage or swap actions");
+  expect(row.height).toBe(52);
+  expect(button.height).toBe(44);
+  expect(button.width).toBeGreaterThanOrEqual(44);
+  expect(button.width).toBeLessThan(row.width / 2);
+  expect(button.y - row.y).toBeCloseTo(4, 0);
+  expect(row.y + row.height - button.y - button.height).toBeCloseTo(4, 0);
+  expect(row.x + row.width - button.x - button.width).toBeCloseTo(4, 0);
+  expect(row.x).toBeCloseTo(actions.x, 0);
+  expect(row.width).toBeCloseTo(actions.width, 0);
+  await expect(slippage).toHaveCSS("font-size", "13px");
+  expect(actions.y - row.y - row.height).toBeCloseTo(8, 0);
+  if (hasTouch) {
+    await slippage.tap();
+    await expect(slippage).toHaveAttribute("aria-expanded", "true");
+    await slippage.tap();
+    await expect(slippage).toHaveAttribute("aria-expanded", "false");
+  }
   await slippage.focus();
   await page.keyboard.press("Enter");
   await expect(
@@ -487,31 +626,29 @@ test("keeps precise input and output together through metadata and quote loading
   await expect(
     page.getByRole("spinbutton", { name: "Custom slippage in basis points" })
   ).toBeHidden();
-  const slippageField = dex.locator(".slippage-field");
-  await expect(slippageField.getByRole("term")).toHaveText("Slippage");
-  await expect(slippageField.getByRole("definition")).toHaveText("0.03%");
-  await expect(dex.locator(".amounts + .slippage-field")).toBeVisible();
-  for (const [index, value, symbol] of [
-    [0, amount, sellSymbol],
-    [1, output, buySymbol],
-  ] as const) {
-    const total = dex.locator(".amounts strong").nth(index);
-    await expect(total).toHaveText(`${value} ${symbol}`);
-    expect(await total.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
-      true
-    );
-  }
+  const total = dex.locator(".amounts > strong");
+  await expect(total.locator("span").first()).toHaveText(output);
+  await expect(total).toHaveText(`${output} ${buySymbol}`);
+  await expect(dex).not.toContainText(amount);
+  expect(await total.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   const rates = dex.getByRole("group", { name: "DEX average trade price" });
   await expect(rates).toContainText(`1 ${sellSymbol} = 0.349453 ${buySymbol}`);
   await expect(rates).toContainText(`1 ${buySymbol} = 2.86161 ${sellSymbol}`);
-  const route = page.getByRole("region", { name: "Selected DEX route" });
+  const route = dex.getByRole("region", { name: "Selected DEX route" });
   await expect(route).toBeVisible();
   await expect(route.getByRole("heading", { name: "Selected DEX route" })).toHaveCount(0);
   await expect(route.getByText(output, { exact: true })).toHaveCount(0);
   await expect(route.getByRole("group", { name: /trade price/ })).toHaveCount(0);
   const totalsBox = await dex.locator(".amounts").boundingBox();
+  if (!totalsBox) throw new Error("Missing DEX summary");
+  const cardBox = await dex.boundingBox();
+  if (!cardBox) throw new Error("Missing DEX card");
+  expect(totalsBox.x + totalsBox.width / 2).toBeCloseTo(cardBox.x + cardBox.width / 2, 0);
+  const copyIcon = await copyBuy.locator("svg").boundingBox();
+  if (!copyIcon) throw new Error("Missing quote copy icon");
+  expect(totalsBox.x + totalsBox.width - copyIcon.x - copyIcon.width / 2).toBeCloseTo(22, 0);
   const ratesBox = await rates.boundingBox();
-  if (!totalsBox || !ratesBox) throw new Error("Quote totals and rates must be visible");
+  if (!ratesBox) throw new Error("Quote totals and rates must be visible");
   expect(ratesBox.y).toBeGreaterThanOrEqual(totalsBox.y + totalsBox.height);
   const next = deferred<boolean>();
   await page.route("**/api/quote?**", async (route) => {
@@ -523,8 +660,7 @@ test("keeps precise input and output together through metadata and quote loading
       .getByRole("button", { name: "About DEX prices" })
       .or(dex.getByRole("button", { name: "Refresh DEX quotes" }))
       .or(slippage)
-      .or(slippageField)
-      .or(dex.getByRole("link", { name: "Review DEX route ↓" }))
+      .or(dex.getByRole("button", { name: "Review DEX route" }))
       .evaluateAll((elements) =>
         elements.map((element) => {
           const rect = element.getBoundingClientRect();
@@ -532,7 +668,7 @@ test("keeps precise input and output together through metadata and quote loading
         })
       );
   const controlsBeforeRefresh = await dexControls();
-  expect(controlsBeforeRefresh).toHaveLength(5);
+  expect(controlsBeforeRefresh).toHaveLength(4);
   const refresh = dex.getByRole("button", { name: "Refresh DEX quotes" });
   const status = dex.getByRole("status", { name: "Quote loading status" });
   const timer = dex.getByRole("timer", { name: "DEX quote age" });
@@ -540,7 +676,7 @@ test("keeps precise input and output together through metadata and quote loading
   await expect(status).toHaveText("Refreshing…");
   await expect(refresh).toBeDisabled();
   await expect(timer).toHaveText(/^\d+s ago$/);
-  await expect(receive).toHaveValue(output);
+  await expect(receive).toHaveText(`${output} ${buySymbol}`);
   await expect(rates).toContainText(`1 ${sellSymbol} = 0.349453 ${buySymbol}`);
   await expect(rates).toContainText(`1 ${buySymbol} = 2.86161 ${sellSymbol}`);
   expect(await positions()).toEqual(before);

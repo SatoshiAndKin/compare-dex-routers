@@ -12,31 +12,46 @@ function formatUsdGap(difference: bigint, unit: bigint, usdPerUnit: string | nul
   return difference > 0n && mills === 0n ? "<$0.01" : formatUsd(formatUnits(mills, 3));
 }
 
+export function formatQuoteGap(
+  amount: bigint,
+  baseline: bigint,
+  usd: {
+    tradeValue: string | null;
+    tradeAmount?: bigint;
+    rate?: QuoteResponse["gas_adjusted_rate"];
+    nativePrice?: string;
+  }
+): string {
+  const difference = amount - baseline;
+  const unit = usd.rate
+    ? 10n ** BigInt(usd.rate.native_decimals + usd.rate.token_decimals)
+    : (usd.tradeAmount ?? baseline);
+  const price = usd.rate ? (usd.nativePrice ?? null) : usd.tradeValue;
+  const dollars = formatUsdGap(difference < 0n ? -difference : difference, unit, price);
+  if (baseline === 0n) return dollars ?? "Ranked";
+  return formatPriceDifference(amount, baseline) + (dollars ? ` (${dollars})` : "");
+}
+
 type RankedQuote = { quote: Quote; value: bigint };
 
 function gapLabel(
   candidate: RankedQuote,
   leader: RankedQuote,
   second: RankedQuote | undefined,
-  nativeUsd: { unit: bigint; price: string | null } | undefined
+  rate: QuoteResponse["gas_adjusted_rate"],
+  nativePrice: string | undefined
 ): string {
   if (!second) return "Only route";
   const first = candidate === leader;
   const reference = first ? second : leader;
-  const delta = candidate.value - reference.value;
-  const dollarGap = formatUsdGap(
-    delta < 0n ? -delta : delta,
-    nativeUsd?.unit ?? reference.value,
-    nativeUsd ? nativeUsd.price : reference.quote.trade_value_usd
-  );
-  const money = dollarGap ? ` (${dollarGap})` : "";
+  const gap = formatQuoteGap(candidate.value, reference.value, {
+    tradeValue: reference.quote.trade_value_usd,
+    rate,
+    nativePrice,
+  });
   if (candidate.value === leader.value && leader.value === second.value)
-    return `0%${money} · Tied for first`;
+    return `${gap} · Tied for first`;
   const direction = first ? "ahead of" : "behind";
-  const gap =
-    reference.value === 0n
-      ? (dollarGap ?? "Ranked")
-      : `${formatPriceDifference(candidate.value, reference.value)}${money}`;
   return `${gap} ${direction} ${reference.quote.provider}`;
 }
 
@@ -57,12 +72,6 @@ export function rankProviderQuotes(
       simulated && group.every((quote) => quote.gas_cost_native !== null) ? rate : undefined;
     const nativePerToken = BigInt(conversion?.native_raw_per_token ?? "1");
     const tokenUnit = 10n ** BigInt(conversion?.token_decimals ?? 0);
-    const nativeUsd = conversion
-      ? {
-          unit: 10n ** BigInt(conversion.native_decimals) * tokenUnit,
-          price: nativePriceUsd ?? null,
-        }
-      : undefined;
     const ranked = group
       .map((quote) => {
         const raw = BigInt(exactOut ? quote.input_amount_raw : quote.output_amount_raw);
@@ -81,7 +90,10 @@ export function rankProviderQuotes(
     bestProvider ??= leader.quote.provider;
     groups.push({ simulated, quotes: simulated ? ranked.map(({ quote }) => quote) : group });
     for (const candidate of ranked) {
-      labels.set(candidate.quote.provider, gapLabel(candidate, leader, second, nativeUsd));
+      labels.set(
+        candidate.quote.provider,
+        gapLabel(candidate, leader, second, conversion, nativePriceUsd)
+      );
     }
   }
   return { bestProvider, groups, labels };

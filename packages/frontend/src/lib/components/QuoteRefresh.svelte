@@ -6,7 +6,6 @@
     updatedAt,
     now,
     disabled = false,
-    compactAge = false,
     form,
     onRefresh,
   }: {
@@ -16,13 +15,13 @@
     updatedAt: number | null;
     now: number;
     disabled?: boolean;
-    compactAge?: boolean;
     form?: string;
     onRefresh?: () => void;
   } = $props();
 
+  const timerId = $props.id();
   const age = $derived.by(() => {
-    if (updatedAt === null) return "—";
+    if (updatedAt === null || !Number.isFinite(updatedAt)) return null;
     const seconds = Math.max(0, Math.floor((now - updatedAt) / 1000));
     if (seconds < 60) return `${seconds}s`;
     const minutes = Math.floor(seconds / 60);
@@ -32,9 +31,11 @@
 </script>
 
 <button
+  class="trade-button"
   type={form ? "submit" : "button"}
   {form}
   aria-label={label}
+  aria-describedby={age === null ? undefined : timerId}
   title={label}
   aria-disabled={loading || disabled}
   onclick={(event) => {
@@ -42,23 +43,26 @@
     else onRefresh?.();
   }}
 >
-  <svg
-    width="20"
-    height="20"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="2"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M20 4v5h-5m5 0a8 8 0 1 0 0 6" />
-  </svg>
+  {#if age === null}
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M20 4v5h-5m5 0a8 8 0 1 0 0 6" />
+    </svg>
+  {:else}
+    <span id={timerId} class="quote-age" role="timer" aria-label={timerLabel}>
+      <span>{age}</span><span>{" ago"}</span>
+    </span>
+  {/if}
 </button>
-<span class="quote-age" role="timer" aria-label={timerLabel}>
-  {age}{#if updatedAt !== null}<span class={{ compactAge }}>{" ago"}</span>{/if}
-</span>
 
 <style>
   button {
@@ -68,28 +72,21 @@
     width: 44px;
     height: 44px;
     padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--text-muted);
-  }
-  button:hover {
-    background: var(--bg-hover);
   }
   button[aria-disabled="true"] {
     opacity: 0.5;
     cursor: default;
   }
   .quote-age {
-    grid-area: age;
-    align-self: start;
-    color: var(--text-muted);
-    min-width: 9ch;
-    font: 0.6875rem monospace;
-    white-space: nowrap;
+    display: grid;
+    width: 100%;
+    font: 500 0.75rem/1.2 system-ui;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    text-transform: none;
+    letter-spacing: normal;
   }
-  @container (max-width: 19rem) {
-    .compactAge {
-      display: none;
-    }
+  .quote-age > span:first-child {
+    font-weight: 650;
   }
 </style>

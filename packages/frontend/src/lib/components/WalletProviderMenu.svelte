@@ -162,7 +162,12 @@
     >
       <div class="modal-header">
         <h2 class="modal-title">Connect Wallet</h2>
-        <button type="button" class="close-btn" onclick={closeMenu} aria-label="Close wallet menu">
+        <button
+          type="button"
+          class="close-btn icon-button"
+          onclick={closeMenu}
+          aria-label="Close wallet menu"
+        >
           ×
         </button>
       </div>
@@ -301,7 +306,6 @@
 
   .close-btn {
     background: none;
-    border: none;
     font-size: 1.5rem;
     cursor: pointer;
     padding: 0.1rem 0.4rem;
@@ -332,7 +336,7 @@
     width: 100%;
     padding: 0.75rem 1rem;
     background: var(--bg-secondary, #f5f5f5);
-    border: 1px solid var(--border-light, #ddd);
+    border: var(--control-border);
     cursor: pointer;
     text-align: left;
     font-size: 1rem;

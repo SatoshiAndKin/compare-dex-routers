@@ -167,7 +167,7 @@ A Svelte 5 SPA built with Vite. In production it is served as static files by ng
 | `SlippagePresets.svelte`        | Slippage tolerance selector                               |
 | `QuoteResults.svelte`           | Container for quote comparison results                    |
 | `QuoteCard.svelte`              | Individual quote summary card                             |
-| `QuoteDetails.svelte`           | Expanded quote details (gas, calldata, approvals)         |
+| `QuoteDetails.svelte`           | DEX info popover content (gas, route, explorer links, approvals) |
 | `WalletButton.svelte`           | Wallet connect/disconnect button                          |
 | `WalletProviderMenu.svelte`     | Wallet provider selection menu                            |
 | `SwapConfirmationModal.svelte`  | Swap confirmation dialog                                  |
@@ -405,10 +405,17 @@ The DEX age uses the displayed quote's pricing block timestamp. When the provide
 omits its pricing block, the API uses the chain head observed when the comparison
 started. If a block lookup fails, the age uses the time the browser requested
 that quote. The display age is informational.
-The selected DEX route and its wallet controls follow below the comparison.
-Its quoted amounts remain visible in the swap form. Each venue card uses one
-quote to calculate both rate directions.
-The server recommendation continues to select only DEX routes.
+The DEX card shows trade actions for the selected route. A manual selection or
+active wallet workflow sets the displayed router, price, rates, gas and quote age.
+The star stays with the best price. The card compares a lower-ranked choice
+with the best available quote.
+The info button shows the selected route, simulation status, gas costs and
+approval details. It links available token, pool and contract addresses to
+the explorer for the quote chain. The server
+recommends the best quoted DEX price for a preview. With a wallet, it selects
+the best route that passed simulation. The DEX card labels a better unverified
+price separately. A manual selection or active approval can override the default.
+Each venue card uses one quote to calculate both rate directions.
 
 The Coinbase estimate assumes the funds are on the exchange and excludes
 transfer costs. The browser sends the default Coinbase taker fee unless the user
@@ -429,7 +436,7 @@ market pair for search if Coinbase opens without selecting it.
 
 The API compares swap gas with and without an access list for Ethereum
 wallet quotes. The browser shows both costs under **Provider results and
-failures**. The selected route's **Details** shows its gas difference and
+failures**. The DEX info button shows the selected route's gas difference and
 the transaction choice. Swap gas includes the access-list charge.
 Approval and setup gas appear separately.
 

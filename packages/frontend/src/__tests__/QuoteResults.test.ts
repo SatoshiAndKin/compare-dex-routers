@@ -1,7 +1,6 @@
 import { cleanup, render, fireEvent, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import QuoteResults from "../lib/components/QuoteResults.svelte";
-import { formStore } from "../lib/stores/formStore.svelte.js";
 import { comparisonStore as store } from "../lib/stores/comparisonStore.svelte.js";
 import { walletStore } from "../lib/stores/walletStore.svelte.js";
 import { makeQuote, SENDER } from "./quote-fixture.js";
@@ -56,29 +55,13 @@ describe("provider results", () => {
       store.quotes = [makeQuote({ mode })];
       store.isLoading = false;
       await tick();
-      expect(view.container.querySelector(".quote-card")).toHaveTextContent(
+      expect(view.container.querySelector(".quote-results")).toHaveTextContent(
         "Simulation passed. Wallet checks required."
       );
       expect(view.queryByText(/Not simulated/)).toBeNull();
       expect(view.getByRole("button", { name: "Execute swap" })).toBeDisabled();
     }
   );
-  it("keeps DEX slippage editable before a quote request", async () => {
-    const previous = formStore.slippageBps;
-    formStore.slippageBps = 50;
-    try {
-      const view = render(QuoteResults);
-      const dex = within(view.getByRole("region", { name: "DEX router quotes" }));
-      expect(view.queryByRole("region", { name: "Selected DEX route" })).toBeNull();
-      expect(dex.getByText("0.50%")).toBeVisible();
-      await fireEvent.click(dex.getByRole("button", { name: "Edit slippage" }));
-      await fireEvent.click(dex.getByRole("button", { name: /^0\.1%$/ }));
-      expect(dex.getByText("0.10%")).toBeVisible();
-      expect(formStore.slippageBps).toBe(10);
-    } finally {
-      formStore.slippageBps = previous;
-    }
-  });
   it("shows the no-route warning for indicative DEX prices", () => {
     const quote = makeQuote({ simulation_status: "not_run", execution: null });
     vi.spyOn(store, "venuePricesStale", "get").mockReturnValue(false);
@@ -95,9 +78,9 @@ describe("provider results", () => {
     store.recommendation = "0x";
     const view = render(QuoteResults);
     expect(view.queryAllByRole("tab")).toEqual([]);
-    expect(view.getByText("Recommended", { exact: true })).toBeVisible();
+    expect(view.getByRole("button", { name: "About DEX prices and route details" })).toBeVisible();
     expect(view.container.querySelectorAll(".quote-card")).toHaveLength(1);
-    expect(view.container.querySelector(".quote-card")).toHaveTextContent(
+    expect(view.container.querySelector(".quote-results")).toHaveTextContent(
       "Simulation passed. Wallet checks required."
     );
     expect(view.container.querySelector("details.provider-list")?.hasAttribute("open")).toBe(false);
@@ -117,10 +100,8 @@ describe("provider results", () => {
     const view = render(QuoteResults);
     const selectedRoute = view.getByRole("region", { name: "Selected DEX route" });
     expect(
-      within(
-        within(selectedRoute).getByRole("group", { name: "Quote from nordstern" })
-      ).queryByText("nordstern", { exact: true })
-    ).toBeNull();
+      within(selectedRoute).getByRole("group", { name: "Quote from nordstern" })
+    ).not.toHaveTextContent("nordstern");
     const dex = view.getByRole("region", { name: "DEX router quotes" });
     const best = within(dex).getByRole("button", { name: "nordstern: keeps positive slippage" });
     expect(within(dex).getByText("nordstern", { exact: true })).toBeVisible();
@@ -145,7 +126,10 @@ describe("provider results", () => {
     }
     await fireEvent.click(within(list).getByRole("button", { name: "Select curve" }));
     const active = within(selectedRoute).getByRole("group", { name: "Quote from curve" });
-    expect(within(active).getByText("curve", { exact: true })).toBeVisible();
+    expect(within(dex).getByRole("heading")).toHaveTextContent("curve");
+    expect(within(active).queryByText("curve", { exact: true })).toBeNull();
+    expect(dex.querySelector(".amounts")).not.toHaveTextContent("nordstern");
+    expect(dex.querySelector(".amounts .slippage-warning")).toBeNull();
     expect(within(active).queryByRole("button", { name: /positive slippage/ })).toBeNull();
     expect(store.recommendation).toBe("nordstern");
   });
@@ -163,7 +147,7 @@ describe("provider results", () => {
       "aria-pressed",
       "true"
     );
-    expect(view.getByText("Recommended: 0x")).toBeVisible();
+    expect(view.getByRole("button", { name: "Use recommended route" })).toBeVisible();
     await fireEvent.click(view.getByRole("button", { name: "Use recommended route" }));
     expect(store.activeQuote?.provider).toBe("0x");
     expect(store.workflowProvider).toBeNull();
@@ -185,7 +169,7 @@ describe("provider results", () => {
     expect(store.activeQuote?.provider).toBe("0x");
   });
   it.each(["exactIn", "exactOut"] as const)(
-    "uses consistent %s costs on the card, rows and Details",
+    "uses consistent %s costs in the info button and provider rows",
     async (mode) => {
       store.quotes = [
         makeQuote({
@@ -213,14 +197,20 @@ describe("provider results", () => {
           ? "Estimated output value after gas"
           : "Estimated input cost including gas";
       await fireEvent.click(view.getByText(/Provider results and failures/));
-      await fireEvent.click(view.getByRole("button", { name: /Details/ }));
+      await fireEvent.click(
+        view.getByRole("button", { name: "About DEX prices and route details" })
+      );
       expect(view.getAllByText(`${label}:`, { exact: false })).toHaveLength(3);
-      expect(view.getByText(label, { exact: true })).toBeVisible();
-      expect(view.getAllByText("None needed", { exact: false })).toHaveLength(3);
+      expect(
+        within(view.getByRole("region", { name: "DEX router quotes" })).getByText(`${label}:`)
+      ).toBeVisible();
+      expect(view.getAllByText("None needed", { exact: false })).toHaveLength(2);
       for (const quote of store.quotes) {
         const row = view.getByRole("article", { name: quote.provider });
-        expect(row).toHaveTextContent(`${quote.input_amount} ${quote.from_symbol}`);
-        expect(row).toHaveTextContent(`${quote.output_amount} ${quote.to_symbol}`);
+        const fixed = mode === "exactIn" ? quote.input_amount : quote.output_amount;
+        const variable = mode === "exactIn" ? quote.output_amount : quote.input_amount;
+        expect(row.querySelector(".provider-amounts")).not.toHaveTextContent(fixed);
+        expect(row.querySelector(".provider-amounts")).toHaveTextContent(variable);
         expect(row).toHaveTextContent(
           `Simulated ${mode === "exactIn" ? "output" : "input"} value: $1,000.00`
         );
@@ -254,8 +244,10 @@ describe("provider results", () => {
       store.selectProvider("0x");
       const view = render(QuoteResults);
       await fireEvent.click(view.getByText(/Provider results and failures/));
-      await fireEvent.click(view.getByRole("button", { name: /Details/ }));
-      await fireEvent.click(view.getByRole("button", { name: "Selected route details" }));
+      await fireEvent.click(
+        view.getByRole("button", { name: "About DEX prices and route details" })
+      );
+
       expect(view.getByText(/Ranking by raw output amount/)).toBeVisible();
       expect(
         view.queryByText(/Estimated (output value after gas|input cost including gas)/)
@@ -268,10 +260,10 @@ describe("provider results", () => {
         `Estimated gas cost (excluded from ranking): ${["gas", "approval"].includes(data) ? "Unavailable" : "$0.00"}`
       );
       expect(
-        within(view.container.querySelector(".quote-card") as HTMLElement).getAllByText(
-          /excluded from ranking/
-        )
-      ).toHaveLength(2);
+        within(
+          view.container.querySelector(".venue-heading .info-popover") as HTMLElement
+        ).getAllByText(/excluded from ranking/)
+      ).toHaveLength(1);
     }
   );
   it("shows a selected provider's disappearance and its failure without switching", () => {

@@ -5,12 +5,14 @@
     label,
     children,
     icon,
+    iconOnly = true,
     hover = true,
     wide = false,
   }: {
     label: string;
     children: Snippet<[() => void]>;
     icon?: Snippet;
+    iconOnly?: boolean;
     hover?: boolean;
     wide?: boolean;
   } = $props();
@@ -42,6 +44,16 @@
   function choosePosition() {
     above = trigger.getBoundingClientRect().top > window.innerHeight / 2;
   }
+
+  export function show() {
+    trigger.focus();
+    pin();
+  }
+
+  function pin() {
+    choosePosition();
+    pinned = true;
+  }
 </script>
 
 <svelte:window
@@ -68,20 +80,17 @@
 >
   <button
     type="button"
-    class="info-trigger"
+    class={["info-trigger", iconOnly ? "icon-button" : "trade-button"]}
     bind:this={trigger}
     aria-label={label}
     aria-expanded={open}
     aria-controls={id}
     onclick={() => {
       if (pinned) dismiss();
-      else {
-        choosePosition();
-        pinned = true;
-      }
+      else pin();
     }}
   >
-    {#if icon}{@render icon()}{:else}<span aria-hidden="true">i</span>{/if}
+    {#if icon}{@render icon()}{:else}<span class="info-icon" aria-hidden="true">i</span>{/if}
   </button>
   <span class="info-popover" class:above class:wide {id} hidden={!open}>
     {@render children(closeAndFocusTrigger)}
@@ -95,13 +104,14 @@
     vertical-align: middle;
   }
   .info-trigger {
-    display: grid;
-    place-items: center;
     flex: none;
     width: 44px;
     height: 44px;
     padding: 0;
-    border: 0;
+  }
+  .info-trigger.icon-button {
+    display: grid;
+    place-items: center;
     background: transparent;
     color: var(--text-muted);
   }
@@ -110,14 +120,14 @@
     color: var(--text);
     background: var(--bg-hover);
   }
-  .info-trigger span {
+  .info-icon {
     display: grid;
     place-items: center;
-    width: 1rem;
-    height: 1rem;
+    width: 1.25rem;
+    height: 1.25rem;
     border: 1px solid currentColor;
     border-radius: 50%;
-    font: 600 0.75rem/1 system-ui;
+    font: 600 0.875rem/1 system-ui;
     text-transform: none;
     letter-spacing: 0;
   }

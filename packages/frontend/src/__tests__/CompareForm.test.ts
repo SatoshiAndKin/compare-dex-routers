@@ -54,6 +54,18 @@ function comparisons() {
   return get.mock.calls.filter(([path]) => path === "/quote");
 }
 describe("mounted comparison lifecycle", () => {
+  it("lets the user set max slippage before the first quote", async () => {
+    const view = render(CompareForm);
+    const control = view.getByRole("button", { name: "Edit slippage, 0.50%" });
+    expect(control).toHaveTextContent("0.50%");
+    await fireEvent.click(control);
+    await fireEvent.click(view.getByRole("button", { name: "0.1%" }));
+    expect(control).toHaveTextContent("0.10%");
+    expect(control).toHaveAccessibleName("Edit slippage, 0.10%");
+    await tick();
+    expect(comparisons()).toHaveLength(1);
+    expect(comparisons()[0]?.[1]?.params?.query).toMatchObject({ slippageBps: 10 });
+  });
   it.each([
     "slippage",
     "chain",
@@ -286,7 +298,7 @@ describe("direct native conversion", () => {
         const request = configure(chainId, symbol, wrapped, unwrap);
         const view = render(CompareForm);
         await tick(18000);
-        const inputName = unwrap ? `YOU SEND W${symbol}` : `YOU RECEIVE W${symbol}`;
+        const inputName = unwrap ? `YOU RECEIVE ${symbol}` : `YOU SEND ${symbol}`;
         expect((view.getByLabelText(inputName) as HTMLInputElement).value).toBe("1.25");
         const action = unwrap ? "Unwrap" : "Wrap";
         await fireEvent.click(
