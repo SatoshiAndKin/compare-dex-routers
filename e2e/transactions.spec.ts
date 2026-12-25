@@ -73,6 +73,7 @@ test("approval retains its provider through refresh, then cancellation follows t
   const dialog = page.getByRole("dialog", { name: "Confirm Swap" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("heading", { name: "0x", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("timer", { name: "Swap quote age" })).toHaveText(/^\d+s ago$/);
   await expect(dialog.getByRole("group", { name: "Average trade price" })).toContainText(
     "1 USDC = 0.9995 USDT"
   );

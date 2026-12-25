@@ -8,6 +8,7 @@
   import { preferencesStore } from "../stores/preferencesStore.svelte.js";
   import { walletStore } from "../stores/walletStore.svelte.js";
   import { settingsStore } from "../stores/settingsStore.svelte.js";
+  import { quoteAgeTime } from "../quote-age.js";
   import QuoteRates from "./QuoteRates.svelte";
   import { formatQuoteGap } from "../provider-ranking.js";
   import QuoteWalletButton from "./QuoteWalletButton.svelte";
@@ -263,7 +264,7 @@
   const dexRequestTime = $derived(
     quoteForDexAge ? (quoteRequestedAt?.(quoteForDexAge) ?? null) : null
   );
-  const dexAgeTime = $derived(dexBlock ? dexBlock.timestamp * 1000 : dexRequestTime);
+  const dexAgeTime = $derived(quoteAgeTime(quoteForDexAge, dexRequestTime));
   const adjustedDexAmount = $derived(
     gasAdjustedRate && displayedRoute?.gasKnown
       ? formatUnits(

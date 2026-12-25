@@ -370,7 +370,8 @@ for (const action of ["Approve", "Swap"] as const) {
       ? "refreshes all three approved routes and reviews the best route before swap confirmation"
       : "can start approval while a manual wallet quote is refreshing";
   test(testName, async ({ page }) => {
-    await page.clock.install();
+    const start = new Date("2026-01-01T00:00:00Z");
+    await page.clock.install({ time: start });
     const isSwap = action === "Swap";
     const unapprovedSpender = "0x3333333333333333333333333333333333333333";
     let swapRefresh = false;
@@ -379,6 +380,11 @@ for (const action of ["Approve", "Swap"] as const) {
       const [zeroX, curve] = comparison.quotes;
       if (!zeroX?.execution?.approval || !curve?.execution?.approval) return;
       curve.execution.approval.spender = unapprovedSpender;
+      curve.quote_block = {
+        number: "122",
+        source: "reference",
+        timestamp: start.getTime() / 1000 + 1,
+      };
       for (const [provider, spender, amount, raw] of [
         ["kyberswap", "0x4444444444444444444444444444444444444444", "98.73025", "98730250"],
         ["lifi", "0x5555555555555555555555555555555555555555", "97", "97000000"],
@@ -386,6 +392,10 @@ for (const action of ["Approve", "Swap"] as const) {
         comparison.quotes.push({
           ...zeroX,
           provider,
+          quote_block:
+            swapRefresh && provider === "kyberswap"
+              ? { number: "123", source: "provider", timestamp: start.getTime() / 1000 + 113 }
+              : undefined,
           output_amount: swapRefresh ? amount : zeroX.output_amount,
           trade_value_usd: swapRefresh ? amount : zeroX.trade_value_usd,
           output_amount_raw: swapRefresh ? raw : zeroX.output_amount_raw,
@@ -451,6 +461,7 @@ for (const action of ["Approve", "Swap"] as const) {
       await expect(actionButton).toBeEnabled();
     }
     swapRefresh = isSwap;
+    if (isSwap) await page.clock.pauseAt(start.getTime() + 120_000);
     await actionButton.click();
     await requested;
     expect(promptRequested).toBe(false);
@@ -461,12 +472,17 @@ for (const action of ["Approve", "Swap"] as const) {
       const status = dialog.getByRole("status");
       await expect(status).toHaveText("Refreshing approved routes…");
       await expect(confirm).toBeDisabled();
+      const age = dialog.getByRole("timer", { name: "Swap quote age" });
+      await expect(age).toHaveText("1:59 ago");
       expect(checkedSpenders.size).toBe(0);
       const position = await confirm.boundingBox();
       const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
       const cancelPosition = await cancel.boundingBox();
       quote.resolve(true);
       await expect(confirm).toBeEnabled();
+      await expect(age).toHaveText("7s ago");
+      await page.clock.runFor(1000);
+      await expect(age).toHaveText("8s ago");
       await expect(status).toHaveText("Receive 1.25% ($1.25) less than original quote");
       await expect(dialog.locator(".trade-amount").last()).toHaveText("98.73025 USDT");
       await dialog.getByRole("button", { name: "Route and contract addresses" }).click();

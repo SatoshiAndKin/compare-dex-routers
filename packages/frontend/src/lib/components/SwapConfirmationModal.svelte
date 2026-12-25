@@ -1,14 +1,16 @@
 <script lang="ts">
   import { dialogFocus } from "../dialog-focus.js";
+  import { quoteAgeTime } from "../quote-age.js";
   import { formatQuoteGap } from "../provider-ranking.js";
   import { formatUsd } from "../quote-costs.js";
   import InfoPopover from "./InfoPopover.svelte";
+  import QuoteAge from "./QuoteAge.svelte";
   import QuoteContracts from "./QuoteContracts.svelte";
   import QuoteRates from "./QuoteRates.svelte";
   import TokenSymbol from "./TokenSymbol.svelte";
   import { transactionStore } from "../stores/transactionStore.svelte.js";
   import { preferencesStore } from "../stores/preferencesStore.svelte.js";
-  import type { Quote } from "../stores/comparisonStore.svelte.js";
+  import { comparisonStore, type Quote } from "../stores/comparisonStore.svelte.js";
 
   const data = $derived(transactionStore.swapConfirmation);
   const priceCheck = $derived(data?.quote.defillama_price_check);
@@ -56,6 +58,7 @@
 {#if data}
   {const quote = $derived(data.quote)}
   {const exactOut = $derived(quote.mode === "exactOut")}
+  {const ageTime = $derived(quoteAgeTime(quote, comparisonStore.quoteRequestedAt(quote)))}
   {#snippet progress()}
     <p class="quote-progress" role="status">
       {#if data.refreshing}
@@ -97,6 +100,9 @@
 
       <div class="route-header">
         <h3>{data.routerName}</h3>
+        {#if ageTime !== null}
+          <QuoteAge updatedAt={ageTime} label="Swap quote age" />
+        {/if}
         <InfoPopover label="Route and contract addresses" hover={false}>
           <QuoteContracts {quote} />
         </InfoPopover>
@@ -251,6 +257,8 @@
     border: var(--panel-border) solid var(--border-light);
   }
   .route-header h3 {
+    flex: 1;
+    min-width: 0;
     font-size: 1.125rem;
     line-height: 1.2;
   }
