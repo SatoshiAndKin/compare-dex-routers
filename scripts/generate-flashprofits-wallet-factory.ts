@@ -120,7 +120,7 @@ const sharedContracts = specs.map(([key, name, label]) => {
 const [interpreterSpec] = sharedContracts;
 if (!interpreterSpec) throw new Error("AmountFlow interpreter artifact is missing");
 const interpreter = getAddress(interpreterSpec.address);
-const factoryKey = "guarded_amount_flow_factory";
+const factoryKey = "amount_flow_factory";
 const factorySalt = manifestHex(deployments, `${factoryKey}_salt`);
 const factory = {
   interpreter: interpreter.toLowerCase(),
