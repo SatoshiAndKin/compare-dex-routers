@@ -107,9 +107,9 @@ function deployment(
 
 // Guarded wallet quotes may request the new V4 helper on demand.
 const specs = [
-  ["guarded_amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
+  ["amount_flow_executor", "AmountFlowExecutor", "AmountFlow interpreter"],
   ["callback_swap_borrower", "CallbackSwapBorrower", "swap callback contract"],
-  ["guarded_uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
+  ["uniswap_v4_unlock_borrower", "UniswapV4UnlockBorrower", "Uniswap v4 unlock helper"],
 ] as const;
 const sharedContracts = specs.map(([key, name, label]) => {
   const source = `${name}.sol`;
