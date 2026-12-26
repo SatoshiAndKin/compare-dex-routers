@@ -120,13 +120,13 @@ const sharedContracts = specs.map(([key, name, label]) => {
 const [interpreterSpec] = sharedContracts;
 if (!interpreterSpec) throw new Error("AmountFlow interpreter artifact is missing");
 const interpreter = getAddress(interpreterSpec.address);
-const factoryKey = "guarded_wallet_amount_flow_factory";
+const factoryKey = "guarded_amount_flow_factory";
 const factorySalt = manifestHex(deployments, `${factoryKey}_salt`);
 const factory = {
   interpreter: interpreter.toLowerCase(),
   deployer,
   deployerCodeHash,
-  ...deployment("WalletAmountFlow.sol", "WalletAmountFlowFactory", factorySalt, [interpreter], {
+  ...deployment("AmountFlowProxy.sol", "AmountFlowFactory", factorySalt, [interpreter], {
     interpreter,
     // The factory constructor makes one CREATE, at its initial nonce of 1.
     implementation: (address) => getContractAddress({ from: address, nonce: 1n }),
