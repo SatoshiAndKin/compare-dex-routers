@@ -51,10 +51,10 @@ checks the actual wallet and venue balances after submitting the resulting
 transactions. It covers a full V2 overfill, a larger ERC-4626 deposit, a
 positive refund from a capped venue and Exact Output with unused funding.
 The test runs each trade through the owner’s proxy and the same wallet with
-FlashAccount code delegation. The test fixture uses the active FlashAccount
-runtime from Flashprofits revision `e334d2c9eab8af5b04c99a57c81e37b3815de2ef`.
-It checks the runtime hash before installing the code on Anvil. Refresh the
-fixture from the active build when a new delegation becomes the default. Flashprofits tests its live plan encoder
+both FlashAccount delegations. The test installs the verified historical runtime
+from Ethereum and deploys the current account using the API's CREATE2 payload.
+It checks both hashes and verifies `version()` returns `2.0.0` for the current
+delegation. Flashprofits tests its live plan encoder
 in the private backend's required validation suite.
 
 ## Local fork trades

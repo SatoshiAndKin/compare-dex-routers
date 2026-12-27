@@ -130,12 +130,18 @@ The next connected quote refreshes an expired entry. Use **Refresh Flashprofits
 contracts** in Settings to update the shared cache immediately and clear old
 quotes in that browser. A failed refresh preserves the original expiration.
 Check the endpoint and a wallet quote after a Flashprofits release.
+The first `flashAccounts` entry is the upgrade target. CDR selects the wallet's
+verified delegation by address and uses its execution format. To add a version
+with an existing format, publish the new entry first and retain the older ones.
+The Settings upgrade flow checks the target code and asks the user to change
+the delegation in their wallet. A fresh check confirms the change.
 
 Each interpreter address is a factory constructor argument. If the address
 or factory bytecode changes, mine a new salt with Salty and update the
-Flashprofits deployment manifest. The factory requires at least seven zero
-bytes anywhere in the address. Rehearse wallet setup on a fork and verify
-the factory runtime before publishing the update.
+Flashprofits deployment manifest. The API validates the salt, predicted
+address and zero-byte count against the manifest. Development permits any
+score, including zero. Restore the seven-zero-byte minimum before deployment.
+Rehearse wallet setup on a fork and verify the factory runtime before publishing.
 
 Use the [private Tailscale origin](../../TAILSCALE.md) for deployment health
 checks. The public entry point is `https://swap.satoshiandkin.com/`.

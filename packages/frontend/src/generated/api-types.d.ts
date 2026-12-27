@@ -92,6 +92,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/flashprofits/flash-accounts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Ethereum FlashAccount implementations, current first */
+    get: operations["getFlashAccounts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/flashprofits/wallet-contracts/refresh": {
     parameters: {
       query?: never;
@@ -823,6 +840,43 @@ export interface operations {
         };
       };
       /** @description Server is shutting down; retry on an available instance */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  getFlashAccounts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description FlashAccount implementations */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            version: string;
+            /**
+             * @description EVM address (0x-prefixed, 40 hex chars)
+             * @example 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48
+             */
+            address: string;
+            codeHash: string;
+          }[];
+        };
+      };
+      /** @description Flashprofits wallet contracts are unavailable */
       503: {
         headers: {
           [name: string]: unknown;

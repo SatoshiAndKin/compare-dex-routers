@@ -35,10 +35,18 @@ const contract = z.object({
     (value) => typeof value === "string" && /^0x(?:[0-9a-fA-F]{2}){33,}$/.test(value)
   ),
 });
+const flashAccountSpec = z.object({
+  version: z.string().regex(/^\d+(?:\.\d+){0,2}$/),
+  execution: z.enum(["legacy", "guarded"]),
+  address,
+  codeHash: hash,
+  deploymentData: contract.shape.deploymentData.optional(),
+});
 const registry = z.object({
   chainId: z.literal(1),
   flashAccount: address,
   flashAccountHash: hash,
+  flashAccounts: z.array(flashAccountSpec).min(1),
   walletFactory: contract.extend({ interpreter: address }),
   sharedContracts: z.array(contract.extend({ label: z.string().min(1) })).min(1),
 });
@@ -49,17 +57,29 @@ type SharedContract = WalletContracts["sharedContracts"][number];
 export function parseWalletContracts(data: unknown): WalletContracts {
   const result = registry.safeParse(data);
   if (!result.success) throw new FlashprofitsSetupError("Invalid Flashprofits wallet contracts.");
-  const { walletFactory, sharedContracts, flashAccount } = result.data;
-  const addresses = new Set([flashAccount]);
-  for (const spec of [walletFactory, ...sharedContracts]) {
+  const { walletFactory, sharedContracts, flashAccounts, flashAccount, flashAccountHash } =
+    result.data;
+  const current = flashAccounts[0];
+  if (
+    !current?.deploymentData ||
+    current.address !== flashAccount ||
+    current.codeHash !== flashAccountHash ||
+    new Set(flashAccounts.map(({ version }) => version)).size !== flashAccounts.length
+  )
+    throw new FlashprofitsSetupError("Invalid FlashAccount versions.");
+  const addresses = new Set<Address>();
+  for (const spec of [...flashAccounts, walletFactory, ...sharedContracts]) {
+    if (addresses.has(spec.address))
+      throw new FlashprofitsSetupError("Duplicate Flashprofits contract address.");
+    addresses.add(spec.address);
+    if (!spec.deploymentData) continue;
     const predicted = getCreate2Address({
       from: deployer,
       salt: slice(spec.deploymentData, 0, 32),
       bytecode: slice(spec.deploymentData, 32),
     });
-    if (predicted !== spec.address || addresses.has(spec.address))
+    if (predicted !== spec.address)
       throw new FlashprofitsSetupError("Invalid Flashprofits contract deployment.");
-    addresses.add(spec.address);
   }
   const argument = encodeAbiParameters([{ type: "address" }], [walletFactory.interpreter]);
   if (
@@ -80,14 +100,17 @@ const executorAbi = parseAbi([
   "function interpreter() view returns (address)",
   "function execute(address inputToken,uint256 inputAmount,address outputToken,bytes plan) payable returns (uint256)",
 ]);
+const legacyAbi = parseAbi(["function transientExecute(address target,bytes data)"]);
 const delegatedAbi = parseAbi([
   "function transientExecute(uint256 tip,uint256 deadline,address target,bytes data) returns (bytes)",
 ]);
 const amountFlowAbi = parseAbi(["function execute(bytes plan) payable returns (uint256)"]);
 
 type WalletSetup = NonNullable<QuoteResult["wallet_setup"]>;
-export type ExecutionWallet = {
-  kind: "delegation" | "executor";
+export type ExecutionWallet = (
+  | { kind: "delegation"; execution: z.infer<typeof flashAccountSpec>["execution"] }
+  | { kind: "executor" }
+) & {
   account: Address;
   interpreter: Address;
   sharedContracts: SharedContract[];
@@ -183,6 +206,12 @@ export function refreshWalletContracts(baseUrl: string): Promise<WalletContracts
   return request;
 }
 
+export async function walletContracts(baseUrl: string): Promise<WalletContracts> {
+  const url = new URL("/api/v2/wallet-contracts", baseUrl);
+  const entry = cached.get(url.href);
+  return entry && entry.expiresAt > Date.now() ? entry.contracts : refreshWalletContracts(baseUrl);
+}
+
 export async function flashprofitsWallet(
   client: PublicClient,
   wallet: Address,
@@ -190,10 +219,7 @@ export async function flashprofitsWallet(
   signal?: AbortSignal
 ): Promise<WalletBinding> {
   signal?.throwIfAborted();
-  const url = new URL("/api/v2/wallet-contracts", baseUrl);
-  const entry = cached.get(url.href);
-  const contracts =
-    entry && entry.expiresAt > Date.now() ? entry.contracts : await refreshWalletContracts(baseUrl);
+  const contracts = await walletContracts(baseUrl);
   signal?.throwIfAborted();
   return bindFlashprofitsWallet(client, wallet, contracts);
 }
@@ -203,8 +229,7 @@ export async function bindFlashprofitsWallet(
   wallet: Address,
   contracts: WalletContracts
 ): Promise<WalletBinding> {
-  const { flashAccount, flashAccountHash, walletFactory, sharedContracts } = contracts;
-  const delegationCode = `0xef0100${flashAccount.slice(2).toLowerCase()}`;
+  const { walletFactory, sharedContracts } = contracts;
   const interpreter = walletFactory.interpreter;
   const interpreterSpec = sharedContracts.find((spec) => spec.address === interpreter);
   if (!interpreterSpec)
@@ -215,13 +240,24 @@ export async function bindFlashprofitsWallet(
   ]);
   const missingShared = hasInterpreter ? [] : [interpreterSpec];
 
-  const delegatedCode =
-    code?.toLowerCase() === delegationCode
-      ? await client.getCode({ address: flashAccount })
-      : undefined;
-  if (delegatedCode && keccak256(delegatedCode) === flashAccountHash) {
+  const delegated = contracts.flashAccounts.find(
+    ({ address }) => code?.toLowerCase() === `0xef0100${address.slice(2).toLowerCase()}`
+  );
+  if (delegated) {
+    const runtime = await client.getCode({ address: delegated.address });
+    if (!runtime || runtime === "0x" || keccak256(runtime) !== delegated.codeHash)
+      throw new FlashprofitsSetupError("The delegated FlashAccount code could not be verified.");
     const steps = missingShared.length ? await deploySharedContracts(client, missingShared) : [];
-    return withSetup({ kind: "delegation", account: wallet, interpreter, sharedContracts }, steps);
+    return withSetup(
+      {
+        kind: "delegation",
+        execution: delegated.execution,
+        account: wallet,
+        interpreter,
+        sharedContracts,
+      },
+      steps
+    );
   }
 
   const factory = { ...walletFactory, label: "shared wallet factory" };
@@ -352,22 +388,32 @@ export function flashprofitsTransaction(
   plan: Hex,
   deadlineBlock: bigint
 ) {
-  if (wallet.kind === "delegation")
-    return {
-      to: wallet.account,
-      data: encodeFunctionData({
-        abi: delegatedAbi,
-        functionName: "transientExecute",
-        args: [
-          0n,
-          deadlineBlock,
-          wallet.interpreter,
-          encodeFunctionData({ abi: amountFlowAbi, functionName: "execute", args: [plan] }),
-        ],
-      }),
-      value: 0n,
-      approval: null,
-    };
+  if (wallet.kind === "delegation") {
+    const data = encodeFunctionData({ abi: amountFlowAbi, functionName: "execute", args: [plan] });
+    // The legacy call relies on the guarded AmountFlow header for the block deadline.
+    if (
+      wallet.execution === "legacy" &&
+      (!plan.startsWith("0x04") ||
+        plan.length < 142 ||
+        BigInt(slice(plan, 38, 70)) !== deadlineBlock)
+    )
+      throw new FlashprofitsSetupError(
+        "The legacy FlashAccount plan has no matching block deadline."
+      );
+    const call =
+      wallet.execution === "legacy"
+        ? encodeFunctionData({
+            abi: legacyAbi,
+            functionName: "transientExecute",
+            args: [wallet.interpreter, data],
+          })
+        : encodeFunctionData({
+            abi: delegatedAbi,
+            functionName: "transientExecute",
+            args: [0n, deadlineBlock, wallet.interpreter, data],
+          });
+    return { to: wallet.account, data: call, value: 0n, approval: null };
+  }
   const nativeInput = isNativeToken(swap.inputToken);
   return {
     to: wallet.account,

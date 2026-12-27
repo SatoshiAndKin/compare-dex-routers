@@ -33,7 +33,10 @@ const fixture = fileURLToPath(new URL("../e2e/wallet-amount-flow/", import.meta.
 const contracts = parseWalletContracts(
   JSON.parse(readFileSync(join(fixture, "wallet-contracts.json"), "utf8"))
 );
-const { flashAccount, flashAccountHash, walletFactory } = contracts;
+const { flashAccounts, walletFactory } = contracts;
+const [current, historical] = flashAccounts;
+const deploymentData = current?.deploymentData;
+assert(deploymentData && historical);
 const input = "0x1111111111111111111111111111111111111111";
 const intermediate = "0x2222222222222222222222222222222222222222";
 const router = "0x7a250d5630b4cf539739df2c5dacb4c659f2488d";
@@ -303,13 +306,13 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
   const proxy = wallet.account;
   await mint(input, owner, cap + 1n);
   await mint(intermediate, proxy, 19n);
-  // Use the active account, even when the registry also records a pending upgrade.
-  const activeRuntime = readFileSync(
-    join(fixture, "flash-account-runtime.hex"),
-    "utf8"
-  ).trim() as Hex;
-  assert.equal(keccak256(activeRuntime), flashAccountHash);
-  await control.setCode({ address: flashAccount, bytecode: activeRuntime });
+  await send("0x4e59b44847b379578588920cA78FbF26c0B4956C", deploymentData);
+  const runtime = await client.getCode({ address: current.address });
+  assert(runtime);
+  assert.equal(keccak256(runtime), current.codeHash);
+  const legacy = readFileSync(join(fixture, "flash-account-v0.hex"), "utf8").trim() as Hex;
+  assert.equal(keccak256(legacy), historical.codeHash);
+  await control.setCode({ address: historical.address, bytecode: legacy });
   let account = proxy;
   let head = await client.getBlock({ blockTag: "latest" });
   let deadline = head.number + 3n;
@@ -395,9 +398,18 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
   const listening = quoteServer.address();
   assert(listening && typeof listening !== "string");
 
-  for (const kind of ["executor", "delegation"] as const) {
-    if (kind === "delegation") {
-      await control.setCode({ address: owner, bytecode: concatHex(["0xef0100", flashAccount]) });
+  for (const kind of ["executor", "v0", "v2"] as const) {
+    if (kind !== "executor") {
+      const target = kind === "v0" ? historical.address : current.address;
+      await control.setCode({ address: owner, bytecode: concatHex(["0xef0100", target]) });
+      if (kind === "v2") {
+        const version = await client.readContract({
+          address: owner,
+          abi: parseAbi(["function version() pure returns (string)"]),
+          functionName: "version",
+        });
+        assert.equal(version, "2.0.0");
+      }
       const delegated = await bindFlashprofitsWallet(client, owner, contracts);
       assert(delegated.kind === "delegation");
       account = delegated.account;

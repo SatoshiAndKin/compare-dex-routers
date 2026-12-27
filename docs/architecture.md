@@ -79,6 +79,7 @@ alive.
 | `GET`  | `/quote`                  | All provider results, failures, and recommendation  |
 | `GET`  | `/tokenlist`              | Token lists                                         |
 | `GET`  | `/token-metadata`         | On-chain token metadata lookup                      |
+| `GET` | `/flashprofits/flash-accounts` | Ethereum FlashAccount versions, current first |
 | `POST` | `/flashprofits/wallet-contracts/refresh` | Refresh the API’s one-hour wallet contract cache |
 | `GET`  | `/allowed-tokenlist.json` | Flashprofits routing graph tokens for the selectors |
 | `GET`  | `/blocked-tokenlist.json` | Public mirror of the Flashprofits blocked list      |

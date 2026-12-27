@@ -1,6 +1,7 @@
 <script lang="ts">
   import { apiClient } from "../api.js";
   import { untrack } from "svelte";
+  import FlashAccountUpgrade from "./FlashAccountUpgrade.svelte";
   import QuoteHopLimit from "./QuoteHopLimit.svelte";
   import { dialogFocus } from "../dialog-focus.js";
   /**
@@ -291,6 +292,7 @@
         <div class="settings-section">
           <h3 class="settings-section-title">Flashprofits hop limit</h3>
           <QuoteHopLimit />
+          <FlashAccountUpgrade refresh={contractStatus} />
           <button
             type="button"
             class="refresh-lists-btn"
