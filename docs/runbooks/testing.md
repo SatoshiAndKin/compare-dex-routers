@@ -44,17 +44,17 @@ CDN files. Screenshots and traces go to
 
 Run `pnpm run test:wallet-amount-flow` with Foundry 1.10.0 installed. The
 `linux / check` required status runs this command. It starts a disposable chain,
-deploys the registered interpreter and wallet factory, and replays bound
+serves a fixed wallet-contracts response from `e2e/wallet-amount-flow/`,
+deploys its interpreter and wallet factory, and replays bound
 Flashprofits plans through CDR's quote and simulation entry point. The test
 checks the actual wallet and venue balances after submitting the resulting
 transactions. It covers a full V2 overfill, a larger ERC-4626 deposit, a
 positive refund from a capped venue and Exact Output with unused funding.
 The test runs each trade through the owner’s proxy and the same wallet with
-FlashAccount code delegation. The test deploys FlashAccount on Anvil from the
-generated CREATE2 payload. It checks the runtime hash and verifies that
-`version()` returns `2.0.0` through the delegated wallet. Regenerate the registry with
-`pnpm run generate:flashprofits-factory <built-flashprofits-7702-directory>`
-when Flashprofits changes a shared contract. Flashprofits tests its live plan encoder
+both FlashAccount delegations. The test installs the verified historical runtime
+from Ethereum and deploys the current account using the API's CREATE2 payload.
+It checks both hashes and verifies `version()` returns `2.0.0` for the current
+delegation. Flashprofits tests its live plan encoder
 in the private backend's required validation suite.
 
 ## Local fork trades

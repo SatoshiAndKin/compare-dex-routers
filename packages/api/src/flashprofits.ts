@@ -207,10 +207,14 @@ async function price(
       ...quote,
       wallet_setup_error: "Flashprofits did not return a guarded execution plan.",
     };
-  if (plan && !direct) {
+  if (plan && account && !direct) {
     try {
       // The wallet can already schedule the interpreter required by the route.
-      for (const step of await flashprofitsRouteSetups(client, plan.requiredContracts ?? [])) {
+      for (const step of await flashprofitsRouteSetups(
+        client,
+        plan.requiredContracts ?? [],
+        account.sharedContracts
+      )) {
         if (!setup.some(({ to, data }) => to === step.to && data === step.data)) setup.push(step);
       }
     } catch (error) {
@@ -490,7 +494,7 @@ export async function fetchFlashprofitsPrices(
     const resolveWallet = () =>
       client &&
       Promise.resolve()
-        .then(() => flashprofitsWallet(client, swap.swapperAccount))
+        .then(() => flashprofitsWallet(client, swap.swapperAccount, baseUrl, signal))
         .catch((error: unknown): WalletBinding => ({ kind: "blocked", reason: setupError(error) }));
     const matchesSpender = (wallet: WalletBinding | undefined) =>
       executionWallet(wallet)?.account.toLowerCase() === approvalSpender?.toLowerCase();

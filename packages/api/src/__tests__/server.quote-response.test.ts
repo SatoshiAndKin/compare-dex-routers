@@ -634,6 +634,7 @@ describe("unified quote contract", () => {
         kind: "executor",
         account: ROUTER,
         interpreter: TO,
+        sharedContracts: [],
       });
       const simulation = await import("../wallet-simulation.js");
       vi.spyOn(wallet, "flashprofitsRouteSetups").mockResolvedValue([]);
@@ -747,7 +748,10 @@ describe("unified quote contract", () => {
     vi.spyOn(wallet, "flashprofitsWallet").mockResolvedValue({
       kind: "setup",
       action: setup,
-      planned: { wallet: { kind: "executor", account: ROUTER, interpreter: TO }, steps: [setup] },
+      planned: {
+        wallet: { kind: "executor", account: ROUTER, interpreter: TO, sharedContracts: [] },
+        steps: [setup],
+      },
     });
     const simulate = vi.spyOn(simulation, "simulateWalletTrade").mockResolvedValue({
       effects: `0x${"a".repeat(64)}`,
