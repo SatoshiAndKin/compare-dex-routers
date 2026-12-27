@@ -238,7 +238,7 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
       join(build, "cache"),
       "--no-cache",
       "--use",
-      process.env.WALLET_FIXTURE_SOLC ?? "0.8.30",
+      "solar",
       "--evm-version",
       "prague",
       "--quiet",
