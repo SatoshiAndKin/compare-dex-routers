@@ -9,6 +9,45 @@ const executor = "0x3333333333333333333333333333333333333333";
 const code = "0xabcd";
 const hash = `0x${"a".repeat(64)}`;
 
+test("offers an upgrade for a verified delegation and checks the wallet after the change", async ({
+  page,
+}) => {
+  const target = { version: "2.0.0", address: interpreter, codeHash: keccak256(code) };
+  const old = { version: "0", address: executor, codeHash: keccak256("0x01") };
+  let delegated = old;
+  let deployed = false;
+  let sent = false;
+  await fixture(page);
+  await page.route("**/api/flashprofits/flash-accounts", (route) =>
+    route.fulfill({ json: [target, old] })
+  );
+  await installWallet(page, 1, SENDER, async (method, params) => {
+    if (method === "eth_sendTransaction") sent = true;
+    if (method !== "eth_getCode") return "0x0";
+    if (params[0] === SENDER) return `0xef0100${delegated.address.slice(2)}`;
+    if (params[0] === old.address) return "0x01";
+    return deployed ? code : "0x";
+  });
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
+  await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
+  await page.getByRole("button", { name: "Open settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const button = dialog.getByRole("button", { name: "Upgrade Flash Account" });
+  await button.click();
+  await expect(dialog.getByText(/not deployed on Ethereum/)).toBeVisible();
+  await expect(dialog.getByText(target.address)).toHaveCount(0);
+  deployed = true;
+  await button.click();
+  await expect(dialog.getByText(target.address)).toBeVisible();
+  await expect(dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).resolves.toBe(true);
+  delegated = target;
+  await dialog.getByRole("button", { name: "Check delegation" }).click();
+  await expect(dialog.getByText(/FlashAccount 2.0.0 verified/)).toBeVisible();
+  await expect(button).toHaveCount(0);
+  expect(sent).toBe(false);
+});
+
 test("reviews the better Future Routing quote and resumes deployment in the trade action area", async ({
   page,
 }) => {
