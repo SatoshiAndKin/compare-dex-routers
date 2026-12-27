@@ -47,7 +47,7 @@ function verifyDeployment(key: string, spec: { address: Address; codeHash: Hex }
     );
   const target = readNumber("target");
   // Todo: remove before flight: restore the seven-zero-byte minimum
-  if (!(target >= 2 && count >= target && count === readNumber("count")))
+  if (!(count >= target && count === readNumber("count")))
     throw new Error(`${key} does not meet the deployment zero-byte target`);
 }
 

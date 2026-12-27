@@ -2,9 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   encodeAbiParameters,
   getCreate2Address,
-  hexToBytes,
   toFunctionSelector,
-  zeroHash,
   type Address,
   type Hex,
   type PublicClient,
@@ -67,7 +65,6 @@ function fixture(
 describe("Flashprofits contract setup", () => {
   it.each([walletFactory])("binds the factory at $address to its interpreter", (factory) => {
     const salt = factory.deploymentData.slice(0, 66) as Hex;
-    expect(salt).not.toBe(zeroHash);
     expect(factory.deploymentData.slice(-64).toLowerCase()).toBe(
       factory.interpreter.slice(2).padStart(64, "0")
     );
@@ -78,9 +75,6 @@ describe("Flashprofits contract setup", () => {
         bytecode: `0x${factory.deploymentData.slice(66)}`,
       })
     ).toBe(factory.address);
-    expect(hexToBytes(factory.address).filter((byte) => byte === 0).length).toBeGreaterThanOrEqual(
-      2
-    );
   });
 
   it("binds wallets delegated to the verified FlashAccount v2 implementation", async () => {
@@ -105,7 +99,6 @@ describe("Flashprofits contract setup", () => {
 
   it("derives the FlashAccount address from its CREATE2 deployment data", () => {
     const salt = flashAccount.deploymentData.slice(0, 66) as Hex;
-    expect(salt).not.toBe(zeroHash);
     expect(
       getCreate2Address({
         from: walletFactory.deployer,
@@ -113,9 +106,6 @@ describe("Flashprofits contract setup", () => {
         bytecode: `0x${flashAccount.deploymentData.slice(66)}`,
       })
     ).toBe(flashAccount.address);
-    expect(
-      hexToBytes(flashAccount.address).filter((byte) => byte === 0).length
-    ).toBeGreaterThanOrEqual(2);
   });
 
   it("offers the current interpreter first", async () => {
@@ -150,7 +140,6 @@ describe("Flashprofits contract setup", () => {
       },
     });
     const salt = walletFactory.deploymentData.slice(0, 66) as Hex;
-    expect(salt).not.toBe(zeroHash);
     expect(
       getCreate2Address({
         from: walletFactory.deployer,

@@ -1,4 +1,4 @@
-// Generated from Flashprofits cdb5e71d5ffc8b00683ccc13f0e877c873045576 by scripts/generate-flashprofits-wallet-factory.ts.
+// Generated from Flashprofits e452ca0f818aac05ef2f28f5935360f64265cafc by scripts/generate-flashprofits-wallet-factory.ts.
 export const flashAccount = {
   address: "0x0100Cc65678953FD6C665A00cf0000A200E50000",
   codeHash: "0x6e6481d68bc3381d2022fcf7d24c4be0619ab2023026b47cff0d0dae71afd037",
