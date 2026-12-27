@@ -12,7 +12,6 @@ import { isNativeToken, type SwapParams } from "@spandex/core";
 import type { QuoteResult } from "./quote-response.js";
 import {
   flashAccount,
-  flashAccountHash,
   sharedContracts,
   walletFactory,
 } from "./flashprofits-guarded-factory.generated.js";
@@ -109,7 +108,7 @@ export async function flashprofitsWallet(
   client: PublicClient,
   wallet: Address
 ): Promise<WalletBinding> {
-  const delegationCode = `0xef0100${flashAccount.slice(2)}`;
+  const delegationCode = `0xef0100${flashAccount.address.slice(2).toLowerCase()}`;
   const walletCode = client.getCode({ address: wallet });
   const interpreter = amountFlow;
   const interpreterSpec = sharedByAddress.get(interpreter);
@@ -123,9 +122,9 @@ export async function flashprofitsWallet(
 
   const delegatedCode =
     code?.toLowerCase() === delegationCode
-      ? await client.getCode({ address: flashAccount })
+      ? await client.getCode({ address: flashAccount.address })
       : undefined;
-  if (delegatedCode && keccak256(delegatedCode) === flashAccountHash) {
+  if (delegatedCode && keccak256(delegatedCode) === flashAccount.codeHash) {
     const steps = missingShared.length ? await deploySharedContracts(client, missingShared) : [];
     return withSetup({ kind: "delegation", account: wallet, interpreter }, steps);
   }

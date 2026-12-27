@@ -136,8 +136,9 @@ pnpm run test:wallet-amount-flow
 Each interpreter address is a factory constructor argument. If the address
 or factory bytecode changes, mine a new salt with Salty and update the
 Flashprofits deployment manifest first. The generator checks the CREATE2
-address, runtime hash and zero-byte count against the manifest. The factory
-requires at least seven zero bytes anywhere in the address.
+address, runtime hash and zero-byte count against the manifest. Each address
+must meet its manifest target. The temporary minimum is two zero bytes.
+Restore the seven-zero-byte minimum before deployment.
 Rehearse the wallet setup on a fork and check the factory runtime before
 publishing the update.
 

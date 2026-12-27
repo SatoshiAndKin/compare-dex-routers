@@ -28,7 +28,6 @@ import { fetchFlashprofitsPrices } from "../packages/api/src/flashprofits.js";
 import { flashprofitsWallet } from "../packages/api/src/flashprofits-wallet.js";
 import {
   flashAccount,
-  flashAccountHash,
   walletFactory,
 } from "../packages/api/src/flashprofits-guarded-factory.generated.js";
 
@@ -304,13 +303,10 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
   const proxy = wallet.account;
   await mint(input, owner, cap + 1n);
   await mint(intermediate, proxy, 19n);
-  // Use the active account, even when the registry also records a pending upgrade.
-  const activeRuntime = readFileSync(
-    join(fixture, "flash-account-runtime.hex"),
-    "utf8"
-  ).trim() as Hex;
-  assert.equal(keccak256(activeRuntime), flashAccountHash);
-  await control.setCode({ address: flashAccount, bytecode: activeRuntime });
+  await send(walletFactory.deployer, flashAccount.deploymentData);
+  const runtime = await client.getCode({ address: flashAccount.address });
+  assert(runtime);
+  assert.equal(keccak256(runtime), flashAccount.codeHash);
   let account = proxy;
   let head = await client.getBlock({ blockTag: "latest" });
   let deadline = head.number + 3n;
@@ -393,7 +389,16 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
 
   for (const kind of ["executor", "delegation"] as const) {
     if (kind === "delegation") {
-      await control.setCode({ address: owner, bytecode: concatHex(["0xef0100", flashAccount]) });
+      await control.setCode({
+        address: owner,
+        bytecode: concatHex(["0xef0100", flashAccount.address]),
+      });
+      const version = await client.readContract({
+        address: owner,
+        abi: parseAbi(["function version() pure returns (string)"]),
+        functionName: "version",
+      });
+      assert.equal(version, "2.0.0");
       const delegated = await flashprofitsWallet(client, owner);
       assert(delegated.kind === "delegation");
       account = delegated.account;

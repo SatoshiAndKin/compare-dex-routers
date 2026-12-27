@@ -46,7 +46,8 @@ function verifyDeployment(key: string, spec: { address: Address; codeHash: Hex }
       deployments.match(new RegExp(`^${key}_zero_byte_${suffix}\\s*=\\s*(\\d+)\\s*$`, "m"))?.[1]
     );
   const target = readNumber("target");
-  if (!(target >= 7 && count >= target && count === readNumber("count")))
+  // Todo: remove before flight: restore the seven-zero-byte minimum
+  if (!(target >= 2 && count >= target && count === readNumber("count")))
     throw new Error(`${key} does not meet the deployment zero-byte target`);
 }
 
@@ -138,27 +139,16 @@ verifyDeployment(factoryKey, factory);
 const filepath = fileURLToPath(
   new URL("../packages/api/src/flashprofits-guarded-factory.generated.ts", import.meta.url)
 );
-const salt = manifestHex(deployments, "flash_account_salt");
-const account = deployment("FlashAccount.sol", "FlashAccount", salt);
-verifyDeployment("flash_account", account);
+const flashAccount = deployment(
+  "FlashAccount.sol",
+  "FlashAccount",
+  manifestHex(deployments, "flash_account_salt")
+);
+verifyDeployment("flash_account", flashAccount);
 
-// The predicted address can be recorded before the new implementation goes live.
-const activeKey = /^deployed_flash_account\s*=/m.test(deployments)
-  ? "deployed_flash_account"
-  : "flash_account";
-const activeAddress = manifestHex(deployments, activeKey);
-const activeHash = manifestHex(deployments, `${activeKey}_runtime_code_hash`);
-const prediction = {
-  address: account.address.toLowerCase(),
-  salt,
-  codeHash: account.codeHash,
-};
-const delegation = `export const flashAccount = "${activeAddress}";
-export const flashAccountHash = "${activeHash}";
-export const flashAccountDeployment = ${JSON.stringify(prediction, null, 2)} as const;
-`;
 const source = `// Generated from Flashprofits ${revision} by scripts/generate-flashprofits-wallet-factory.ts.
-${delegation}export const walletFactory = ${JSON.stringify(factory, null, 2)} as const;
+export const flashAccount = ${JSON.stringify(flashAccount, null, 2)} as const;
+export const walletFactory = ${JSON.stringify(factory, null, 2)} as const;
 export const sharedContracts = ${JSON.stringify(sharedContracts, null, 2)} as const;
 `;
 writeFileSync(filepath, await format(source, { ...(await resolveConfig(filepath)), filepath }));

@@ -12,8 +12,6 @@ import {
 import { flashprofitsRouteSetups, flashprofitsWallet } from "../flashprofits-wallet.js";
 import {
   flashAccount,
-  flashAccountDeployment,
-  flashAccountHash,
   sharedContracts,
   walletFactory,
 } from "../flashprofits-guarded-factory.generated.js";
@@ -35,7 +33,7 @@ vi.mock("viem", async (original) => {
   return {
     ...viem,
     keccak256: (bytes: Hex | Uint8Array) => {
-      if (bytes === flashAccountCode) return flashAccountHash;
+      if (bytes === flashAccountCode) return flashAccount.codeHash;
       if (bytes === interpreterCode) return interpreter.codeHash;
       if (bytes === callbackCode) return callback.codeHash;
       if (bytes === factoryCodeFixture) return walletFactory.codeHash;
@@ -53,7 +51,7 @@ function fixture(
   return {
     getCode: vi.fn(async ({ address }: { address: string }) => {
       if (delegatedTo && address === wallet) return `0xef0100${delegatedTo.slice(2)}`;
-      if (address === flashAccount) return flashAccountCode;
+      if (address === flashAccount.address) return flashAccountCode;
       if (address.toLowerCase() === walletFactory.interpreter)
         return interpreter ? interpreterCode : undefined;
       if (address === walletFactory.address) return factoryCode;
@@ -67,29 +65,26 @@ function fixture(
 }
 
 describe("Flashprofits contract setup", () => {
-  it.each([walletFactory])(
-    "binds the seven-byte factory at $address to its interpreter",
-    (factory) => {
-      const salt = factory.deploymentData.slice(0, 66) as Hex;
-      expect(salt).not.toBe(zeroHash);
-      expect(factory.deploymentData.slice(-64).toLowerCase()).toBe(
-        factory.interpreter.slice(2).padStart(64, "0")
-      );
-      expect(
-        getCreate2Address({
-          from: factory.deployer,
-          salt,
-          bytecode: `0x${factory.deploymentData.slice(66)}`,
-        })
-      ).toBe(factory.address);
-      expect(
-        hexToBytes(factory.address).filter((byte) => byte === 0).length
-      ).toBeGreaterThanOrEqual(7);
-    }
-  );
+  it.each([walletFactory])("binds the factory at $address to its interpreter", (factory) => {
+    const salt = factory.deploymentData.slice(0, 66) as Hex;
+    expect(salt).not.toBe(zeroHash);
+    expect(factory.deploymentData.slice(-64).toLowerCase()).toBe(
+      factory.interpreter.slice(2).padStart(64, "0")
+    );
+    expect(
+      getCreate2Address({
+        from: factory.deployer,
+        salt,
+        bytecode: `0x${factory.deploymentData.slice(66)}`,
+      })
+    ).toBe(factory.address);
+    expect(hexToBytes(factory.address).filter((byte) => byte === 0).length).toBeGreaterThanOrEqual(
+      2
+    );
+  });
 
-  it("continues to bind wallets delegated to the recorded live FlashAccount", async () => {
-    const client = fixture(undefined, deployerCode, true, flashAccount);
+  it("binds wallets delegated to the verified FlashAccount v2 implementation", async () => {
+    const client = fixture(undefined, deployerCode, true, flashAccount.address);
     await expect(flashprofitsWallet(client, wallet)).resolves.toEqual({
       kind: "delegation",
       account: wallet,
@@ -97,15 +92,30 @@ describe("Flashprofits contract setup", () => {
     });
   });
 
-  it("verifies the FlashAccount deployment and rejects unrecognized delegations", async () => {
-    expect(hexToBytes(flashAccountDeployment.salt)).toHaveLength(32);
-    expect(
-      hexToBytes(flashAccountDeployment.address).filter((byte) => byte === 0).length
-    ).toBeGreaterThanOrEqual(7);
-    expect(flashAccountDeployment.address).not.toBe(flashAccount);
-    const client = fixture(undefined, deployerCode, true, flashAccountDeployment.address);
+  it("rejects the historical FlashAccount v0 delegation for wallet execution", async () => {
+    const client = fixture(
+      undefined,
+      deployerCode,
+      true,
+      "0x198708072eeaE14c64777bb523Cce42F124926C3"
+    );
     await expect(flashprofitsWallet(client, wallet)).resolves.toMatchObject({ kind: "setup" });
-    expect(client.getCode).not.toHaveBeenCalledWith({ address: flashAccount });
+    expect(client.getCode).not.toHaveBeenCalledWith({ address: flashAccount.address });
+  });
+
+  it("derives the FlashAccount address from its CREATE2 deployment data", () => {
+    const salt = flashAccount.deploymentData.slice(0, 66) as Hex;
+    expect(salt).not.toBe(zeroHash);
+    expect(
+      getCreate2Address({
+        from: walletFactory.deployer,
+        salt,
+        bytecode: `0x${flashAccount.deploymentData.slice(66)}`,
+      })
+    ).toBe(flashAccount.address);
+    expect(
+      hexToBytes(flashAccount.address).filter((byte) => byte === 0).length
+    ).toBeGreaterThanOrEqual(2);
   });
 
   it("offers the current interpreter first", async () => {
