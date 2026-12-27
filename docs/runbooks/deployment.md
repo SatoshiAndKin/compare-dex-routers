@@ -124,22 +124,18 @@ and that the API creates the cache file. The browser outage regression stops a
 Flashprofits fixture, restarts CDR with the same cache, and checks the picker
 in a fresh browser session.
 
-When updating Flashprofits deployment data, use the pinned Flashprofits
-revision and run `forge build src --no-cache` in its `flashprofits-7702`
-project. From the CDR checkout, regenerate the shared factory.
-
-```sh
-pnpm run generate:flashprofits-factory /path/to/contracts/flashprofits-7702
-pnpm run test:wallet-amount-flow
-```
+Deploy Flashprofits with `GET /api/v2/wallet-contracts` before deploying CDR.
+The CDR API caches the validated data for one hour per Flashprofits origin.
+The next connected quote refreshes an expired entry. Use **Refresh Flashprofits
+contracts** in Settings to update the shared cache immediately and clear old
+quotes in that browser. A failed refresh preserves the original expiration.
+Check the endpoint and a wallet quote after a Flashprofits release.
 
 Each interpreter address is a factory constructor argument. If the address
 or factory bytecode changes, mine a new salt with Salty and update the
-Flashprofits deployment manifest first. The generator checks the CREATE2
-address, runtime hash and zero-byte count against the manifest. The factory
-requires at least seven zero bytes anywhere in the address.
-Rehearse the wallet setup on a fork and check the factory runtime before
-publishing the update.
+Flashprofits deployment manifest. The factory requires at least seven zero
+bytes anywhere in the address. Rehearse wallet setup on a fork and verify
+the factory runtime before publishing the update.
 
 Use the [private Tailscale origin](../../TAILSCALE.md) for deployment health
 checks. The public entry point is `https://swap.satoshiandkin.com/`.

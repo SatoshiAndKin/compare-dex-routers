@@ -25,14 +25,15 @@ import {
 } from "viem";
 import { mainnet } from "viem/chains";
 import { fetchFlashprofitsPrices } from "../packages/api/src/flashprofits.js";
-import { flashprofitsWallet } from "../packages/api/src/flashprofits-wallet.js";
 import {
-  flashAccount,
-  flashAccountHash,
-  walletFactory,
-} from "../packages/api/src/flashprofits-guarded-factory.generated.js";
-
+  bindFlashprofitsWallet,
+  parseWalletContracts,
+} from "../packages/api/src/flashprofits-wallet.js";
 const fixture = fileURLToPath(new URL("../e2e/wallet-amount-flow/", import.meta.url));
+const contracts = parseWalletContracts(
+  JSON.parse(readFileSync(join(fixture, "wallet-contracts.json"), "utf8"))
+);
+const { flashAccount, flashAccountHash, walletFactory } = contracts;
 const input = "0x1111111111111111111111111111111111111111";
 const intermediate = "0x2222222222222222222222222222222222222222";
 const router = "0x7a250d5630b4cf539739df2c5dacb4c659f2488d";
@@ -292,15 +293,13 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
     );
 
   for (const setup of ["interpreter", "factory", "proxy"]) {
-    const binding = await flashprofitsWallet(client, owner);
+    const binding = await bindFlashprofitsWallet(client, owner, contracts);
     assert(binding.kind === "setup", `expected ${setup} setup`);
     if (setup === "factory") assert.equal(binding.action.data, walletFactory.deploymentData);
     await send(binding.action.to as Address, binding.action.data as Hex);
   }
-  const wallet = await flashprofitsWallet(client, owner);
-  assert(
-    wallet.kind === "executor" && wallet.interpreter.toLowerCase() === walletFactory.interpreter
-  );
+  const wallet = await bindFlashprofitsWallet(client, owner, contracts);
+  assert(wallet.kind === "executor" && wallet.interpreter === walletFactory.interpreter);
   const proxy = wallet.account;
   await mint(input, owner, cap + 1n);
   await mint(intermediate, proxy, 19n);
@@ -319,6 +318,11 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
   // The private backend's planner and route bounds are tested in its required Nextest suite.
   const quoteServer = createServer((request, response) => {
     const query = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (query.pathname === "/api/v2/wallet-contracts") {
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify(contracts));
+      return;
+    }
     const exactOutput = query.searchParams.has("outputAmount");
     const scenario = cases.find(({ output }) => output === query.searchParams.get("outputToken"));
     if (
@@ -394,7 +398,7 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
   for (const kind of ["executor", "delegation"] as const) {
     if (kind === "delegation") {
       await control.setCode({ address: owner, bytecode: concatHex(["0xef0100", flashAccount]) });
-      const delegated = await flashprofitsWallet(client, owner);
+      const delegated = await bindFlashprofitsWallet(client, owner, contracts);
       assert(delegated.kind === "delegation");
       account = delegated.account;
       head = await client.getBlock({ blockTag: "latest" });

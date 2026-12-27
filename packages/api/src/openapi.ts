@@ -353,6 +353,19 @@ registry.registerPath({
 });
 
 registry.registerPath({
+  method: "post",
+  path: "/flashprofits/wallet-contracts/refresh",
+  operationId: "refreshFlashprofitsWalletContracts",
+  summary: "Refresh the Flashprofits wallet contracts",
+  description:
+    "Fetches and validates the current deployment data before replacing the one-hour cache.",
+  responses: {
+    204: { description: "The wallet contracts are up to date" },
+    503: errorResponse("Flashprofits wallet contracts are unavailable"),
+  },
+});
+
+registry.registerPath({
   method: "get",
   path: "/allowed-tokenlist.json",
   operationId: "getAllowedTokenlist",

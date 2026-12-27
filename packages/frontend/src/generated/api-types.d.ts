@@ -92,6 +92,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/flashprofits/wallet-contracts/refresh": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Refresh the Flashprofits wallet contracts
+     * @description Fetches and validates the current deployment data before replacing the one-hour cache.
+     */
+    post: operations["refreshFlashprofitsWalletContracts"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/allowed-tokenlist.json": {
     parameters: {
       query?: never;
@@ -803,6 +823,33 @@ export interface operations {
         };
       };
       /** @description Server is shutting down; retry on an available instance */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+  };
+  refreshFlashprofitsWalletContracts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The wallet contracts are up to date */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Flashprofits wallet contracts are unavailable */
       503: {
         headers: {
           [name: string]: unknown;

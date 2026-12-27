@@ -4,6 +4,7 @@ import http from "node:http";
 import { existsSync } from "node:fs";
 import { TokenlistFiles } from "./tokenlists.js";
 import { loadBlockedTokenlist, type BlockDetails } from "./blocked-tokenlist.js";
+import { refreshWalletContracts } from "./flashprofits-wallet.js";
 import { loadFlashprofitsTokenlist } from "./flashprofits-tokenlist.js";
 import { createManagedServer } from "./shutdown.js";
 import { docsAssets, docsAssetUrl } from "./docs-assets.js";
@@ -226,6 +227,21 @@ window.onload = function() {
   }
 
   const tokenSafetyFilter = url.searchParams.get("tokenSafetyFilter") !== "false";
+
+  if (url.pathname === "/flashprofits/wallet-contracts/refresh" && req.method === "POST") {
+    const base = process.env.FLASHPROFITS_BASE_URL?.trim();
+    try {
+      if (base) {
+        await refreshWalletContracts(base);
+        res.writeHead(204).end();
+        return;
+      }
+    } catch (error) {
+      logger.debug({ error }, "Flashprofits wallet contract refresh failed");
+    }
+    sendError(res, 503, "Flashprofits wallet contracts are unavailable.");
+    return;
+  }
 
   if (url.pathname === "/allowed-tokenlist.json" && req.method === "GET") {
     const list = await loadFlashprofitsTokenlist();

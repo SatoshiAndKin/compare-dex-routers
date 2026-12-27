@@ -44,7 +44,8 @@ CDN files. Screenshots and traces go to
 
 Run `pnpm run test:wallet-amount-flow` with Foundry 1.10.0 installed. The
 `linux / check` required status runs this command. It starts a disposable chain,
-deploys the registered interpreter and wallet factory, and replays bound
+serves a fixed wallet-contracts response from `e2e/wallet-amount-flow/`,
+deploys its interpreter and wallet factory, and replays bound
 Flashprofits plans through CDR's quote and simulation entry point. The test
 checks the actual wallet and venue balances after submitting the resulting
 transactions. It covers a full V2 overfill, a larger ERC-4626 deposit, a

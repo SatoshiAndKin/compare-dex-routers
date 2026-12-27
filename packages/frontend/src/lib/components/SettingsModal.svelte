@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { apiClient } from "../api.js";
   import { untrack } from "svelte";
   import QuoteHopLimit from "./QuoteHopLimit.svelte";
   import { dialogFocus } from "../dialog-focus.js";
@@ -29,6 +30,24 @@
   import { comparisonStore } from "../stores/comparisonStore.svelte.js";
   import { transactionStore } from "../stores/transactionStore.svelte.js";
   import { configStore } from "../stores/configStore.svelte.js";
+
+  let refreshingContracts = $state(false);
+  let contractStatus = $state("");
+
+  async function refreshContracts() {
+    refreshingContracts = true;
+    contractStatus = "";
+    try {
+      const { response } = await apiClient.POST("/flashprofits/wallet-contracts/refresh");
+      if (!response.ok) throw new Error("Contract refresh failed");
+      comparisonStore.invalidate();
+      contractStatus = "Flashprofits contracts updated.";
+    } catch {
+      contractStatus = "Could not refresh Flashprofits contracts.";
+    } finally {
+      refreshingContracts = false;
+    }
+  }
 
   let tokenSafetyError = $state("");
 
@@ -272,6 +291,17 @@
         <div class="settings-section">
           <h3 class="settings-section-title">Flashprofits hop limit</h3>
           <QuoteHopLimit />
+          <button
+            type="button"
+            class="refresh-lists-btn"
+            disabled={refreshingContracts || transactionStore.busy}
+            onclick={refreshContracts}
+          >
+            {refreshingContracts ? "Refreshing contracts…" : "Refresh Flashprofits contracts"}
+          </button>
+          <p class="refresh-note" role="status">
+            {contractStatus || "Contract data refreshes after one hour."}
+          </p>
           <div class="tokenlist-entry">
             {@render settingsSwitch(
               "Keep one token unit in the Flashprofits account",

@@ -1,5 +1,6 @@
-import { render, fireEvent } from "@testing-library/svelte";
+import { render, fireEvent, waitFor } from "@testing-library/svelte";
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { apiClient } from "../lib/api.js";
 import SettingsModal from "../lib/components/SettingsModal.svelte";
 import { settingsStore } from "../lib/stores/settingsStore.svelte.js";
 import { tokenListStore } from "../lib/stores/tokenListStore.svelte.js";
@@ -12,6 +13,7 @@ import { loadPreferences } from "../lib/stores/preferencesStore.svelte.js";
 
 vi.mock("../lib/api.js", () => ({
   apiClient: {
+    POST: vi.fn(),
     GET: vi.fn().mockResolvedValue({ data: { tokenlists: [], tokens: [] } }),
   },
 }));
@@ -46,6 +48,24 @@ describe("SettingsModal", () => {
     vi.clearAllMocks();
     localStorage.clear();
     formStore.chainId = 1;
+  });
+
+  it("refreshes the Flashprofits contracts from Settings", async () => {
+    settingsStore.openSettings();
+    const view = render(SettingsModal);
+    const button = view.getByRole("button", { name: "Refresh Flashprofits contracts" });
+    vi.mocked(apiClient.POST).mockResolvedValueOnce({
+      response: new Response(null, { status: 204 }),
+      data: undefined,
+    });
+    await fireEvent.click(button);
+    expect(apiClient.POST).toHaveBeenCalledWith("/flashprofits/wallet-contracts/refresh");
+    await waitFor(() => expect(view.getByText("Flashprofits contracts updated.")).toBeVisible());
+    vi.mocked(apiClient.POST).mockRejectedValueOnce(new Error("unavailable"));
+    await fireEvent.click(button);
+    await waitFor(() =>
+      expect(view.getByText("Could not refresh Flashprofits contracts.")).toBeVisible()
+    );
   });
 
   it("validates, saves, restores and clears the Coinbase fee without changing chain preferences", async () => {
