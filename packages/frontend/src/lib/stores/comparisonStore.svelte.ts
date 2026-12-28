@@ -9,6 +9,7 @@ import { positiveSlippageLabel } from "../positive-slippage.js";
 
 export type Quote = components["schemas"]["Quote"];
 export type QuoteResponse = components["schemas"]["QuoteResponse"];
+type ProviderFailure = QuoteResponse["failures"][number];
 export interface CompareParams {
   chainId: number;
   from: string;
@@ -63,6 +64,30 @@ function providerAllowed(provider: string): boolean {
   return !preferencesStore.skipPositiveSlippage || !positiveSlippageLabel(provider);
 }
 
+// Older API instances can still return a failed simulation as a priced quote.
+function separateFailedSimulations(data: QuoteResponse): QuoteResponse {
+  const failed = data.quotes.filter((quote) => quote.simulation_status === "failed");
+  if (!failed.length) return data;
+  const quotes = data.quotes.filter((quote) => quote.simulation_status !== "failed");
+  const failures = [...data.failures];
+  for (const quote of failed) {
+    if (quotes.some((other) => other.provider === quote.provider)) continue;
+    if (failures.some((failure) => failure.provider === quote.provider)) continue;
+    failures.push({
+      provider: quote.provider,
+      stage: "simulation",
+      error: {
+        name: "SimulationError",
+        message: quote.simulation_reason ?? "Refresh to retry simulation.",
+        code: null,
+        details: null,
+        cause: null,
+      },
+    });
+  }
+  return { ...data, quotes, failures };
+}
+
 function filterPositiveSlippage(data: QuoteResponse, walletQuote: boolean): QuoteResponse {
   const quotes = data.quotes.filter((quote) => !positiveSlippageLabel(quote.provider));
   const failures = data.failures.filter((failure) => !positiveSlippageLabel(failure.provider));
@@ -98,7 +123,8 @@ export async function requestQuotes(
   });
   if (response?.status === 429) throw new Error(RATE_LIMIT_MESSAGE);
   if (error || !data) throw new Error(error?.error ?? "Quote request failed");
-  return skipPositiveSlippage ? filterPositiveSlippage(data, Boolean(params.sender)) : data;
+  const result = separateFailedSimulations(data);
+  return skipPositiveSlippage ? filterPositiveSlippage(result, Boolean(params.sender)) : result;
 }
 
 class ComparisonStore {
@@ -290,6 +316,19 @@ class ComparisonStore {
     return stored;
   }
 
+  private removeFailedQuote(failure: ProviderFailure): void {
+    this.quotes = this.quotes.filter((quote) => quote.provider !== failure.provider);
+    this.failures = [
+      ...this.failures.filter((item) => item.provider !== failure.provider),
+      failure,
+    ];
+    if (this.recommendation === failure.provider) {
+      this.recommendation = null;
+      this.recommendationBasis = "none";
+      this.recommendationReason = "Refresh quotes to compare the remaining routes.";
+    }
+  }
+
   refreshProvider(quote: Quote): Promise<Quote> {
     return this.withProviderRefresh(quote, async (params, signal, assertCurrent) => {
       const approvalSpender = this.approvalSpender(params, quote.provider);
@@ -300,6 +339,10 @@ class ComparisonStore {
       );
       assertCurrent();
       const fresh = data.quotes.find((candidate) => candidate.provider === quote.provider);
+      const failure = data.failures.find(
+        (item) => item.provider === quote.provider && item.stage === "simulation"
+      );
+      if (!fresh && failure) this.removeFailedQuote(failure);
       if (
         !fresh ||
         (approvalSpender && fresh.execution?.approval?.spender.toLowerCase() !== approvalSpender)
@@ -319,7 +362,7 @@ class ComparisonStore {
       const attempts = await Promise.allSettled(
         this.quotes
           .filter((quote) => this.isCurrent(quote))
-          .map(async (previous): Promise<RefreshedRoute | null> => {
+          .map(async (previous): Promise<RefreshedRoute | ProviderFailure | null> => {
             if (!(await hasApproval(previous, false))) return null;
             assertCurrent();
             const approvalSpender =
@@ -333,10 +376,15 @@ class ComparisonStore {
               signal
             );
             const quote = data.quotes.find((candidate) => candidate.provider === previous.provider);
+            if (!quote)
+              return (
+                data.failures.find(
+                  (item) => item.provider === previous.provider && item.stage === "simulation"
+                ) ?? null
+              );
             if (
-              !quote ||
-              (approvalSpender &&
-                quote.execution?.approval?.spender.toLowerCase() !== approvalSpender.toLowerCase())
+              approvalSpender &&
+              quote.execution?.approval?.spender.toLowerCase() !== approvalSpender.toLowerCase()
             )
               return null;
             assertCurrent();
@@ -351,9 +399,12 @@ class ComparisonStore {
           })
       );
       assertCurrent();
-      const refreshed = attempts.flatMap((attempt) =>
-        attempt.status === "fulfilled" && attempt.value ? [attempt.value] : []
-      );
+      const refreshed: RefreshedRoute[] = [];
+      for (const attempt of attempts) {
+        if (attempt.status !== "fulfilled" || !attempt.value) continue;
+        if ("stage" in attempt.value) this.removeFailedQuote(attempt.value);
+        else refreshed.push(attempt.value);
+      }
       const winner = bestRefreshedRoute(
         refreshed.filter(({ approved }) => approved),
         anchor.mode === "exactOut"
@@ -426,7 +477,11 @@ class ComparisonStore {
       const walletRequestTimes = new Map<string, number>();
       let data = await requestQuotes({ ...initial, ...keepSpender }, controller.signal);
       if (sequence !== this.sequence || controller.signal.aborted) return;
-      if (watching && !data.recommendation) {
+      if (
+        watching &&
+        !data.recommendation &&
+        !data.failures.some((item) => item.stage === "simulation")
+      ) {
         requestedAt = Date.now();
         data = await requestQuotes(params, controller.signal);
         if (sequence !== this.sequence || controller.signal.aborted) return;

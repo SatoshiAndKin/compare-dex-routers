@@ -332,7 +332,7 @@ for (const network of networks.filter((network) => selectedChainIds.includes(net
   }
 }
 
-test("Ethereum: unfunded 1,000 USDC to crvUSD retains prices and blocks submission", async ({
+test("Ethereum: unfunded 1,000 USDC to crvUSD hides failed simulations and blocks submission", async ({
   page,
   request,
 }, info) => {
@@ -366,15 +366,11 @@ test("Ethereum: unfunded 1,000 USDC to crvUSD retains prices and blocks submissi
     const response = await request.get(`http://127.0.0.1:3120/quote?${params}`, { timeout: 60000 });
     expect(response.ok()).toBe(true);
     const prices = (await response.json()) as components["schemas"]["QuoteResponse"];
-    expect(prices.quotes.some((quote) => quote.provider === "curve")).toBe(true);
+    expect(prices.quotes).toEqual([]);
+    expect(prices.failures).toContainEqual(
+      expect.objectContaining({ provider: "curve", stage: "simulation" })
+    );
     expect(prices.simulation_basis).toBe("wallet_balance");
-    for (const quote of prices.quotes)
-      expect(quote).toMatchObject({
-        sender: account,
-        simulation_status: "failed",
-        execution: null,
-        gas_used: null,
-      });
     await info.attach("unfunded-provider-quotes", {
       body: JSON.stringify(prices, null, 2),
       contentType: "application/json",

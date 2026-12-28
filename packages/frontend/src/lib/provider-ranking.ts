@@ -66,7 +66,9 @@ export function rankProviderQuotes(
   const groups: { simulated: boolean; quotes: Quote[] }[] = [];
   let bestProvider: string | undefined;
   for (const simulated of [true, false]) {
-    const group = quotes.filter((quote) => (quote.simulation_status === "succeeded") === simulated);
+    const group = quotes.filter(
+      (quote) => quote.simulation_status === (simulated ? "succeeded" : "not_run")
+    );
     // Compare simulations only with each other. Use one basis for the entire group.
     const conversion =
       simulated && group.every((quote) => quote.gas_cost_native !== null) ? rate : undefined;

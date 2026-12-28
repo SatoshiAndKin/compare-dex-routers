@@ -252,8 +252,8 @@ submission.
 The guarded Exact Output path requires the requested minimum wallet receipt and caps input spend.
 The wallet keeps any extra output and receives unused funding.
 Each provider can start simulation as soon as its quote arrives. The server returns the original
-quoted output and the simulated output in the same response. Indicated prices are still
-visible when every wallet simulation fails, and the response has no recommended route.
+quoted output and the simulated output for successful simulations. If all simulations fail,
+the response lists the failures and has no recommended route.
 
 1. The browser loads the SPA from nginx.
 2. Config, preferences, or URL parameters select token addresses. Comparison waits for actual token decimals.
@@ -308,11 +308,11 @@ data, total gas cost or recommendation. Missing approval data stays unknown.
 Exact Output starts with the same approval check. If the balance covers at least
 one route's maximum input, the browser makes one wallet simulation request.
 Both passes share one comparison lifecycle. The final response prefers wallet
-quotes and retains same-cycle prices for providers that cannot quote the wallet.
+quotes and retains same-cycle previews for providers that cannot quote the wallet.
+A failed simulation removes the provider's earlier preview.
 
 CDR simulates each Flashprofits Exact Output candidate and ranks executable
-candidates by verified debit plus gas. A failed simulation leaves the price
-visible and makes that candidate ineligible for execution.
+candidates by verified debit plus gas. A failed simulation removes that candidate.
 
 CDR requests Ethereum Velora BUY quotes directly through Spandex with
 `targetOut`. The API checks the Augustus v6.2 transaction, input cap, token
@@ -320,8 +320,8 @@ pair, beneficiary and spender. It simulates the approval and swap and ranks
 the actual wallet debit after refunds. The wallet approves only the cap.
 If the measured receipt is one raw unit short, CDR can request one more unit
 with half the slippage tolerance. The replacement must stay within the first
-cap and pass a new simulation for the original minimum. A failed simulation
-leaves the price visible without a wallet transaction.
+cap and pass a new simulation for the original minimum. If the simulation
+fails, CDR reports the failure without a price or wallet transaction.
 
 The API requests providers concurrently. Flashprofits routes and Velora BUY
 use CDR's wallet balance and allowance checks. Other Spandex routes use SDK
@@ -330,10 +330,10 @@ before submission. CDR does not discover token storage or override ERC-20
 balances.
 
 Preview prices have `simulation_status: "not_run"`, null sender and execution,
-and no wallet approval or swap gas estimate. Failed wallet simulations retain the
-provider's quoted amounts with `simulation_status: "failed"`, a redacted reason,
-and no execution payload. Exact-output prices must meet the requested output;
-a simulated shortfall leaves a valid quoted price unverified.
+and no wallet approval or swap gas estimate. Failed wallet simulations appear
+in `failures` with `stage: "simulation"` and a redacted reason. The API omits
+their amounts and execution payloads. An Exact Output shortfall counts as a
+simulation failure.
 
 Recommendations compare successfully simulated wallet routes using exact integer
 arithmetic, required approval costs, and configuration-order ties. Incomplete
