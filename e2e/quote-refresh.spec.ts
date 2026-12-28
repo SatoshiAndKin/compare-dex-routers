@@ -639,6 +639,58 @@ for (const mode of ["exactIn", "exactOut"] as const) {
   });
 }
 
+test("waits for simulation when a wallet connects and only displays simulated prices", async ({
+  page,
+}) => {
+  const requested = deferred<boolean>();
+  const release = deferred<boolean>();
+  await fixture(page, async ({ quotes }) => {
+    const [simulated, preview] = quotes;
+    if (!simulated?.sender || !preview) return;
+    requested.resolve(true);
+    await release.promise;
+    simulated.quoted_output_amount = "100.55";
+    simulated.output_amount = "98.25";
+    simulated.output_amount_raw = "98250000";
+    preview.simulation_status = "not_run";
+    preview.execution = null;
+  });
+  await installWallet(page, 1, SENDER, async (method, params) => {
+    if (method === "eth_call")
+      return (params[0] as { data: string }).data.startsWith("0x70a08231")
+        ? "0x5f5e100"
+        : `0x${"f".repeat(64)}`;
+    if (method === "eth_getBalance") return "0x8ac7230489e80000";
+    if (method === "eth_gasPrice") return "0x4a817c800";
+    throw new Error(`Unexpected wallet method: ${method}`);
+  });
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  const dex = page.getByRole("region", { name: "DEX router quotes" });
+  await expect(dex.locator(".amounts > strong")).toHaveText("99.98 USDT");
+  await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
+  await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
+  await requested.promise;
+  const refresh = dex.getByRole("button", { name: "Refresh DEX quotes" });
+  const position = () => refresh.evaluate((el) => el.getBoundingClientRect().top + scrollY);
+  const before = await position();
+  try {
+    await expect(dex.locator(".amounts > strong")).toHaveCount(0);
+
+    await expect(dex.getByRole("group", { name: "DEX average trade price" })).toHaveCount(0);
+  } finally {
+    release.resolve(true);
+  }
+  await expect(dex.locator(".amounts > strong")).toHaveText("98.25 USDT");
+  expect(await position()).toBe(before);
+
+  await dex.getByRole("button", { name: "About DEX prices" }).click();
+  await expect(dex).not.toContainText("100.55 USDT");
+  await page.keyboard.press("Escape");
+  await page.getByText(/Provider results and failures/).click();
+  await expect(page.getByText("99.98 USDT")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Select curve" })).toHaveCount(0);
+});
+
 test("keeps unfunded provider prices visible until a funded refresh can simulate", async ({
   page,
 }) => {
@@ -679,6 +731,7 @@ test("keeps unfunded provider prices visible until a funded refresh can simulate
   await page.getByRole("button", { name: "Connect wallet to simulate", exact: true }).click();
   await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
   await expect(card).toContainText("Insufficient USDC balance.");
+  await expect(card).toContainText("Quote only");
   await expect(card).not.toContainText("Connect wallet");
   await expect(page.locator("#sell-amount")).toHaveValue("100");
   await expect(page.locator(".venue-card .amounts > strong")).toHaveText("99.98 USDT");

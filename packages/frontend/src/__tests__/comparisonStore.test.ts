@@ -321,7 +321,7 @@ describe("balance-aware comparisons", () => {
     expect(store.recommendation).toBeNull();
     expect(store.activeQuote?.approval_gas_cost_native).toBe("0.001");
   });
-  it("publishes exact-output results together and preserves a preview when the wallet provider fails", async () => {
+  it("publishes only the simulated exact-output route after the wallet pass", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(1_000);
     const first = preview();
@@ -366,22 +366,12 @@ describe("balance-aware comparisons", () => {
     vi.setSystemTime(3_000);
     pending.resolve({ data: next, response: new Response() });
     await work;
-    expect(store.quotes.map((quote) => store.quoteRequestedAt(quote))).toEqual([2_000, 1_000]);
-    expect(store.quotes[1]).toMatchObject({
-      provider: "curve",
-      sender: walletParams.sender,
-      execution: null,
-      simulation_status: "not_run",
-      approval_gas_used: "50000",
-      approval_gas_cost_native: "0.001",
-      trade_value_usd: null,
-      gas_used: null,
-    });
-    expect(store.quotes[1]?.simulation_reason).toContain("Wallet route unavailable");
-    expect(store.failures).toEqual([]);
+    expect(store.quotes.map((quote) => store.quoteRequestedAt(quote))).toEqual([2_000]);
+    expect(store.quotes.map((quote) => quote.provider)).toEqual(["0x"]);
+    expect(store.failures).toEqual(next.failures);
     expect(store.recommendation).toBe("0x");
   });
-  it("keeps previews when the wallet pass fails and never starts a third pass", async () => {
+  it("discards previews when the wallet pass fails and never starts a third pass", async () => {
     get
       .mockResolvedValueOnce({ data: preview(), response: new Response() })
       .mockRejectedValueOnce(new Error("offline"));
@@ -390,9 +380,9 @@ describe("balance-aware comparisons", () => {
       { read: () => 100000000n, decimals: 6 }
     );
     expect(get).toHaveBeenCalledTimes(2);
-    expect(store.quotes).toHaveLength(2);
+    expect(store.quotes).toEqual([]);
     expect(store.error).toBe("Wallet verification failed: offline");
-    expect(store.isCurrent(store.quotes[0]!)).toBe(false);
+    expect(store.activeQuote).toBeNull();
   });
   it("ignores an obsolete wallet pass after an account change during approval checks", async () => {
     const pending = deferred<TestResponse>();

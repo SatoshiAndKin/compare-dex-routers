@@ -120,7 +120,8 @@ describe("mounted comparison lifecycle", () => {
     }
     flushSync();
     expect(comparisonStore.workflowProvider).toBeNull();
-    expect(comparisonStore.activeQuote?.provider).toBe("curve");
+    if (change === "account") expect(comparisonStore.activeQuote).toBeNull();
+    else expect(comparisonStore.activeQuote?.provider).toBe("curve");
     expect(comparisonStore.quotes).toEqual(makeComparison().quotes);
     expect(comparisonStore.isCurrent(comparisonStore.quotes[0]!)).toBe(false);
     expect(comparisonStore.isLoading).toBe(true);

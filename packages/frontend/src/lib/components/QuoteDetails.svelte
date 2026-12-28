@@ -34,8 +34,7 @@
 <QuoteCosts {quote} basis={recommendationBasis} />
 {#if quote.simulation_status === "succeeded" && quote.quoted_output_amount && quote.quoted_output_amount !== quote.output_amount}
   <span>
-    Quoted {quote.quoted_output_amount}
-    {quote.to_symbol} · Simulated {quote.output_amount}
+    Simulated {quote.output_amount}
     {quote.to_symbol}
   </span>
 {/if}

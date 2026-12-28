@@ -1,6 +1,7 @@
 import { parseUnits } from "viem";
 import type { components } from "../../generated/api-types.js";
-import { canQuoteWallet, mergePreview } from "../quote-preview.js";
+import { canQuoteWallet } from "../quote-preview.js";
+import { walletStore } from "./walletStore.svelte.js";
 import { preferencesStore } from "./preferencesStore.svelte.js";
 import { formStore } from "./formStore.svelte.js";
 import { RATE_LIMIT_MESSAGE } from "../rate-limit.js";
@@ -147,10 +148,39 @@ class ComparisonStore {
   private approvalLock: { quote: Quote; spender: string } | null = null;
   routeChoiceRequired = $state(false);
   activeProvider = $derived(this.workflowProvider ?? this.selectedProvider ?? this.recommendation);
+  // A wallet can connect before the new request starts. Never publish a retained
+  // preview or another account's simulation in that interval.
+  // Only an approval-only response that cannot proceed to simulation may display a wallet preview.
+  private balanceOnly = $state(false);
+  walletRoutes = $derived(
+    walletStore.isConnected
+      ? this.quotes.filter(
+          (quote) =>
+            quote.sender?.toLowerCase() === walletStore.address?.toLowerCase() &&
+            quote.chainId === walletStore.chainId
+        )
+      : []
+  );
+  pricedQuotes = $derived(
+    walletStore.isConnected
+      ? this.walletRoutes.filter(
+          (quote) =>
+            quote.simulation_status === "succeeded" ||
+            (this.balanceOnly && quote.simulation_status === "not_run")
+        )
+      : this.quotes
+  );
   activeQuote = $derived(
     this.routeChoiceRequired
       ? null
-      : (this.quotes.find((quote) => quote.provider === this.activeProvider) ?? null)
+      : (this.pricedQuotes.find((quote) => quote.provider === this.activeProvider) ?? null)
+  );
+  activeSetup = $derived(
+    !walletStore.isConnected || this.routeChoiceRequired
+      ? null
+      : (this.walletRoutes.find(
+          (quote) => quote.provider === this.activeProvider && quote.wallet_setup
+        ) ?? null)
   );
   mode = $state<"exactIn" | "exactOut">("exactIn");
   hasResults = $derived(
@@ -208,6 +238,7 @@ class ComparisonStore {
       return;
     }
     this.quotes = [];
+    this.balanceOnly = false;
     this.failures = [];
     this.error = null;
     this.gasPriceGwei = null;
@@ -474,7 +505,6 @@ class ComparisonStore {
         ? { approvalSpender, provider: this.workflowProvider ?? undefined }
         : {};
       let requestedAt = Date.now();
-      const walletRequestTimes = new Map<string, number>();
       let data = await requestQuotes({ ...initial, ...keepSpender }, controller.signal);
       if (sequence !== this.sequence || controller.signal.aborted) return;
       if (
@@ -487,6 +517,7 @@ class ComparisonStore {
         if (sequence !== this.sequence || controller.signal.aborted) return;
       }
       const raw = balance?.read() ?? null;
+      let balanceOnly = Boolean(initial.approvalOnly);
       if (
         balance &&
         initial.approvalOnly &&
@@ -497,21 +528,18 @@ class ComparisonStore {
               (quote) => BigInt(quote.max_input_amount_raw ?? quote.input_amount_raw) <= raw
             ))
       ) {
+        balanceOnly = false;
         try {
-          const walletRequestedAt = Date.now();
-          const walletQuotes = await requestQuotes(
-            { ...params, ...keepSpender },
-            controller.signal
-          );
-          for (const quote of walletQuotes.quotes)
-            walletRequestTimes.set(quote.provider, walletRequestedAt);
-          data = mergePreview(data, walletQuotes);
+          requestedAt = Date.now();
+          data = await requestQuotes({ ...params, ...keepSpender }, controller.signal);
         } catch (error) {
           if (sequence !== this.sequence || controller.signal.aborted) return;
           this.error = `Wallet verification failed: ${error instanceof Error ? error.message : "Quote request failed"}`;
+          data = { ...data, quotes: [], recommendation: null, recommendation_basis: "none" };
         }
       }
       if (sequence !== this.sequence || controller.signal.aborted) return;
+      this.balanceOnly = balanceOnly;
       // A watched account's simulation provides prices and costs only.
       this.quotes = watching
         ? data.quotes.map((quote) => ({
@@ -521,8 +549,7 @@ class ComparisonStore {
             wallet_setup: undefined,
           }))
         : data.quotes;
-      for (const quote of this.quotes)
-        this.quoteRequestTimes.set(quote, walletRequestTimes.get(quote.provider) ?? requestedAt);
+      for (const quote of this.quotes) this.quoteRequestTimes.set(quote, requestedAt);
       this.failures = data.failures;
       this.gasPriceGwei = data.gas_price_gwei;
       this.usdConversion = data.usd_conversion ?? null;
@@ -531,9 +558,8 @@ class ComparisonStore {
       this.recommendationBasis = data.recommendation_basis;
       this.gasAdjustedRate = data.gas_adjusted_rate;
       this.mode = data.mode;
-      // Show the best quoted price for an approval check without recommending it for execution.
       this.selectedProvider =
-        initial.approvalOnly && !data.recommendation ? (data.quotes[0]?.provider ?? null) : null;
+        balanceOnly && !data.recommendation ? (data.quotes[0]?.provider ?? null) : null;
       if (
         this.workflowProvider &&
         !data.quotes.some((quote) => quote.provider === this.workflowProvider)
