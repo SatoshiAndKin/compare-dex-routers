@@ -20,6 +20,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("provider results", () => {
+  it("shows one missing-price warning for the trade and clears it after a refresh", async () => {
+    store.quotes = [
+      makeQuote({ defillama_price_check: null }),
+      makeQuote({ provider: "curve", defillama_price_check: undefined }),
+    ];
+    store.recommendation = "0x";
+    const view = render(QuoteResults);
+    expect(view.getByRole("alert")).toHaveTextContent("DeFiLlama price check unavailable");
+    store.isLoading = true;
+    await tick();
+    expect(view.getByRole("alert")).toBeVisible();
+    store.quotes = [makeQuote(), makeQuote({ provider: "curve", defillama_price_check: null })];
+    store.isLoading = false;
+    await tick();
+    expect(view.queryByRole("alert")).toBeNull();
+    store.selectProvider("curve");
+    await tick();
+    expect(view.getByRole("alert")).toHaveTextContent("DeFiLlama price check unavailable");
+  });
+
   it.each(["exactIn", "exactOut"] as const)(
     "keeps unsimulated %s prices visible and blocks actions until a verified refresh",
     async (mode) => {

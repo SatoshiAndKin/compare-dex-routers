@@ -8,6 +8,7 @@
   import { formStore } from "../stores/formStore.svelte.js";
   import VenueComparison from "./VenueComparison.svelte";
   import QuoteCard from "./QuoteCard.svelte";
+  import MissingPriceWarning from "./MissingPriceWarning.svelte";
   import QuoteDetails from "./QuoteDetails.svelte";
   import QuoteSimulation from "./QuoteSimulation.svelte";
   import QuoteCosts from "./QuoteCosts.svelte";
@@ -21,6 +22,12 @@
 
   const refreshDisabled = $derived(!formStore.canSubmit || transactionStore.busy);
   const providerListId = $props.id();
+  const missingPrice = $derived(
+    comparisonStore.activeQuote
+      ? !comparisonStore.activeQuote.defillama_price_check
+      : comparisonStore.quotes.length > 0 &&
+          comparisonStore.quotes.every((quote) => !quote.defillama_price_check)
+  );
 
   const recommendedVerified = $derived(
     comparisonStore.quotes.some(
@@ -153,6 +160,9 @@
       </div>
     {/if}
   </div>
+  {#if missingPrice}
+    <MissingPriceWarning />
+  {/if}
   {#if comparisonStore.error}<div class="quote-error" role="alert">
       {comparisonStore.error}. Refresh quotes to retry.
     </div>{/if}

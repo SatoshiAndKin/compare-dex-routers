@@ -113,8 +113,9 @@ button. The API reads `DEFILLAMA_WARNING_BPS` and serves the default through
 `/config` as `defillamaWarningBps`. It uses 50 basis points (0.50%) when the
 value is missing or outside the integer range 0 to 10000. A saved threshold
 in Settings takes priority across chains. A threshold of 0% warns on
-any shortfall. If either price is unavailable, the dialog shows that it could
-not check the price.
+any shortfall. If DeFiLlama cannot supply a reliable price for either token,
+the DEX results and confirmation dialog both warn that the price check is
+unavailable. The dialog shows **Swap Anyway** regardless of the threshold.
 
 ### Flashprofits first-trade gas
 

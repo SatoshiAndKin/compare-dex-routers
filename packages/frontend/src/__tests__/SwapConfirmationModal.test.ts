@@ -236,6 +236,18 @@ describe("SwapConfirmationModal", () => {
     expect(transactionStore.swapConfirmation).toBeNull();
   });
 
+  it("warns when DeFiLlama cannot check the trade, regardless of the threshold", () => {
+    expect(preferencesStore.setDefillamaWarningPercent("100")).toBeNull();
+    transactionStore.swapConfirmation = {
+      routerName: "spandex",
+      quote: makeQuote({ defillama_price_check: null }),
+    };
+    const { getByRole } = render(SwapConfirmationModal);
+    expect(getByRole("alert")).toHaveTextContent("DeFiLlama price check unavailable");
+    expect(getByRole("dialog")).toHaveAccessibleDescription(/DeFiLlama price check unavailable/);
+    expect(getByRole("button", { name: "Swap Anyway" })).toBeVisible();
+  });
+
   it.each([
     [5, false],
     [49, false],

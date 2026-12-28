@@ -41,6 +41,11 @@ export function makeQuote(overrides: Partial<Quote> = {}): Quote {
     approval_gas_cost_usd: "0",
     trade_value_usd: "1000",
     net_value_usd: "995.2",
+    defillama_price_check: {
+      worse_than_reference: true,
+      shortfall_bps: 5,
+      shortfall_usd: "0.05",
+    },
     ...overrides,
   };
 }
