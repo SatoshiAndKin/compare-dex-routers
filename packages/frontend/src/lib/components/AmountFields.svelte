@@ -184,7 +184,7 @@
   }
   .trade-options {
     display: grid;
-    grid-template-columns: minmax(max-content, 2fr) minmax(0, 1fr);
+    grid-template-columns: minmax(max-content, 2fr) minmax(7.5rem, 1fr);
     align-items: center;
     gap: var(--section-gap);
   }
@@ -298,6 +298,8 @@
     .amount-label {
       font-size: 0.875rem;
     }
+  }
+  @media (max-width: 389px) {
     .trade-options {
       grid-template-columns: minmax(0, 1fr);
     }
