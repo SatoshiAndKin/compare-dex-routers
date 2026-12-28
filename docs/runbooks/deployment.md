@@ -138,9 +138,10 @@ the delegation in their wallet. A fresh check confirms the change.
 
 Each interpreter address is a factory constructor argument. If the address
 or factory bytecode changes, mine a new salt with Salty and update the
-Flashprofits deployment manifest. The API validates the salt, predicted
-address and zero-byte count against the manifest. Development permits any
-score, including zero. Restore the seven-zero-byte minimum before deployment.
+Flashprofits deployment manifest. During development, cap each Salty
+search at 120 seconds and use the best verified score. Flashprofits checks
+the prediction and zero-byte count against the manifest. CDR checks the
+prediction and uses the runtime hash to verify deployed code.
 Rehearse wallet setup on a fork and verify the factory runtime before publishing.
 
 Use the [private Tailscale origin](../../TAILSCALE.md) for deployment health
