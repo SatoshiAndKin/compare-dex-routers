@@ -1,5 +1,8 @@
-import { render, fireEvent } from "@testing-library/svelte";
+import { render, fireEvent, waitFor } from "@testing-library/svelte";
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { keccak256 } from "viem";
+import { walletStore } from "../lib/stores/walletStore.svelte.js";
+import { apiClient } from "../lib/api.js";
 import SettingsModal from "../lib/components/SettingsModal.svelte";
 import { settingsStore } from "../lib/stores/settingsStore.svelte.js";
 import { tokenListStore } from "../lib/stores/tokenListStore.svelte.js";
@@ -10,9 +13,11 @@ import { loadPreferences } from "../lib/stores/preferencesStore.svelte.js";
 // Mock API client (tokenListStore uses it)
 // ---------------------------------------------------------------------------
 
+const get = vi.hoisted(() => vi.fn().mockResolvedValue({ data: { tokenlists: [], tokens: [] } }));
 vi.mock("../lib/api.js", () => ({
   apiClient: {
-    GET: vi.fn().mockResolvedValue({ data: { tokenlists: [], tokens: [] } }),
+    POST: vi.fn(),
+    GET: get,
   },
 }));
 
@@ -46,6 +51,66 @@ describe("SettingsModal", () => {
     vi.clearAllMocks();
     localStorage.clear();
     formStore.chainId = 1;
+  });
+
+  it("offers an optional upgrade for a verified old delegation and rechecks the wallet", async () => {
+    const active = {
+      version: "1.0.0",
+      address: "0x1111111111111111111111111111111111111111",
+      codeHash: keccak256("0x01"),
+    };
+    const target = {
+      version: "3.0.0",
+      address: "0x2222222222222222222222222222222222222222",
+      codeHash: keccak256("0x02"),
+    };
+    const owner = "0x3333333333333333333333333333333333333333";
+    let delegated = active;
+    const request = vi.fn(async ({ method, params }: { method: string; params?: unknown[] }) => {
+      if (method === "eth_chainId") return "0x1";
+      if (method !== "eth_getCode") throw new Error("Unexpected wallet method");
+      if (params?.[0] === owner) return `0xef0100${delegated.address.slice(2)}`;
+      return params?.[0] === active.address ? "0x01" : "0x02";
+    });
+    get.mockResolvedValue({ data: [target, active], response: new Response() });
+    walletStore.provider = { request };
+    walletStore.address = owner;
+    walletStore.chainId = 1;
+    try {
+      settingsStore.openSettings();
+      const view = render(SettingsModal);
+      const button = await view.findByRole("button", { name: "Upgrade Flash Account" });
+      await fireEvent.click(button);
+      expect(await view.findByText(target.address)).toBeVisible();
+      delegated = target;
+      await fireEvent.click(view.getByRole("button", { name: "Check delegation" }));
+      expect(await view.findByText(/FlashAccount 3.0.0 verified/)).toBeVisible();
+      expect(view.queryByRole("button", { name: "Upgrade Flash Account" })).toBeNull();
+      expect(
+        request.mock.calls.every(([call]) => ["eth_chainId", "eth_getCode"].includes(call.method))
+      ).toBe(true);
+    } finally {
+      walletStore.disconnect();
+      get.mockResolvedValue({ data: { tokenlists: [], tokens: [] } });
+    }
+  });
+
+  it("refreshes the Flashprofits contracts from Settings", async () => {
+    settingsStore.openSettings();
+    const view = render(SettingsModal);
+    const button = view.getByRole("button", { name: "Refresh Flashprofits contracts" });
+    vi.mocked(apiClient.POST).mockResolvedValueOnce({
+      response: new Response(null, { status: 204 }),
+      data: undefined,
+    });
+    await fireEvent.click(button);
+    expect(apiClient.POST).toHaveBeenCalledWith("/flashprofits/wallet-contracts/refresh");
+    await waitFor(() => expect(view.getByText("Flashprofits contracts updated.")).toBeVisible());
+    vi.mocked(apiClient.POST).mockRejectedValueOnce(new Error("unavailable"));
+    await fireEvent.click(button);
+    await waitFor(() =>
+      expect(view.getByText("Could not refresh Flashprofits contracts.")).toBeVisible()
+    );
   });
 
   it("validates, saves, restores and clears the Coinbase fee without changing chain preferences", async () => {

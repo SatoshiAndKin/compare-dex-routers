@@ -10,6 +10,7 @@ import {
 import {
   readBalance,
   quantity,
+  walletCode,
   gasMargin,
   transactionFees,
   hex,
@@ -134,19 +135,6 @@ async function permit2SetupIsReady(
     data: result as Hex,
   });
   return reset ? approved === 0n : approved >= amount;
-}
-
-async function walletCode(
-  provider: EIP1193Provider,
-  address: string,
-  chainId: number
-): Promise<Hex> {
-  const code = await provider.request({ method: "eth_getCode", params: [address, "latest"] });
-  if (parseWalletChainId(await provider.request({ method: "eth_chainId" })) !== chainId)
-    throw new Error("Wallet network changed. Switch back to Ethereum to check the contract.");
-  if (typeof code !== "string" || !/^0x(?:[0-9a-f]{2})*$/i.test(code))
-    throw new Error("The wallet could not check the Flashprofits contract code.");
-  return code as Hex;
 }
 
 async function setupIsReady(
