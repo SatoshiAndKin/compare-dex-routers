@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack, type Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { formatUnits, parseUnits } from "viem";
   import { isRateLimited, RATE_LIMIT_MESSAGE } from "../rate-limit.js";
   import { apiClient } from "../api.js";
@@ -35,7 +35,6 @@
     dex,
     dexInfo,
     providers,
-    onReviewDex,
   }: {
     params: CompareParams | null;
     quotes: Quote[];
@@ -53,11 +52,12 @@
     dex?: Snippet<[string | null, Snippet]>;
     dexInfo?: Snippet<[() => void, string | null]>;
     providers?: Snippet<[string | null]>;
-    onReviewDex?: (setupProvider: string) => boolean;
   } = $props();
   type ReadyEstimate = Extract<components["schemas"]["CoinbaseEstimate"], { status: "ready" }>;
   let estimate = $state<{ key: string; data: ReadyEstimate } | null>(null);
-  const result = $derived(estimate?.data ?? null);
+  const result = $derived(
+    walletStore.isConnected && !quotes.length ? null : (estimate?.data ?? null)
+  );
   let lastTrade = "";
   let error = $state("");
   let loading = $state(false);
@@ -70,7 +70,6 @@
   let prices = $state<HTMLDivElement | null>(null);
   let priceHeight = $state(0);
   let dexPopover: InfoPopover;
-  let selectedRoute = $state<HTMLElement | null>(null);
   let lastDexQuote = $state.raw<Quote | null>(null);
   const coinbaseAged = $derived(result !== null && now >= Date.parse(result.expires_at));
   const overviewPending = $derived(stale || dexRefreshing || loading);
@@ -84,17 +83,6 @@
       message = "Copy failed. Type the pair in Advanced search.";
     }
     if (request === copyRequest) copiedMarket = { id, message };
-  }
-
-  async function reviewDex(): Promise<void> {
-    if (!displayedDex?.wallet_setup || !onReviewDex?.(displayedDex.provider)) {
-      dexPopover.show();
-      return;
-    }
-    await tick();
-    const target = selectedRoute?.querySelector<HTMLElement>("#selected-dex-actions");
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "nearest" });
   }
 
   // Save settled geometry. A refresh must not move the wallet controls below it.
@@ -241,12 +229,6 @@
     selectedProvider ? pricedDex.find((route) => route.provider === selectedProvider) : rankedDex[0]
   );
   const displayedDex = $derived(displayedRoute?.quote ?? null);
-  const betterUnverified = $derived(
-    displayedDex &&
-      displayedDex === rankedDex[0]?.quote &&
-      displayedDex.simulation_status !== "succeeded" &&
-      rankedDex.some(({ quote }) => quote.simulation_status === "succeeded")
-  );
   const dexIncludesGas = $derived(rankedDex.some((route) => route.gasKnown));
   $effect(() => {
     if (displayedDex) lastDexQuote = displayedDex;
@@ -426,10 +408,7 @@
               {@render dexInfo?.(close, quoteForDexAge?.provider ?? null)}
               {#if dexIncludesGas}
                 <strong>DEX comparison includes gas where available</strong>
-                <span>
-                  Gas estimates cover the swap and required approvals. Other routes use their quoted
-                  price.
-                </span>
+                <span> Gas estimates cover the swap and required approvals. </span>
               {:else}
                 <strong>DEX comparison excludes gas</strong>
                 <span>
@@ -454,9 +433,6 @@
         </header>
         <div bind:this={prices} style:min-height={overviewPending ? `${priceHeight}px` : undefined}>
           {#if displayedDex}
-            {#if betterUnverified}
-              <div class="unverified-price">Better quote · Unverified</div>
-            {/if}
             {@render amount(
               exactOut ? displayedDex.input_amount : displayedDex.output_amount,
               exactOut ? displayedDex.from_symbol : displayedDex.to_symbol,
@@ -494,7 +470,13 @@
               </div>
             {/if}
           {:else if params || dex}
-            <p class="venue-status">{stale ? "Previous DEX quotes" : "No matching DEX price"}</p>
+            <p class="venue-status">
+              {dexRefreshing && walletStore.isConnected
+                ? "Waiting for simulation…"
+                : stale
+                  ? "Previous DEX quotes"
+                  : "No matching DEX price"}
+            </p>
           {/if}
         </div>
         {#snippet actions()}
@@ -505,8 +487,8 @@
               !displayedDex && "pending-price",
             ]}
           >
-            {#if quoteForDexAge && dex && (!walletStore.isConnected || quoteForDexAge.wallet_setup)}
-              <button class="trade-button" type="button" onclick={reviewDex}>
+            {#if quoteForDexAge && dex && !walletStore.isConnected}
+              <button class="trade-button" type="button" onclick={() => dexPopover.show()}>
                 Review DEX route
               </button>
             {/if}
@@ -524,7 +506,6 @@
             id="selected-dex-route"
             class="selected-dex-route"
             aria-label="Selected DEX route"
-            bind:this={selectedRoute}
           >
             {@render dex(quoteForDexAge?.provider ?? null, actions)}
           </section>
@@ -663,11 +644,6 @@
     display: grid;
     min-width: 0;
     gap: var(--section-gap);
-  }
-  .unverified-price {
-    color: var(--warning);
-    font-size: 0.875rem;
-    text-align: center;
   }
   .venue-status {
     color: var(--text-muted);

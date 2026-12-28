@@ -48,7 +48,7 @@ test("offers an upgrade for a verified delegation and checks the wallet after th
   expect(sent).toBe(false);
 });
 
-test("reviews the better Future Routing quote and resumes deployment in the trade action area", async ({
+test("reviews Future Routing setup without an unverified price and resumes deployment", async ({
   page,
 }) => {
   let step = 0;
@@ -128,21 +128,23 @@ test("reviews the better Future Routing quote and resumes deployment in the trad
   const region = page.getByRole("region", { name: "Selected DEX route" });
   const deploy = region.getByRole("button", { name: "Deploy and set up Flashprofits" });
   const swap = region.getByRole("button", { name: "Execute swap" });
-  const review = page.getByRole("button", { name: "Review DEX route" });
+  const review = page.getByRole("button", { name: "Review wallet setup" });
+  const openSetup = async () => {
+    await page.getByText(/Provider results and failures/).click();
+    await review.click();
+    await expect(region.locator("#selected-dex-actions")).toBeFocused();
+  };
 
   await expect(
     region.getByRole("group", { name: "Quote from nordstern", exact: true })
   ).toBeVisible();
   const dex = page.getByRole("region", { name: "DEX router quotes" });
-  await expect(dex.getByText("Better quote · Unverified")).toBeVisible();
-  await expect(
-    dex.getByText("0.3% ($0.30) more value vs nordstern", { exact: true })
-  ).toBeVisible();
-  await review.click();
+  await expect(dex.locator(".amounts > strong")).toHaveText("99.95 USDT");
+  await expect(page.getByText("100.25 USDT")).toHaveCount(0);
+  await openSetup();
   await expect(
     region.getByRole("group", { name: "Quote from Future Routing", exact: true })
   ).toBeVisible();
-  await expect(region.locator("#selected-dex-actions")).toBeFocused();
   await expect(region.getByText(/Next: deploy the AmountFlow interpreter/)).toContainText(
     "Next step gas estimate: 0.000531052956694 ETH (≈$1.27)."
   );
@@ -166,7 +168,7 @@ test("reviews the better Future Routing quote and resumes deployment in the trad
   await expect(
     region.getByRole("group", { name: "Quote from nordstern", exact: true })
   ).toBeVisible();
-  await review.click();
+  await openSetup();
   await expect(region.getByText(/Next: create your wallet executor/)).toBeVisible();
   await expect(swap).toHaveCount(0);
   await deploy.click();

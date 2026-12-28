@@ -3,11 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import QuoteResults from "../lib/components/QuoteResults.svelte";
 import { comparisonStore as store } from "../lib/stores/comparisonStore.svelte.js";
 import { walletStore } from "../lib/stores/walletStore.svelte.js";
-import { makeQuote, SENDER } from "./quote-fixture.js";
+import { makeComparison, makeQuote, SENDER } from "./quote-fixture.js";
 import { tick } from "svelte";
 import { balanceStore } from "../lib/stores/balanceStore.svelte.js";
 import { transactionStore } from "../lib/stores/transactionStore.svelte.js";
+const { get } = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock("../lib/api.js", () => ({ apiClient: { GET: get } }));
 beforeEach(() => {
+  get.mockReset().mockResolvedValue({ data: { status: "unavailable", reason: "No market" } });
   store.invalidate();
   store.mode = "exactIn";
   transactionStore.busy = false;
@@ -54,8 +57,27 @@ describe("provider results", () => {
         simulation_reason:
           "Insufficient USDC balance. Fund your wallet and refresh to simulate this route.",
       });
-      store.quotes = [pending];
-      store.recommendation = "0x";
+      get.mockResolvedValueOnce({
+        data: makeComparison({
+          quotes: [pending],
+          mode,
+          recommendation: null,
+          recommendation_basis: "none",
+        }),
+        response: new Response(),
+      });
+      await store.compare(
+        {
+          chainId: pending.chainId,
+          from: pending.from,
+          to: pending.to,
+          amount: pending.amount,
+          slippageBps: pending.slippage_bps,
+          mode,
+          sender: SENDER,
+        },
+        { read: () => 0n, decimals: 6 }
+      );
       const view = render(QuoteResults);
       expect(view.container.querySelector(".quote-card")).toHaveTextContent("Quote only");
       expect(view.container.querySelector(".quote-card")).toHaveTextContent(
@@ -73,6 +95,7 @@ describe("provider results", () => {
       );
       expect(view.queryByRole("button", { name: "Execute swap" })).toBeNull();
       store.quotes = [makeQuote({ mode })];
+      store.recommendation = "0x";
       store.isLoading = false;
       await tick();
       expect(view.container.querySelector(".quote-results")).toHaveTextContent(

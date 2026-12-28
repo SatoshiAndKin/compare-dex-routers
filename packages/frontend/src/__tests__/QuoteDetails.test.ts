@@ -94,11 +94,12 @@ describe("QuoteDetails", () => {
     expect(view.queryByRole("link")).toBeNull();
   });
 
-  it("shows the quoted and simulated amounts only when they differ", () => {
+  it("shows only the simulated output when the provider quoted a different amount", () => {
     const view = render(QuoteDetails, {
       props: { quote: makeQuote({ quoted_output_amount: "100" }) },
     });
-    expect(view.getByText("Quoted 100 USDT · Simulated 99.95 USDT")).toBeVisible();
+    expect(view.getByText("Simulated 99.95 USDT")).toBeVisible();
+    expect(view.queryByText(/Quoted 100 USDT/)).toBeNull();
     expect(view.getByText("$4.80")).toBeVisible();
     expect(view.getByText("Simulation passed. Wallet checks required.")).toBeVisible();
   });

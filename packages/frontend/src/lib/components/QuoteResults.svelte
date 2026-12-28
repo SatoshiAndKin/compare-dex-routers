@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack, type Snippet } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import QuoteWalletButton from "./QuoteWalletButton.svelte";
   import { isPreviewQuote } from "../quote-preview.js";
   import { comparisonStore } from "../stores/comparisonStore.svelte.js";
@@ -22,17 +22,29 @@
 
   const refreshDisabled = $derived(!formStore.canSubmit || transactionStore.busy);
   const providerListId = $props.id();
+  const checks = $derived(
+    walletStore.isConnected
+      ? comparisonStore.walletRoutes.filter(
+          (quote) => !comparisonStore.pricedQuotes.includes(quote)
+        )
+      : []
+  );
+  const route = $derived(comparisonStore.activeQuote ?? comparisonStore.activeSetup);
+  const recommendation = $derived(
+    comparisonStore.pricedQuotes.some((quote) => quote.provider === comparisonStore.recommendation)
+      ? comparisonStore.recommendation
+      : null
+  );
   const missingPrice = $derived(
     comparisonStore.activeQuote
       ? !comparisonStore.activeQuote.defillama_price_check
-      : comparisonStore.quotes.length > 0 &&
-          comparisonStore.quotes.every((quote) => !quote.defillama_price_check)
+      : comparisonStore.pricedQuotes.length > 0 &&
+          comparisonStore.pricedQuotes.every((quote) => !quote.defillama_price_check)
   );
 
   const recommendedVerified = $derived(
-    comparisonStore.quotes.some(
-      (quote) =>
-        quote.provider === comparisonStore.recommendation && quote.simulation_status === "succeeded"
+    comparisonStore.pricedQuotes.some(
+      (quote) => quote.provider === recommendation && quote.simulation_status === "succeeded"
     )
   );
   const rankingRate = $derived(
@@ -42,7 +54,7 @@
   );
   const providerRanking = $derived(
     rankProviderQuotes(
-      comparisonStore.quotes,
+      comparisonStore.pricedQuotes,
       comparisonStore.mode,
       rankingRate,
       comparisonStore.usdConversion?.native_price_usd
@@ -63,9 +75,17 @@
 
   $effect(() => {
     if (comparisonStore.isLoading || comparisonStore.isStale || transactionStore.busy) return;
-    const quotes = [...comparisonStore.quotes];
+    const quotes = [...comparisonStore.pricedQuotes];
     untrack(() => transactionStore.refreshRouteAllowances(quotes));
   });
+
+  async function reviewSetup(provider: string): Promise<void> {
+    selectProvider(provider);
+    await tick();
+    const target = document.getElementById("selected-dex-actions");
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest" });
+  }
 
   function selectProvider(provider: string): void {
     if (transactionStore.busy || comparisonStore.isLoading) return;
@@ -80,21 +100,17 @@
     {watching}
     dex={comparisonStore.hasResults ? dexActions : undefined}
     providers={comparisonStore.hasResults ? providerList : undefined}
-    quotes={comparisonStore.quotes}
-    recommendation={comparisonStore.recommendation}
-    selectedProvider={comparisonStore.workflowProvider ?? comparisonStore.selectedProvider}
+    quotes={comparisonStore.pricedQuotes}
+    {recommendation}
+    selectedProvider={comparisonStore.activeSetup && !comparisonStore.activeQuote
+      ? null
+      : (comparisonStore.workflowProvider ?? comparisonStore.selectedProvider)}
     gasAdjustedRate={rankingRate}
     nativePriceUsd={comparisonStore.usdConversion?.native_price_usd}
     dexRefreshDisabled={refreshDisabled}
     stale={comparisonStore.venuePricesStale}
     dexRefreshing={comparisonStore.isLoading}
     quoteRequestedAt={(quote) => comparisonStore.quoteRequestedAt(quote)}
-    onReviewDex={(setupProvider) => {
-      if (transactionStore.busy || comparisonStore.isLoading) return false;
-      selectProvider(setupProvider);
-      comparisonStore.workflowProvider = setupProvider;
-      return true;
-    }}
   >
     {#snippet dexInfo(close, displayedProvider)}
       {#if comparisonStore.activeQuote}
@@ -124,10 +140,14 @@
     {#snippet dexStatus()}
       <div class="quote-status" role="status" aria-label="Quote loading status">
         {#if comparisonStore.isLoading}
-          {comparisonStore.quotes.length ? "Refreshing…" : "Loading provider prices…"}
+          {comparisonStore.pricedQuotes.length
+            ? "Refreshing…"
+            : walletStore.isConnected
+              ? "Simulating routes…"
+              : "Loading provider prices…"}
         {:else if comparisonStore.isStale && !comparisonStore.error}
           Previous quote. Enter a valid trade to refresh.
-        {:else if comparisonStore.quotes.length && !comparisonStore.recommendation}
+        {:else if comparisonStore.pricedQuotes.length && !recommendation}
           <span>{comparisonStore.recommendationReason ?? "No verified route"}</span>
         {/if}
       </div>
@@ -137,21 +157,30 @@
 
 {#snippet dexActions(displayedProvider: string | null, actions: Snippet)}
   <div class="quote-body">
-    {#if comparisonStore.activeQuote}
+    {#if route}
       <QuoteCard
-        quote={comparisonStore.activeQuote}
+        quote={route}
         {actions}
-        showSelected={comparisonStore.activeQuote.provider !== displayedProvider}
+        showSelected={comparisonStore.activeQuote !== null && route.provider !== displayedProvider}
         refreshing={comparisonStore.isLoading}
       />
     {:else}
       {@render actions()}
       <div class="quote-placeholder" aria-label="Quote result">
-        {#if comparisonStore.isLoading}<span>Finding your best route…</span>
+        {#if comparisonStore.isLoading}
+          <span>
+            {walletStore.isConnected
+              ? "Waiting for a simulated price…"
+              : "Finding your best route…"}
+          </span>
+        {:else if walletStore.isConnected && walletStore.chainId !== formStore.chainId}
+          <span>Switch networks to simulate this trade.</span>
+        {:else if walletStore.isConnected && checks.length && !comparisonStore.pricedQuotes.length}
+          <QuoteSimulation quote={checks[0]!} />
         {:else}<p class="quote-error" role="alert">
             {comparisonStore.workflowProvider || comparisonStore.selectedProvider
               ? `${comparisonStore.activeProvider} is unavailable for this workflow. Select and review a route to continue.`
-              : comparisonStore.quotes.length
+              : comparisonStore.pricedQuotes.length
                 ? (comparisonStore.recommendationReason ??
                   "No verified route. Review provider prices below.")
                 : (comparisonStore.recommendationReason ??
@@ -166,19 +195,19 @@
   {#if comparisonStore.error}<div class="quote-error" role="alert">
       {comparisonStore.error}. Refresh quotes to retry.
     </div>{/if}
-  {#if comparisonStore.recommendation && (comparisonStore.activeProvider !== comparisonStore.recommendation || comparisonStore.routeChoiceRequired)}
+  {#if recommendation && (comparisonStore.activeProvider !== recommendation || comparisonStore.routeChoiceRequired)}
     <div class="route-choice">
-      {#if comparisonStore.recommendation !== displayedProvider}
+      {#if recommendation !== displayedProvider}
         <span>
-          {recommendedVerified ? "Recommended" : "Best quoted price"}: {comparisonStore.recommendation}
+          {recommendedVerified ? "Recommended" : "Best quoted price"}: {recommendation}
         </span>
-        <PositiveSlippageWarning provider={comparisonStore.recommendation} />
+        <PositiveSlippageWarning provider={recommendation} />
       {/if}
       <button
         class="trade-button"
         type="button"
         disabled={transactionStore.busy || comparisonStore.isLoading}
-        onclick={() => selectProvider(comparisonStore.recommendation!)}
+        onclick={() => selectProvider(recommendation!)}
       >
         {recommendedVerified ? "Use recommended route" : "Show best quoted price"}
       </button>
@@ -202,13 +231,14 @@
   <details class="provider-list accordion">
     <summary class="disclosure-summary">
       <span>
-        Provider results and failures ({comparisonStore.quotes.length +
+        Provider results and failures ({comparisonStore.pricedQuotes.length +
+          checks.length +
           comparisonStore.failures.length})
       </span>
       <DisclosureChevron />
     </summary>
     <div class="details-content">
-      {#if !watching && !walletStore.isConnected && comparisonStore.quotes.some(isPreviewQuote)}
+      {#if !watching && !walletStore.isConnected && comparisonStore.pricedQuotes.some(isPreviewQuote)}
         <QuoteWalletButton label="Connect wallet to simulate routes" />
       {/if}
       {#each providerRanking.groups as { simulated, quotes } (simulated)}
@@ -273,6 +303,23 @@
             {#if surplusLabel}<span id={descriptionId} hidden>{surplusLabel}</span>{/if}
           </article>
         {/each}
+      {/each}
+      {#each checks as check (check.provider)}
+        <article class="provider-entry" aria-label={check.provider}>
+          <h3>{check.provider}</h3>
+          <QuoteSimulation quote={check} />
+          <QuoteCosts quote={check} basis="none" providerCard />
+          {#if check.wallet_setup}
+            <button
+              class="trade-button"
+              type="button"
+              disabled={transactionStore.busy || comparisonStore.isLoading}
+              onclick={() => reviewSetup(check.provider)}
+            >
+              Review wallet setup
+            </button>
+          {/if}
+        </article>
       {/each}
       {#each comparisonStore.failures as failure (failure.provider)}
         <details class="provider-failure accordion">

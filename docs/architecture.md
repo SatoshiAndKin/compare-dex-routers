@@ -295,7 +295,8 @@ Both app Compose files forward all seven `RPC_URL_<id>` overrides. The API liste
 `quotes.ts` ranks every successful provider together with exact integer arithmetic and configuration-order ties. It starts trade quotes and native-token valuation concurrently after sharing token metadata. It uses canonical wrapped native tokens for conversion rates. Missing gas or rate data causes an explicit raw-amount comparison. The quote endpoint uses `quote-response.ts`; OpenAPI and the generated frontend client share that contract.
 
 Connecting a wallet refreshes the balance and quotes for the selected trade.
-Disconnected and wrong-network wallets use previews without a sender. Balance
+Disconnected users see previews without a sender. A connected wallet on the
+wrong network must switch networks to see prices. Balance
 reads are scoped to account, provider, chain, and token. The browser caches them
 for 30 seconds. Manual comparisons bypass that cache.
 
@@ -307,9 +308,11 @@ data, total gas cost or recommendation. Missing approval data stays unknown.
 
 Exact Output starts with the same approval check. If the balance covers at least
 one route's maximum input, the browser makes one wallet simulation request.
-Both passes share one comparison lifecycle. The final response prefers wallet
-quotes and retains same-cycle previews for providers that cannot quote the wallet.
-A failed simulation removes the provider's earlier preview.
+Both passes share one comparison lifecycle. The browser hides previews when a
+wallet connects. It shows the simulated amount for each successful route and
+keeps the last simulated prices during a refresh of the same trade. If the
+balance check prevents simulation, the browser shows the approval-only amounts
+as quotes. A failed simulation removes the provider's price.
 
 CDR simulates each Flashprofits Exact Output candidate and ranks executable
 candidates by verified debit plus gas. A failed simulation removes that candidate.
@@ -426,8 +429,9 @@ The info button shows the selected route, simulation status, gas costs and
 approval details. It links available token, pool and contract addresses to
 the explorer for the quote chain. The server
 recommends the best quoted DEX price for a preview. With a wallet, it selects
-the best route that passed simulation. The DEX card labels a better unverified
-price separately. A manual selection or active approval can override the default.
+the best route that passed simulation. The provider list keeps setup actions
+available without displaying unverified prices. A manual selection or active
+approval can override the default.
 Each venue card uses one quote to calculate both rate directions.
 
 The Coinbase estimate assumes the funds are on the exchange and excludes
