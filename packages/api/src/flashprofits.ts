@@ -124,6 +124,7 @@ export type FlashprofitsPrice = {
   wallet_setup?: WalletSetup;
   setupGasUsed?: bigint | null;
   wallet_setup_error?: string;
+  approval?: { token: Address; spender: Address } | null;
   walletExecution?: NonNullable<QuoteResult["execution"]>;
   walletSimulationError?: Error;
   compareAccessList?: () => Promise<AccessListResult | null>;
@@ -144,7 +145,8 @@ async function price(
   wallet: WalletBinding | null | undefined,
   estimateSetup: (step: WalletSetup) => Promise<bigint | null>,
   comparison: AccessListComparisonOptions | undefined,
-  reserveAtoms: boolean
+  reserveAtoms: boolean,
+  approvalOnly: boolean
 ): Promise<FlashprofitsPrice | FlashprofitsFailure> {
   if (result.status === "unavailable") {
     return { success: false, provider, error: new Error(result.reason) };
@@ -194,7 +196,7 @@ async function price(
     !client ||
     (!direct && (!account || !plan || plan.account.toLowerCase() !== account.account.toLowerCase()))
   )
-    return setupOnly(quote, setup[0], estimateSetup);
+    return approvalOnly ? quote : setupOnly(quote, setup[0], estimateSetup);
   if (
     !direct &&
     (!plan?.plan.startsWith("0x04") ||
@@ -243,6 +245,8 @@ async function price(
     const prefix = plan?.plan.slice(2 + 70 * 2, 2 + 72 * 2);
     const reservationFlags = prefix?.startsWith("11") ? Number.parseInt(prefix.slice(2), 16) : 0;
     if (reservationFlags && !reserveAtoms) throw new Error("Unexpected wallet reservation");
+    quote.approval = tx.approval;
+    if (approvalOnly) return quote;
     const captured = comparison
       ? captureSwapSimulation(client, { ...tx, from: swap.swapperAccount }, comparison)
       : undefined;
@@ -329,6 +333,7 @@ async function price(
       },
     };
   } catch (error) {
+    if (approvalOnly) return quote;
     logger.debug({ provider, error }, "Flashprofits wallet simulation failed");
     return setupOnly(
       {
@@ -488,7 +493,8 @@ export async function fetchFlashprofitsPrices(
   onlyProvider?: string,
   approvalSpender?: string,
   comparison?: AccessListComparisonOptions,
-  reserveAtoms = false
+  reserveAtoms = false,
+  approvalOnly = false
 ): Promise<Array<FlashprofitsPrice | FlashprofitsFailure>> {
   try {
     const resolveWallet = () =>
@@ -645,13 +651,16 @@ export async function fetchFlashprofitsPrices(
             binding,
             estimateSetup,
             comparison,
-            reserveAtoms
+            reserveAtoms,
+            approvalOnly
           );
           if (
             approvalSpender &&
             priced.success &&
-            priced.walletExecution?.approval?.spender.toLowerCase() !==
-              approvalSpender.toLowerCase()
+            (approvalOnly
+              ? priced.approval
+              : priced.walletExecution?.approval
+            )?.spender.toLowerCase() !== approvalSpender.toLowerCase()
           ) {
             return {
               success: false,
@@ -669,7 +678,9 @@ export async function fetchFlashprofitsPrices(
         ) => {
           alternatives?.pending.abort();
           const candidates =
-            client && primary.status === "quoted" ? (primary.route.alternatives ?? []) : [];
+            client && !approvalOnly && primary.status === "quoted"
+              ? (primary.route.alternatives ?? [])
+              : [];
           if (!candidates.length) {
             alternatives = undefined;
             return;

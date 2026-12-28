@@ -719,7 +719,7 @@ test("keeps unfunded provider prices visible until a funded refresh can simulate
 });
 
 for (const funded of [false, true]) {
-  test(`exact-output refresh uses ${funded ? "one preview and one wallet pass" : "only previews when unaffordable"}`, async ({
+  test(`exact-output refresh uses ${funded ? "one approval check and one wallet pass" : "only approval checks when unaffordable"}`, async ({
     page,
   }) => {
     await fixture(page);
@@ -744,15 +744,20 @@ for (const funded of [false, true]) {
       ).toContainText("Simulation passed.");
     else await expect(card).toContainText("Insufficient USDC balance.");
     await expect(page.locator(".quote-results")).toHaveAttribute("aria-busy", "false");
-    const senders: (string | null)[] = [];
+    const requests: URLSearchParams[] = [];
     await page.route("**/api/quote?**", async (route) => {
-      senders.push(new URL(route.request().url()).searchParams.get("sender"));
+      requests.push(new URL(route.request().url()).searchParams);
       await route.fallback();
     });
     await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
-    await expect.poll(() => senders.length).toBe(funded ? 2 : 1);
+    await expect.poll(() => requests.length).toBe(funded ? 2 : 1);
     await expect(page.locator(".quote-results")).toHaveAttribute("aria-busy", "false");
-    expect(senders).toEqual(funded ? [null, SENDER] : [null]);
+    expect(requests.map((query) => query.get("sender"))).toEqual(
+      funded ? [SENDER, SENDER] : [SENDER]
+    );
+    expect(requests.map((query) => query.get("approvalOnly"))).toEqual(
+      funded ? ["true", null] : ["true"]
+    );
     if (!funded) {
       await expect(card).toContainText("Quote only");
       await expect(page.getByRole("button", { name: "Execute swap" })).toHaveCount(0);

@@ -216,6 +216,25 @@ describe("Velora BUY through Spandex", () => {
     ]);
   });
 
+  it("checks the Velora approval against the cap without simulating the swap", async () => {
+    const simulation = await import("../wallet-simulation.js");
+    const simulate = vi.spyOn(simulation, "simulateWalletTrade");
+    mocks.quotes.mockResolvedValue([buy()]);
+    mocks.allowance.mockResolvedValue(1000000n);
+    const { body } = await call({ ...buyParams, approvalOnly: "true" });
+    expect(simulate).not.toHaveBeenCalled();
+    expect(body.quotes[0]).toMatchObject({
+      approval_gas_used: "50000",
+      execution: null,
+      simulation_status: "not_run",
+    });
+    expect(mocks.approvalGas).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: `0x095ea7b3${augustus.slice(2).padStart(64, "0")}${1005000n.toString(16).padStart(64, "0")}`,
+      })
+    );
+  });
+
   it("uses the simulated spend, exact approval cap and verified transaction", async () => {
     const simulation = await import("../wallet-simulation.js");
     const simulate = vi.spyOn(simulation, "simulateWalletTrade").mockResolvedValue(buyResult);
@@ -715,6 +734,12 @@ describe("unified quote contract", () => {
           })
         );
       });
+      const approval = await call({ mode: "exactOut", approvalOnly: "true" });
+      expect(simulation.simulateWalletTrade).not.toHaveBeenCalled();
+      expect(approval.body.quotes).toMatchObject([
+        { provider: "Flashprofits HiGHS", approval_gas_used: "50000", execution: null },
+        { provider: "Flashprofits Direct", approval_gas_used: "50000", execution: null },
+      ]);
       const { body } = await call({ mode: "exactOut" });
       const result = QuoteResponseSchema.parse(body);
       expect(result.recommendation).toBe("Flashprofits Direct");
@@ -1590,6 +1615,51 @@ describe("remaining approval costs", () => {
     expect(
       refreshed.quotes.every((q: { approval_gas_used: string }) => q.approval_gas_used === "0")
     ).toBe(true);
+  });
+  it("checks allowances for an empty wallet without simulating or ranking the swap", async () => {
+    mocks.balance.mockResolvedValue(0n);
+    mocks.quotes.mockResolvedValue([
+      quote("kyberswap"),
+      { ...quote("curve"), approval: { token: FROM, spender: OTHER_ROUTER } },
+    ]);
+    mocks.allowance.mockImplementation(async ({ args }: { args: string[] }) =>
+      args[1] === ROUTER ? 1000000n : 0n
+    );
+    const { body } = await call({ approvalOnly: "true" });
+    const result = QuoteResponseSchema.parse(body);
+    expect(mocks.simulate).not.toHaveBeenCalled();
+    expect(mocks.balance).not.toHaveBeenCalled();
+    expect(mocks.allowance).toHaveBeenCalledWith(
+      expect.objectContaining({ address: FROM, args: [SENDER, OTHER_ROUTER] })
+    );
+    expect(result.recommendation).toBeNull();
+    expect(result.recommendation_basis).toBe("none");
+    expect(result.quotes).toMatchObject([
+      { provider: "kyberswap", approval_gas_used: "0" },
+      {
+        provider: "curve",
+        approval_gas_used: "50000",
+        approval_gas_cost_native: "0.00005",
+        approval_gas_cost_usd: "0.1",
+      },
+    ]);
+    for (const route of result.quotes) {
+      expect(route).toMatchObject({
+        sender: SENDER,
+        simulation_status: "not_run",
+        execution: null,
+        gas_used: null,
+        gas_cost_native: null,
+        net_value_native: null,
+      });
+    }
+  });
+  it.each([
+    { sender: "", approvalOnly: "true" },
+    { sender: SENDER, approvalOnly: "yes" },
+  ])("rejects invalid approval checks %j", async (query) => {
+    expect((await call(query)).response.status).toBe(400);
+    expect(mocks.quotes).not.toHaveBeenCalled();
   });
   it("reads the new wallet's allowance instead of reusing the previous wallet's", async () => {
     mocks.allowance.mockImplementation(async ({ args }: { args: string[] }) =>

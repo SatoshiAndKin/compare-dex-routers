@@ -272,18 +272,21 @@ it("retains the previous USD snapshot until the latest complete response succeed
 describe("balance-aware comparisons", () => {
   const walletParams = { ...params, sender: "0x2222222222222222222222222222222222222222" };
   const preview = () => {
-    const data = makeComparison({ recommendation_basis: "raw_amount" });
+    const data = makeComparison({ recommendation: null, recommendation_basis: "none" });
     data.quotes = data.quotes.map((quote) => ({
       ...quote,
-      sender: null,
+      sender: walletParams.sender,
       execution: null,
       simulation_status: "not_run" as const,
       gas_used: null,
+      gas_cost_native: null,
+      approval_gas_used: "50000",
+      approval_gas_cost_native: "0.001",
     }));
     return data;
   };
   it.each([null, 0n, 99999999n, 100000000n, 100000001n])(
-    "selects the sender using raw input balance %s",
+    "selects the simulation mode using raw input balance %s",
     async (raw) => {
       get.mockResolvedValue({
         data: raw !== null && raw >= 100000000n ? makeComparison() : preview(),
@@ -293,19 +296,30 @@ describe("balance-aware comparisons", () => {
       expect(get).toHaveBeenCalledTimes(1);
       expect(get.mock.calls[0]?.[1]).toMatchObject({
         params: {
-          query: { sender: raw !== null && raw >= 100000000n ? walletParams.sender : undefined },
+          query: { sender: walletParams.sender },
         },
       });
+      expect(
+        (get.mock.calls[0]?.[1] as { params: { query: { approvalOnly?: boolean } } }).params.query
+          .approvalOnly
+      ).toBe(raw === null || raw < 100000000n ? true : undefined);
     }
   );
-  it("does not send a wallet request when every exact-output preview is unaffordable", async () => {
-    get.mockResolvedValue({ data: preview(), response: new Response() });
+  it("checks approvals without simulating when the exact-output cap exceeds the balance", async () => {
+    const data = preview();
+    for (const quote of data.quotes) quote.max_input_amount_raw = "100500000";
+    get.mockResolvedValue({ data, response: new Response() });
     await store.compare(
       { ...walletParams, mode: "exactOut" },
-      { read: () => 99999999n, decimals: 6 }
+      { read: () => 100000000n, decimals: 6 }
     );
     expect(get).toHaveBeenCalledTimes(1);
+    expect(get.mock.calls[0]?.[1]).toMatchObject({
+      params: { query: { sender: walletParams.sender, approvalOnly: true } },
+    });
     expect(store.quotes.every((quote) => quote.execution === null)).toBe(true);
+    expect(store.recommendation).toBeNull();
+    expect(store.activeQuote?.approval_gas_cost_native).toBe("0.001");
   });
   it("publishes exact-output results together and preserves a preview when the wallet provider fails", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -343,7 +357,9 @@ describe("balance-aware comparisons", () => {
     await walletStarted.promise;
     expect(store.quotes).toEqual([]);
     expect(store.isLoading).toBe(true);
-    expect(get.mock.calls[0]?.[1]).toMatchObject({ params: { query: { sender: undefined } } });
+    expect(get.mock.calls[0]?.[1]).toMatchObject({
+      params: { query: { sender: walletParams.sender, approvalOnly: true } },
+    });
     expect(get.mock.calls[1]?.[1]).toMatchObject({
       params: { query: { sender: walletParams.sender } },
     });
@@ -353,9 +369,11 @@ describe("balance-aware comparisons", () => {
     expect(store.quotes.map((quote) => store.quoteRequestedAt(quote))).toEqual([2_000, 1_000]);
     expect(store.quotes[1]).toMatchObject({
       provider: "curve",
-      sender: null,
+      sender: walletParams.sender,
       execution: null,
       simulation_status: "not_run",
+      approval_gas_used: "50000",
+      approval_gas_cost_native: "0.001",
       trade_value_usd: null,
       gas_used: null,
     });
@@ -376,7 +394,7 @@ describe("balance-aware comparisons", () => {
     expect(store.error).toBe("Wallet verification failed: offline");
     expect(store.isCurrent(store.quotes[0]!)).toBe(false);
   });
-  it("ignores an obsolete wallet pass after an account change with sender-free requests", async () => {
+  it("ignores an obsolete wallet pass after an account change during approval checks", async () => {
     const pending = deferred<TestResponse>();
     get
       .mockResolvedValueOnce({ data: preview(), response: new Response() })
@@ -386,10 +404,13 @@ describe("balance-aware comparisons", () => {
       { read: () => 100000000n, decimals: 6 }
     );
     await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2));
-    get.mockResolvedValueOnce({ data: preview(), response: new Response() });
+    const replacement = preview();
+    replacement.simulation_account = FROM;
+    for (const quote of replacement.quotes) quote.sender = FROM;
+    get.mockResolvedValueOnce({ data: replacement, response: new Response() });
     await store.compare({ ...walletParams, sender: FROM }, { read: () => 0n, decimals: 6 });
     pending.resolve({ data: makeComparison(), response: new Response() });
     await old;
-    expect(store.quotes.every((quote) => quote.sender === null)).toBe(true);
+    expect(store.quotes.every((quote) => quote.sender === FROM)).toBe(true);
   });
 });

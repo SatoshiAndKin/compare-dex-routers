@@ -516,7 +516,10 @@ describe("quote-bound wallet actions", () => {
 
     expect(transactions.canStartTrade(quote)).toBe(true);
     const pending = transactions.swap("0x", quote);
-    expect(get.mock.calls[0]?.[1].params.query.sender).toBeUndefined();
+    expect(get.mock.calls[0]?.[1].params.query).toMatchObject({
+      sender: SENDER,
+      approvalOnly: true,
+    });
     expect(get.mock.calls[0]?.[1].signal.aborted).toBe(true);
     await vi.waitFor(() => expect(get.mock.calls[1]?.[1].params.query.sender).toBe(SENDER));
 

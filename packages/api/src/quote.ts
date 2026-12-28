@@ -17,6 +17,7 @@ export interface QuoteParams {
   sender?: string;
   provider?: string;
   approvalSpender?: string;
+  approvalOnly?: boolean;
   mode: QuoteMode;
 }
 
@@ -44,6 +45,11 @@ export function parseQuoteParams(searchParams: URLSearchParams): ParseResult {
   const provider = searchParams.get("provider");
   const approvalSpender = searchParams.get("approvalSpender");
   const sender = searchParams.get("sender") || undefined;
+  const approvalOnly = searchParams.get("approvalOnly");
+  if (approvalOnly !== null && approvalOnly !== "true" && approvalOnly !== "false")
+    return { success: false, error: "approvalOnly must be true or false" };
+  if (approvalOnly === "true" && !sender)
+    return { success: false, error: "approvalOnly requires a sender." };
   const modeStr = searchParams.get("mode") || "exactIn";
 
   if (!chainIdStr) {
@@ -127,6 +133,7 @@ export function parseQuoteParams(searchParams: URLSearchParams): ParseResult {
       ...(reserveAtoms === "true" && { reserveAtoms: true }),
       sender,
       ...(provider && { provider }),
+      ...(approvalOnly === "true" && { approvalOnly: true }),
       ...(approvalSpender && { approvalSpender }),
       mode,
     },

@@ -1,4 +1,4 @@
-import { isNativeToken, type SuccessfulQuote } from "@spandex/core";
+import { isNativeToken } from "@spandex/core";
 import {
   encodeFunctionData,
   erc20Abi,
@@ -13,37 +13,43 @@ import { logger } from "./logger.js";
 export function createApprovalGasEstimator(
   client: PublicClient,
   inputToken: Address,
-  account: Address,
-  connected: boolean
+  account: Address
 ) {
   let block: Promise<bigint> | undefined;
   const allowances = new Map<string, Promise<bigint>>();
   const estimates = new Map<string, Promise<bigint>>();
-  return async (quote: SuccessfulQuote): Promise<bigint | null> => {
+  return async (
+    quote: {
+      provider: string;
+      inputAmount: bigint;
+      approval?: { token: Address; spender: Address } | null;
+    },
+    cap?: bigint
+  ): Promise<bigint | null> => {
     if (isNativeToken(inputToken)) return 0n;
-    // Use the same metadata and unlimited approval as the wallet workflow.
+    // Wallet plans use the spend cap. Standard routes use an unlimited approval.
     // A synthetic simulation approval is not evidence that the wallet needs one.
     const approval = quote.approval;
-    if (!approval) return null;
+    if (!approval || approval.token.toLowerCase() !== inputToken.toLowerCase()) return null;
     try {
       block ??= client.getBlockNumber({ cacheTime: 0 });
       const blockNumber = await block;
       const key = `${approval.token.toLowerCase()}:${approval.spender.toLowerCase()}`;
-      if (connected) {
-        let allowance = allowances.get(key);
-        if (!allowance) {
-          allowance = client.readContract({
-            address: approval.token,
-            abi: erc20Abi,
-            functionName: "allowance",
-            args: [account, approval.spender],
-            blockNumber,
-          });
-          allowances.set(key, allowance);
-        }
-        if ((await allowance) >= quote.inputAmount) return 0n;
+      let allowance = allowances.get(key);
+      if (!allowance) {
+        allowance = client.readContract({
+          address: approval.token,
+          abi: erc20Abi,
+          functionName: "allowance",
+          args: [account, approval.spender],
+          blockNumber,
+        });
+        allowances.set(key, allowance);
       }
-      let estimate = estimates.get(key);
+      if ((await allowance) >= (cap ?? quote.inputAmount)) return 0n;
+      const amount = cap ?? maxUint256;
+      const estimateKey = `${key}:${amount}`;
+      let estimate = estimates.get(estimateKey);
       if (!estimate) {
         estimate = client.estimateGas({
           account,
@@ -51,14 +57,14 @@ export function createApprovalGasEstimator(
           data: encodeFunctionData({
             abi: erc20Abi,
             functionName: "approve",
-            args: [approval.spender, maxUint256],
+            args: [approval.spender, amount],
           }),
           value: 0n,
           blockNumber,
           // Price previews work without native funds; preserve allowance and code.
           stateOverride: [{ address: account, balance: parseEther("10000") }],
         });
-        estimates.set(key, estimate);
+        estimates.set(estimateKey, estimate);
       }
       const gas = await estimate;
       return gas > 0n ? gas : null;

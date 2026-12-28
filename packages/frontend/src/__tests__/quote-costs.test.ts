@@ -61,6 +61,21 @@ describe("USD display", () => {
     ).toContainEqual(["Next setup step gas cost", "0.003 ETH"]);
   });
 
+  it("shows the approval estimate in native units before swap simulation", () => {
+    const quote = makeQuote({
+      simulation_status: "not_run",
+      execution: null,
+      gas_cost_native: null,
+      approval_gas_used: "50000",
+      approval_gas_cost_native: "0.001",
+      approval_gas_cost_usd: null,
+    });
+    expect(quoteCostFields(quote, "none", true, true)).toEqual([
+      ["Swap gas cost", "Requires simulation"],
+      ["Required approval gas cost", "0.001 ETH"],
+    ]);
+  });
+
   it("omits only missing costs for a disconnected preview", () => {
     const quote = makeQuote({
       sender: null,

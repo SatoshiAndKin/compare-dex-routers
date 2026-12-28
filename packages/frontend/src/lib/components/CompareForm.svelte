@@ -63,7 +63,10 @@
     const from = formStore.fromToken?.address;
     const to = formStore.toToken?.address;
     const amount = formStore.exactAmount;
-    const sender = walletStore.address ?? undefined;
+    const sender =
+      walletStore.provider && walletStore.chainId === chainId
+        ? (walletStore.address ?? undefined)
+        : undefined;
     const slippageBps = formStore.slippageBps;
     const mode = formStore.mode;
     if (formStore.nativeConversion || !formStore.canSubmit || !from || !to) return null;
@@ -87,11 +90,10 @@
     void watchAddress;
     const isConversion = Boolean(formStore.nativeConversion);
     void preferencesStore.skipPositiveSlippage;
-    const walletChain = walletStore.chainId;
-    const provider = walletStore.provider;
-    // Wallet state is part of the execution context even when the form chain stays fixed.
-    void walletChain;
-    void provider;
+    // Invalidate even when a network change leaves the request without a sender.
+    void walletStore.chainId;
+    void walletStore.provider;
+    void walletStore.address;
     untrack(() => {
       generation++;
       compareAfterTransaction = false;
@@ -154,7 +156,7 @@
     }
     updateUrl(params);
     preferencesStore.saveForChain(params.chainId);
-    if (!params.sender && watchAddress) {
+    if (!walletStore.address && watchAddress) {
       await comparisonStore.compareWatched(params, watchAddress);
       return;
     }
@@ -185,7 +187,11 @@
         return;
       }
     }
-    await comparisonStore.compare(params, { read: inputBalance, decimals: token?.decimals ?? 18 });
+    const onNetwork = balanceStore.from.status !== "wrong_network";
+    await comparisonStore.compare(onNetwork ? params : { ...params, sender: undefined }, {
+      read: inputBalance,
+      decimals: token?.decimals ?? 18,
+    });
   }
 
   let fillingBalance = $state(false);

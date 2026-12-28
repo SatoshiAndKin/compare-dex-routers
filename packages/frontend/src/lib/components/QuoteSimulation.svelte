@@ -24,7 +24,7 @@
     );
     if (balance === null)
       return balanceStore.from.status === "loading" ? "Balance loading…" : "Balance unavailable.";
-    return balance < BigInt(quote.input_amount_raw)
+    return balance < BigInt(quote.max_input_amount_raw ?? quote.input_amount_raw)
       ? `Insufficient ${quote.from_symbol} balance.`
       : null;
   });

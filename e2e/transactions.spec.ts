@@ -421,8 +421,21 @@ test("zero balances keep prices visible and block an unfunded wallet", async ({ 
     throw new Error(`Unexpected wallet method ${method}`);
   });
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  const providers = page.locator("details.provider-list");
+  await providers.locator("summary").click();
+  await expect(providers.locator(".provider-entry")).toHaveCount(2);
+  const refresh = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === "/api/quote" && url.searchParams.get("sender") === SENDER;
+  });
   await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
   await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
+  expect(new URL((await refresh).url()).searchParams.get("approvalOnly")).toBe("true");
+  await expect(providers).toHaveAttribute("open", "");
+  await expect(providers.locator(".provider-entry").first()).toContainText(
+    "Required approval gas cost: $2.00"
+  );
+  await expect(page.getByRole("button", { name: "Approve token spending" })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
   await expect(page.getByLabel("From token balance")).toContainText("Balance: 0 USDC");
   await expect(page.getByLabel("To token balance")).toContainText("Balance: 0 USDT");

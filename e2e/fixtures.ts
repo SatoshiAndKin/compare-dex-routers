@@ -84,14 +84,21 @@ export async function fixture(
         if (native) quote.execution.approval = null;
       }
     }
-    if (!params.get("sender")) {
+    const approvalOnly = params.get("approvalOnly") === "true";
+    if (!params.get("sender") || approvalOnly) {
       comparison.recommendation_basis = "raw_amount";
       for (const quote of comparison.quotes) {
         if (quote) {
-          quote.sender = null;
+          if (approvalOnly) {
+            quote.approval_gas_used = "50000";
+            quote.approval_gas_cost_native = "0.001";
+            quote.approval_gas_cost_usd = "2";
+          }
           quote.execution = null;
           quote.simulation_status = "not_run";
-          quote.simulation_reason = "Preview quote; wallet simulation not run.";
+          quote.simulation_reason = approvalOnly
+            ? "Approval check only. Refresh with enough sell tokens to simulate the swap."
+            : "Preview quote; wallet simulation not run.";
           quote.gas_used = null;
           quote.gas_cost_native = null;
           quote.gas_cost_usd = null;
@@ -118,8 +125,16 @@ function rankFixture(comparison: ReturnType<typeof makeComparison>, wallet: bool
   const { bestProvider } = rankProviderQuotes(eligible, comparison.mode, rate, undefined);
   comparison.recommendation = bestProvider ?? null;
   comparison.recommendation_basis = !bestProvider ? "none" : rate ? "gas_adjusted" : "raw_amount";
-  if (!bestProvider) comparison.recommendation_reason = "No verified route.";
-  else if (!wallet)
+  if (!bestProvider) {
+    // The API orders unverified routes by quoted amount even when it recommends none.
+    const field = comparison.mode === "exactOut" ? "input_amount_raw" : "output_amount_raw";
+    const direction = comparison.mode === "exactOut" ? 1 : -1;
+    comparison.quotes.sort((left, right) => {
+      const delta = BigInt(left[field]) - BigInt(right[field]);
+      return delta === 0n ? 0 : delta < 0n ? -direction : direction;
+    });
+    comparison.recommendation_reason = "No verified route.";
+  } else if (!wallet)
     comparison.recommendation_reason = "Best quoted price — preview. Connect a wallet to simulate.";
   else if (!rate)
     comparison.recommendation_reason = "Comparing simulated routes by quoted amounts.";
