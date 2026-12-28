@@ -61,10 +61,23 @@ test("contains focused inputs in the trade form, dropdown, and settings", async 
     expect(gap).toBeCloseTo(0, 0);
     await expectFocusWithin(field, ".amount-group");
   };
+  const modes = page.getByRole("group", { name: "Trade mode" });
+  const input = modes.getByRole("button", { name: "Exact Input" });
+  const output = modes.getByRole("button", { name: "Exact Output" });
+  await expect(input).toHaveAttribute("aria-pressed", "true");
+  const left = await input.boundingBox();
+  const right = await output.boundingBox();
+  if (!left || !right) throw new Error("Missing trade mode buttons");
+  expect(left.x + left.width).toBeCloseTo(right.x, 1);
+  expect(left.height).toBeGreaterThanOrEqual(44);
+  expect(right.height).toBe(left.height);
+  await expectFocusWithin(output, ".mode-toggle-row");
   await checkInset(page.locator("#sell-amount"));
-  await page.getByRole("button", { name: "Exact Output" }).click();
+  await output.click();
+  await expect(input).toHaveAttribute("aria-pressed", "false");
+  await expect(output).toHaveAttribute("aria-pressed", "true");
   await checkInset(page.locator("#receive-amount"));
-  await page.getByRole("button", { name: "Exact Input" }).click();
+  await input.click();
   for (const name of ["From token", "To token"]) {
     await expectFocusWithin(
       page.getByRole("combobox", { name }),

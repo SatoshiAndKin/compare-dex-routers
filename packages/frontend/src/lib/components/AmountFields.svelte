@@ -88,7 +88,7 @@
 
 <div class="amount-fields">
   <div class="trade-options">
-    <div class="mode-toggle-row">
+    <div class="mode-toggle-row" role="group" aria-label="Trade mode">
       <button
         class={["trade-button mode-btn", { active: isExactIn }]}
         type="button"
@@ -284,7 +284,10 @@
   .mode-toggle-row {
     display: grid;
     grid-template-columns: repeat(2, minmax(max-content, 1fr));
-    gap: var(--section-gap);
+  }
+
+  .mode-btn:focus-visible {
+    outline-offset: -3px;
   }
 
   .mode-btn span {
