@@ -194,6 +194,7 @@
     if (!trade) return [];
     return quotes.filter(
       (quote) =>
+        quote.simulation_status !== "failed" &&
         quote.chainId === trade.chainId &&
         quote.from.toLowerCase() === trade.from.toLowerCase() &&
         quote.to.toLowerCase() === trade.to.toLowerCase() &&
@@ -226,13 +227,11 @@
   });
 
   const rankedDex = $derived.by(() => {
-    const ranked = pricedDex
-      .filter(({ quote }) => quote.simulation_status !== "failed")
-      .sort((left, right) => {
-        const order = comparePrices(left.amount, right.amount);
-        if (order !== 0) return order;
-        return Number(right.provider === recommendation) - Number(left.provider === recommendation);
-      });
+    const ranked = pricedDex.sort((left, right) => {
+      const order = comparePrices(left.amount, right.amount);
+      if (order !== 0) return order;
+      return Number(right.provider === recommendation) - Number(left.provider === recommendation);
+    });
     // A watched account's after-gas comparison needs routes that simulated successfully.
     return watching && ranked.some((route) => route.gasKnown)
       ? ranked.filter((route) => route.gasKnown)
@@ -313,11 +312,7 @@
     }
     const shortfall = exactOut ? "higher cost" : "less value";
     const order = coinbase ? comparePrices(coinbase.amount, dex.amount) : 1;
-    if (
-      shown &&
-      shown !== dex &&
-      (shown.quote.simulation_status === "failed" || comparePrices(shown.amount, dex.amount) !== 0)
-    ) {
+    if (shown && shown !== dex && comparePrices(shown.amount, dex.amount) !== 0) {
       const reference = coinbase && order < 0 ? coinbase : dex;
       const difference = comparePrices(shown.amount, reference.amount);
       const label = difference > 0 ? shortfall : exactOut ? "lower cost" : "more value";

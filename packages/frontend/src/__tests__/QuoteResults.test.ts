@@ -371,19 +371,14 @@ describe("provider comparisons", () => {
     const view = render(QuoteResults);
     await fireEvent.click(view.getByText(/Provider results and failures/));
     const card = (provider: string) => view.getByRole("article", { name: provider });
-    expect(view.getAllByRole("article")).toEqual([
-      card("0x"),
-      card("curve"),
-      card("velora"),
-      card("relay"),
-    ]);
+    expect(view.getAllByRole("article")).toEqual([card("0x"), card("curve"), card("relay")]);
     expect(within(card("0x")).getByRole("img", { name: "Best simulated route" })).toBeVisible();
     expect(card("0x")).toHaveTextContent("1.03% ($2,000.00) ahead of curve");
     expect(card("0x")).toHaveTextContent("Simulated output value: 99 ETH");
     expect(card("0x")).toHaveTextContent("Estimated gas cost: 1 ETH");
     expect(card("curve")).toHaveTextContent("1.02% ($2,000.00) behind 0x");
-    expect(card("velora")).toHaveTextContent("<0.01% ahead of relay");
-    expect(card("relay")).toHaveTextContent("<0.01% behind velora");
+    expect(view.queryByRole("article", { name: "velora" })).toBeNull();
+    expect(card("relay")).toHaveTextContent("Only route");
   });
   it("sorts simulated exact-output costs lowest first and preserves tied order", async () => {
     store.mode = "exactOut";

@@ -313,6 +313,7 @@ async function requestQuotes(
       .filter(
         (quote): quote is PricedQuote & (SuccessfulQuote | ZeroXPrice | FlashprofitsPrice) =>
           usable(quote, minimumOutput) &&
+          quote.simulation?.success !== false &&
           (exactOutput === null || (quote.success && quote.outputAmount === exactOutput)) &&
           !(tokenSafetyFilter && routeBlocks.has(quote))
       )
@@ -371,15 +372,8 @@ async function requestQuotes(
           provider: quote.provider,
           ...(quoteBlock && { quote_block: quoteBlock }),
           sender: quote.preview ? null : (params.sender ?? null),
-          simulation_status: quote.simulation
-            ? quote.simulation.success
-              ? "succeeded"
-              : "failed"
-            : "not_run",
-          simulation_reason:
-            quote.simulation && !quote.simulation.success
-              ? redactText(quote.simulation.error.message)
-              : quote.simulationReason,
+          simulation_status: quote.simulation ? "succeeded" : "not_run",
+          simulation_reason: quote.simulationReason,
           execution:
             execution && selectedList ? { ...execution, access_list: selectedList } : execution,
           ...("wallet_setup" in quote && { wallet_setup: quote.wallet_setup }),
@@ -415,7 +409,29 @@ async function requestQuotes(
       })
   );
   for (const quote of quotes) {
-    if (usable(quote, minimumOutput) || (tokenSafetyFilter && routeBlocks.has(quote))) continue;
+    if (tokenSafetyFilter && routeBlocks.has(quote)) continue;
+    const failed = quote.simulation?.success === false ? quote.simulation : null;
+    if (!failed && usable(quote, minimumOutput)) continue;
+    if (failed) {
+      // A provider can offer an alternative that passed simulation.
+      if (results.some((result) => result.provider === quote.provider)) continue;
+      if (failures.some((failure) => failure.provider === quote.provider)) continue;
+      const message = redactText(failed.error.message);
+      failures.push({
+        provider: quote.provider,
+        stage: "simulation",
+        error: {
+          name: "SimulationError",
+          message: message.includes("Simulation reverted on the following calls")
+            ? "The simulated transaction reverted. Refresh quotes to retry."
+            : message,
+          code: null,
+          cause: null,
+          details: null,
+        },
+      });
+      continue;
+    }
     const error = quote.success ? new Error("Output is below the requested amount") : quote.error;
     const diagnostic =
       error && typeof error === "object" ? (error as unknown as Record<string, unknown>) : {};
@@ -625,7 +641,7 @@ export async function quoteRoutes(
         },
       }),
     recommendation_reason:
-      results.length === 0
+      results.length === 0 && !failures.some((failure) => failure.stage === "simulation")
         ? "No provider returned a successful quote."
         : verified.length === 0
           ? params.approvalOnly

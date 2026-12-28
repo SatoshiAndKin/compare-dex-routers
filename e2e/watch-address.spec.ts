@@ -244,12 +244,15 @@ test("simulates a watched address while keeping wallet actions disabled", async 
   await expect(page.getByText(replacement, { exact: true })).toBeVisible();
   await expect(sell).toContainText("Balance: 3 USDC");
   await expect(buy).toContainText("Balance unavailable");
-  await expect(dex.getByText("Unavailable", { exact: true })).toBeVisible();
+  await expect(dex.getByText("No matching DEX price", { exact: true })).toBeVisible();
+  await page.getByText(/Provider results and failures/).click();
+  await expect(page.getByText("0x — simulation failed")).toBeVisible();
+  await expect(dex.getByRole("group", { name: "DEX average trade price" })).toHaveCount(0);
   await expect(dex.getByRole("button", { name: "Connect wallet for gas estimates" })).toHaveCount(
     0
   );
   expect(senders).toContain(replacement);
-  expect(senders.at(-1)).toBeNull();
+  expect(senders.at(-1)).toBe(replacement);
 
   await connect.click();
   await manage.click();

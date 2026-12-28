@@ -26,6 +26,7 @@ export function mergePreview(preview: QuoteResponse, wallet: QuoteResponse): Quo
   for (const quote of preview.quotes) {
     if (quotes.some((candidate) => candidate.provider === quote.provider)) continue;
     const failure = wallet.failures.find((failure) => failure.provider === quote.provider);
+    if (failure?.stage === "simulation") continue;
     // Keep the first pass's allowance check only for this wallet and this route.
     const checked =
       quote.simulation_status === "not_run" &&

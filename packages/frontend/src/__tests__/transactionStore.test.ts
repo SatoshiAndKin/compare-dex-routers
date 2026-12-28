@@ -752,9 +752,11 @@ it("retains the selected provider and blocks a swap when its refreshed quote fai
   });
   await transactions.swap("curve", quote);
   expect(comparisonStore.workflowProvider).toBe("curve");
-  expect(comparisonStore.activeQuote?.simulation_status).toBe("failed");
+  expect(comparisonStore.activeQuote).toBeNull();
+  expect(comparisonStore.quotes).toEqual([]);
+  expect(comparisonStore.failures).toMatchObject([{ provider: "curve", stage: "simulation" }]);
   expect(sent()).toEqual([]);
-  expect(transactions.matches(comparisonStore.activeQuote!)).toBe(false);
+  expect(transactions.matches(quote)).toBe(false);
 });
 
 it("blocks sending after the venue contract deadline", async () => {

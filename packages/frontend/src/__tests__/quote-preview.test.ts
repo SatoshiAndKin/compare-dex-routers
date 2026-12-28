@@ -77,16 +77,28 @@ describe("preview prices", () => {
       expect(result.recommendation_reason).toBe("No verified route.");
     }
   );
-  it("prefers the wallet price even after simulation failure", () => {
-    const result = mergePreview(
-      makeComparison(),
-      makeComparison({
-        quotes: [
-          makeQuote({ output_amount_raw: "42", simulation_status: "failed", execution: null }),
-        ],
-      })
-    );
-    expect(result.quotes.find((quote) => quote.provider === "0x")?.output_amount_raw).toBe("42");
+  it("does not bring back a preview after a wallet simulation fails", () => {
+    const wallet = makeComparison({
+      quotes: [],
+      failures: [
+        {
+          provider: "0x",
+          stage: "simulation",
+          error: {
+            name: "Error",
+            message: "Swap reverted",
+            code: null,
+            cause: null,
+            details: null,
+          },
+        },
+      ],
+      recommendation: null,
+      recommendation_basis: "none",
+    });
+    const result = mergePreview(makeComparison(), wallet);
+    expect(result.quotes.map((quote) => quote.provider)).toEqual(["curve"]);
+    expect(result.failures).toEqual(wallet.failures);
   });
 });
 

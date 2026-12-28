@@ -682,6 +682,9 @@ test("uses gas to rank the working DEX routes against Coinbase", async ({ page, 
   const panel = page.getByRole("region", { name: "Coinbase Advanced estimate" });
   await expect(panel.getByRole("img", { name: "Better quoted price" })).toHaveText("⭐");
   await expect(dex.getByText("≈ 99.91 USDT")).toBeVisible();
+  await page.getByText(/Provider results and failures/).click();
+  await expect(page.getByText("reverted — simulation failed")).toBeVisible();
+  await expect(page.getByText("1000 USDT")).toHaveCount(0);
   await gasInfo.press("Enter");
   await expect(
     dex.getByText("DEX comparison includes gas where available", { exact: true })

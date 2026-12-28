@@ -300,7 +300,7 @@ describe("Velora BUY through Spandex", () => {
     expect(simulate).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps a larger shortfall indicative without retrying", async () => {
+  it("reports a larger shortfall as a simulation failure without retrying", async () => {
     const simulation = await import("../wallet-simulation.js");
     vi.spyOn(simulation, "simulateWalletTrade").mockRejectedValue(
       new simulation.WalletOutputShortfall(2n)
@@ -309,7 +309,8 @@ describe("Velora BUY through Spandex", () => {
     const { body } = await call(buyParams);
     expect(mocks.quotes).toHaveBeenCalledTimes(1);
     expect(body.recommendation).toBeNull();
-    expect(body.quotes[0]).toMatchObject({ simulation_status: "failed", execution: null });
+    expect(body.quotes).toEqual([]);
+    expect(body.failures).toMatchObject([{ provider: "velora", stage: "simulation" }]);
   });
 
   it.each(["short", "overCap", "recovered"])(
@@ -341,7 +342,8 @@ describe("Velora BUY through Spandex", () => {
         });
       } else {
         expect(body.recommendation).toBeNull();
-        expect(body.quotes[0]).toMatchObject({ simulation_status: "failed", execution: null });
+        expect(body.quotes).toEqual([]);
+        expect(body.failures).toMatchObject([{ provider: "velora", stage: "simulation" }]);
       }
     }
   );
@@ -749,12 +751,10 @@ describe("unified quote contract", () => {
         max_input_amount_raw: "1006005",
       });
       if (highsFails) {
-        expect(
-          result.quotes.find(({ provider }) => provider === "Flashprofits HiGHS")
-        ).toMatchObject({
-          simulation_status: "failed",
-          execution: null,
-        });
+        expect(result.quotes.map(({ provider }) => provider)).toEqual(["Flashprofits Direct"]);
+        expect(result.failures).toContainEqual(
+          expect.objectContaining({ provider: "Flashprofits HiGHS", stage: "simulation" })
+        );
       }
     }
   );
@@ -1137,24 +1137,26 @@ describe("unified quote contract", () => {
     expect(mocks.preview).not.toHaveBeenCalled();
   });
   it.each(["exactIn"])(
-    "retains %s prices when the SDK reports insufficient tokens",
+    "removes %s prices when the SDK reports insufficient tokens",
     async (mode) => {
       mocks.simulate.mockImplementation(async ({ quote }: { quote: Quote }) => ({
         ...quote,
         simulation: { success: false, error: new Error("Insufficient token balance") },
       }));
       const { body } = await call({ mode });
-      expect(body.quotes).toHaveLength(2);
-      expect(body.quotes[0]).toMatchObject({
-        sender: SENDER,
-        execution: null,
-        simulation_status: "failed",
-        simulation_reason: "Insufficient token balance",
-        input_amount_raw: "1000000",
-        output_amount_raw: "1000000000000000000",
-        gas_used: null,
-      });
-      expect(body.failures).toEqual([]);
+      expect(body.quotes).toEqual([]);
+      expect(body.failures).toMatchObject([
+        {
+          provider: "kyberswap",
+          stage: "simulation",
+          error: { message: "Insufficient token balance" },
+        },
+        {
+          provider: "curve",
+          stage: "simulation",
+          error: { message: "Insufficient token balance" },
+        },
+      ]);
       expect(body.recommendation_basis).toBe("none");
       expect(body.recommendation).toBeNull();
       expect(body.recommendation_reason).toContain("No verified route");
@@ -1174,13 +1176,29 @@ describe("unified quote contract", () => {
     });
     expect(mocks.preview).not.toHaveBeenCalled();
   });
-  it("redacts failed simulation diagnostics while retaining the price", async () => {
+  it("redacts failed simulation diagnostics and removes the price", async () => {
     vi.stubEnv("RPC_URL_1", "https://rpc.example/private-secret");
     mocks.simulate.mockRejectedValue(new Error("https://rpc.example/private-secret failed"));
     const { body } = await call();
-    expect(body.quotes[0].simulation_status).toBe("failed");
+    expect(body.quotes).toEqual([]);
+    expect(body.failures[0]).toMatchObject({ provider: "kyberswap", stage: "simulation" });
     expect(JSON.stringify(body)).not.toContain("private-secret");
-    expect(body.quotes[0].execution).toBeNull();
+  });
+  it("does not expose failed swap calldata or a price in simulation diagnostics", async () => {
+    mocks.quotes.mockResolvedValue([quote()]);
+    mocks.simulate.mockRejectedValue(
+      new Error("Simulation reverted on the following calls (block=123):\n0xabcdef")
+    );
+    const { body } = await call();
+    expect(body.quotes).toEqual([]);
+    expect(body.failures).toMatchObject([
+      {
+        provider: "kyberswap",
+        stage: "simulation",
+        error: { message: expect.stringContaining("reverted") },
+      },
+    ]);
+    expect(JSON.stringify(body)).not.toContain("0xabcdef");
   });
   it("keeps valid routes when another simulation or provider fails", async () => {
     mocks.simulate.mockRejectedValueOnce(new Error("Swap reverted"));
@@ -1194,16 +1212,9 @@ describe("unified quote contract", () => {
       },
     ]);
     const { body } = await call();
-    expect(body.quotes.map((q: { provider: string }) => q.provider)).toEqual([
-      "curve",
-      "kyberswap",
-    ]);
-    expect(body.quotes[1]).toMatchObject({
-      simulation_status: "failed",
-      simulation_reason: "Swap reverted",
-      execution: null,
-    });
+    expect(body.quotes.map((q: { provider: string }) => q.provider)).toEqual(["curve"]);
     expect(body.failures).toMatchObject([
+      { provider: "kyberswap", stage: "simulation", error: { message: "Swap reverted" } },
       { provider: "relay", stage: "quote", error: { message: "No route", code: "NO_ROUTE" } },
     ]);
   });
