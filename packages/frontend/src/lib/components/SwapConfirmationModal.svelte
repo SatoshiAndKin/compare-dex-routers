@@ -4,6 +4,7 @@
   import { formatQuoteGap } from "../provider-ranking.js";
   import { formatUsd } from "../quote-costs.js";
   import InfoPopover from "./InfoPopover.svelte";
+  import MissingPriceWarning from "./MissingPriceWarning.svelte";
   import QuoteAge from "./QuoteAge.svelte";
   import QuoteContracts from "./QuoteContracts.svelte";
   import QuoteRates from "./QuoteRates.svelte";
@@ -22,7 +23,7 @@
   );
 
   const blockedTokens = $derived(data?.quote.blocked_tokens ?? []);
-  const hasWarning = $derived(blockedTokens.length > 0 || priceWarning !== null);
+  const hasWarning = $derived(blockedTokens.length > 0 || !priceCheck || priceWarning !== null);
 
   function quoteChange(quote: Quote, originalRaw: string): string {
     const exactOut = quote.mode === "exactOut";
@@ -138,9 +139,7 @@
             </p>
           </div>
         {:else if !priceCheck}
-          <p id="swap-price-warning" class="price-unavailable">
-            DeFiLlama price check unavailable.
-          </p>
+          <MissingPriceWarning id="swap-price-warning" />
         {/if}
         <div class="trade-row">
           <span class="trade-label">{exactOut ? "Estimated spend" : "You sell"}</span>
@@ -289,14 +288,12 @@
     display: block;
     font: 0.75rem/1.4 monospace;
   }
-  .price-unavailable,
   .quote-progress {
     font-size: 0.8125rem;
     line-height: 1.4;
     text-align: center;
     text-wrap: balance;
   }
-  .price-unavailable,
   .trade-label,
   .detail-row > span {
     color: var(--text-muted);

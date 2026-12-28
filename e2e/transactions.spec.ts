@@ -95,20 +95,23 @@ test("approval retains its provider through refresh, then cancellation follows t
   await expect(dex.getByRole("heading").getByRole("img")).toBeVisible();
 });
 
-test("a worse refreshed DeFiLlama price warns before the wallet receives the swap", async ({
+test("missing and worse DeFiLlama prices warn before the wallet receives the swap", async ({
   page,
 }) => {
-  let shortfallBps = 0;
+  let shortfallBps: number | null = 0;
   let sends = 0;
   await fixture(
     page,
     (comparison) => {
       for (const quote of comparison.quotes) {
-        quote.defillama_price_check = {
-          worse_than_reference: shortfallBps > 0,
-          shortfall_bps: shortfallBps,
-          shortfall_usd: String(shortfallBps / 100),
-        };
+        quote.defillama_price_check =
+          shortfallBps === null
+            ? null
+            : {
+                worse_than_reference: shortfallBps > 0,
+                shortfall_bps: shortfallBps,
+                shortfall_usd: String(shortfallBps / 100),
+              };
       }
     },
     60
@@ -133,7 +136,7 @@ test("a worse refreshed DeFiLlama price warns before the wallet receives the swa
   await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
   const swap = page.getByRole("button", { name: "Execute swap" });
   await expect(swap).toBeEnabled();
-  const refreshPrice = async (shortfall: number) => {
+  const refreshPrice = async (shortfall: number | null) => {
     shortfallBps = shortfall;
     const response = page.waitForResponse((response) => {
       const url = new URL(response.url());
@@ -146,7 +149,20 @@ test("a worse refreshed DeFiLlama price warns before the wallet receives the swa
     );
   };
   const dialog = page.getByRole("dialog", { name: "Confirm Swap" });
+  const dex = page.getByRole("region", { name: "DEX router quotes" });
+  const missing = "DeFiLlama price check unavailable";
+  const position = () => swap.evaluate((button) => button.getBoundingClientRect().top + scrollY);
+  const before = await position();
+  await refreshPrice(null);
+  await expect(dex.getByRole("alert")).toContainText(missing);
+  expect(await position()).toBe(before);
+  await swap.click();
+  await expect(dialog.getByRole("alert")).toContainText(missing);
+  await expect(dialog.getByRole("button", { name: "Swap Anyway", exact: true })).toBeEnabled();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(sends).toBe(0);
   await refreshPrice(59);
+  await expect(dex.getByText(missing)).toHaveCount(0);
   await swap.click();
   await expect(dialog.getByRole("button", { name: "Confirm Swap", exact: true })).toBeEnabled();
   await expect(dialog.getByRole("alert")).toHaveCount(0);
