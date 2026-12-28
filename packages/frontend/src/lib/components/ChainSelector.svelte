@@ -152,12 +152,13 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--control-gap);
-    padding: 0.5rem 15px 0.5rem var(--card-inset);
+    padding: 0.5rem 15px 0.5rem var(--control-gap);
     background: var(--bg-input);
     border: var(--input-border);
     cursor: pointer;
     font: inherit;
     font-size: 0.9375rem;
+    font-weight: 600;
     line-height: 1.25;
     color: var(--text, #000);
     text-align: left;

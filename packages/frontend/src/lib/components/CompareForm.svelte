@@ -540,6 +540,9 @@
     gap: var(--section-gap);
     align-items: start;
   }
+  .swap-actions:has(:global(.wallet-connected)) {
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, 1fr);
+  }
   .wallet-row {
     display: grid;
     min-width: 0;

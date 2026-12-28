@@ -130,9 +130,12 @@
 
   .ens-profile {
     gap: 0.25rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 1.2;
+    color: var(--accent);
+    font: 600 1rem/1.25 system-ui;
+  }
+
+  .ens-profile:hover {
+    color: var(--accent-hover);
   }
 
   .ens-avatar {
@@ -158,7 +161,7 @@
 
   .disconnect-btn {
     align-self: flex-start;
-    flex: 0 0 2rem;
+    flex: 0 0 2.75rem;
     min-height: 44px;
     padding: 0;
     font-size: 1.25rem;

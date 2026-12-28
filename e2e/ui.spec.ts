@@ -1,4 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
+import { encodeFunctionResult, parseAbi } from "viem";
+import { mainnet } from "viem/chains";
 import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
 
 import { fixture } from "./fixtures.js";
@@ -81,6 +83,32 @@ test("uses one trailing chevron for pickers and disclosures", async ({ page }) =
   await assertChevron(tokenPicker, true);
   await token.press("Escape");
   await assertChevron(tokenPicker, false);
+});
+
+test("fits supported chain names on one line at phone widths", async ({ page }) => {
+  await fixture(page);
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+  const chain = page.locator(".chain-button");
+  for (const name of ["Ethereum", "Avalanche", "Optimism", "Arbitrum", "Polygon", "Base", "BSC"]) {
+    if (name !== "Ethereum") {
+      await chain.click();
+      await page.getByRole("option", { name: new RegExp(`^${name} `) }).click();
+    }
+    await expect(chain).toHaveAccessibleName(name);
+    for (const width of [376, 390, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+      const fits = await chain.locator(".chain-button-text").evaluate((label) => {
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        return (
+          range.getClientRects().length === 1 &&
+          label.scrollWidth <= label.clientWidth &&
+          document.documentElement.scrollWidth <= innerWidth
+        );
+      });
+      expect(fits, `${name} at ${width}px`).toBe(true);
+    }
+  }
 });
 
 test("filters the chain dropdown immediately and keeps it inside a short viewport", async ({
@@ -173,6 +201,40 @@ test("both token dropdowns filter immediately from the selected label", async ({
 });
 
 for (const theme of ["light", "dark"] as const) {
+  test(`shows a readable ENS link in ${theme} mode`, async ({ page }) => {
+    await fixture(page);
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize({ width: 320, height: 844 });
+    await installWallet(page, 1, SENDER, async () => "0x0", true);
+    const resolver = mainnet.contracts.ensUniversalResolver.address;
+    const result = encodeFunctionResult({
+      abi: parseAbi([
+        "function reverseWithGateways(bytes, uint256, string[]) view returns (string, address, address)",
+      ]),
+      result: ["flashprofits.eth", resolver, resolver],
+    });
+    await page.route(mainnet.rpcUrls.default.http[0], (route) => {
+      const { id } = route.request().postDataJSON();
+      return route.fulfill({ json: { jsonrpc: "2.0", id, result } });
+    });
+    await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
+    const link = page.getByRole("link", { name: "flashprofits.eth", exact: true });
+    await expect(link).toHaveAttribute("href", `https://etherscan.io/address/${SENDER}`);
+    await expect(link).toHaveCSS("font-size", "16px");
+    await expect(link).toBeInViewport({ ratio: 1 });
+    const accent = await page
+      .getByRole("button", { name: "Exact Input" })
+      .evaluate((button) => getComputedStyle(button).backgroundColor);
+    await expect(link).toHaveCSS("color", accent);
+    expect(
+      await link.locator("span").evaluate((label) => {
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        return range.getClientRects().length;
+      })
+    ).toBe(1);
+  });
+
   test(`retro trade form and settings work in ${theme} mode`, async ({ page }, info) => {
     await fixture(page);
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
