@@ -124,11 +124,15 @@ async function requestQuotes(
   const exactOutput = swap.mode === "targetOut" ? swap.outputAmount : null;
   const minimumOutput = exactOutput ?? 1n;
   const preview = !params.sender;
-  const compareWalletGas = params.chainId === 1 && !preview;
+  const simulationReason = preview
+    ? "Preview quote; wallet simulation not run."
+    : params.approvalOnly
+      ? "Approval check only. Refresh with enough sell tokens to simulate the swap."
+      : null;
+  const compareWalletGas = params.chainId === 1 && !simulationReason;
   const comparison = compareWalletGas
     ? { rpcUrl: getRpcUrl(params.chainId), signal, reference: metadata.reference }
     : undefined;
-  const simulationReason = preview ? "Preview quote; wallet simulation not run." : null;
   const deadline = config.options.deadlineMs ?? 10_000;
   const flashprofitsUrl = swap.chainId === 1 ? process.env.FLASHPROFITS_BASE_URL : undefined;
   const requestedProvider = params.provider;
@@ -148,7 +152,8 @@ async function requestQuotes(
           requestedProvider,
           params.approvalSpender,
           comparison,
-          params.reserveAtoms
+          params.reserveAtoms,
+          params.approvalOnly
         )
       : null;
   const indicativePrice =
@@ -183,12 +188,13 @@ async function requestQuotes(
               return priceVeloraBuy(quote, swap, {
                 config: tradeConfig,
                 client: preview ? undefined : client,
+                simulationReason,
                 comparison,
                 spender: params.approvalSpender,
                 signal,
               });
             }
-            if (preview || !usable(quote, minimumOutput))
+            if (simulationReason || !usable(quote, minimumOutput))
               return { ...quote, simulation: null, simulationReason, preview };
             try {
               const captured =
@@ -301,12 +307,7 @@ async function requestQuotes(
       });
     }
   }
-  const approvalGas = createApprovalGasEstimator(
-    client,
-    swap.inputToken,
-    swap.swapperAccount,
-    Boolean(params.sender)
-  );
+  const approvalGas = createApprovalGasEstimator(client, swap.inputToken, swap.swapperAccount);
   const results = await Promise.all(
     quotes
       .filter(
@@ -324,9 +325,9 @@ async function requestQuotes(
           metadata.quoteBlock(pricingBlockNumber(quote)),
           ("walletSimulation" in quote || "walletExecution" in quote) && quote.simulation?.success
             ? quote.simulation.approvalGasUsed
-            : quote.preview || !("txData" in quote)
+            : quote.preview || (!("txData" in quote) && !("approval" in quote))
               ? null
-              : approvalGas(quote),
+              : approvalGas(quote, quote.maxInputAmount ?? ("txData" in quote ? undefined : input)),
           quote.compareAccessList?.(),
         ]);
         const execution =
@@ -627,9 +628,11 @@ export async function quoteRoutes(
       results.length === 0
         ? "No provider returned a successful quote."
         : verified.length === 0
-          ? params.sender
-            ? "No verified route. No route simulated successfully for this wallet."
-            : "Best quoted price — preview. Connect a wallet to simulate."
+          ? params.approvalOnly
+            ? "Approval costs only. Refresh with enough sell tokens to simulate swaps."
+            : params.sender
+              ? "No verified route. No route simulated successfully for this wallet."
+              : "Best quoted price — preview. Connect a wallet to simulate."
           : adjusted
             ? `${exactOut ? "Lowest input plus estimated gas" : "Highest output after estimated gas"} in ${native.symbol}, including required trade approvals. Wallet setup costs are shown separately. Equal values use provider configuration order.`
             : `Comparing simulated wallet routes by raw ${exactOut ? "input" : "output"} amounts because comparable gas or conversion data is unavailable. Equal values use provider configuration order.`,

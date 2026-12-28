@@ -21,6 +21,7 @@ export interface CompareParams {
   sender?: string;
   provider?: string;
   approvalSpender?: string;
+  approvalOnly?: boolean;
 }
 
 type RefreshedRoute = {
@@ -386,12 +387,15 @@ class ComparisonStore {
     balance?: { read: () => bigint | null; decimals: number }
   ): Promise<void> {
     const initial =
-      balance && !canQuoteWallet(params, balance.read(), balance.decimals)
-        ? { ...params, sender: undefined }
+      params.sender && balance && !canQuoteWallet(params, balance.read(), balance.decimals)
+        ? { ...params, approvalOnly: true }
         : params;
     const tokenSafetyFilter = preferencesStore.tokenSafetyFilter;
     const result = this.loadQuotes(params, initial, balance);
-    this.refresh = { walletResult: initial.sender ? result : null, tokenSafetyFilter };
+    this.refresh = {
+      walletResult: initial.sender && !initial.approvalOnly ? result : null,
+      tokenSafetyFilter,
+    };
     return result;
   }
 
@@ -430,12 +434,13 @@ class ComparisonStore {
       const raw = balance?.read() ?? null;
       if (
         balance &&
-        !initial.sender &&
-        params.sender &&
+        initial.approvalOnly &&
         raw !== null &&
         (params.mode === "exactIn"
           ? canQuoteWallet(params, raw, balance.decimals)
-          : data.quotes.some((quote) => BigInt(quote.input_amount_raw) <= raw))
+          : data.quotes.some(
+              (quote) => BigInt(quote.max_input_amount_raw ?? quote.input_amount_raw) <= raw
+            ))
       ) {
         try {
           const walletRequestedAt = Date.now();
@@ -471,7 +476,9 @@ class ComparisonStore {
       this.recommendationBasis = data.recommendation_basis;
       this.gasAdjustedRate = data.gas_adjusted_rate;
       this.mode = data.mode;
-      this.selectedProvider = null;
+      // Show the best quoted price for an approval check without recommending it for execution.
+      this.selectedProvider =
+        initial.approvalOnly && !data.recommendation ? (data.quotes[0]?.provider ?? null) : null;
       if (
         this.workflowProvider &&
         !data.quotes.some((quote) => quote.provider === this.workflowProvider)

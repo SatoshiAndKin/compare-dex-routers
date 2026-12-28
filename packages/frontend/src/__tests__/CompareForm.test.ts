@@ -54,6 +54,31 @@ function comparisons() {
   return get.mock.calls.filter(([path]) => path === "/quote");
 }
 describe("mounted comparison lifecycle", () => {
+  it("refreshes approval costs on connection even with zero crvUSD", async () => {
+    const crvUSD = "0xf939e0a03fb07f59a73314e73794be0e57ac1b4e";
+    formStore.fromToken = { address: crvUSD, chainId: 1, decimals: 18, symbol: "crvUSD" };
+    formStore.toToken = {
+      address: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+      chainId: 1,
+      decimals: 18,
+      symbol: "WETH",
+    };
+    render(CompareForm);
+    await tick();
+    expect(comparisons()[0]?.[1]?.params?.query?.sender).toBeUndefined();
+    walletStore.provider = {
+      request: vi.fn(async ({ method }) => (method === "eth_chainId" ? "0x1" : "0x0")),
+    };
+    walletStore.chainId = 1;
+    walletStore.address = SENDER;
+    await tick();
+    expect(comparisons()).toHaveLength(2);
+    expect(comparisons()[1]?.[1]?.params?.query).toMatchObject({
+      sender: SENDER,
+      from: crvUSD,
+      approvalOnly: true,
+    });
+  });
   it("lets the user set max slippage before the first quote", async () => {
     const view = render(CompareForm);
     const control = view.getByRole("button", { name: "Edit slippage, 0.50%" });
@@ -190,7 +215,10 @@ it("keeps the quote until a manual refresh after wallet balance changes", async 
   const view = render(CompareForm);
   await tick();
   expect(comparisons()).toHaveLength(1);
-  expect(comparisons()[0]?.[1]?.params?.query?.sender).toBeUndefined();
+  expect(comparisons()[0]?.[1]?.params?.query).toMatchObject({
+    sender: SENDER,
+    approvalOnly: true,
+  });
   raw = 100000000n;
   await refresh();
   await tick(60_000);
@@ -229,7 +257,10 @@ it("waits for a manual balance refresh before sending a previously funded accoun
   next.resolve("0x0");
   await tick(0);
   expect(comparisons()).toHaveLength(2);
-  expect(comparisons()[1]?.[1]?.params?.query?.sender).toBeUndefined();
+  expect(comparisons()[1]?.[1]?.params?.query).toMatchObject({
+    sender: SENDER,
+    approvalOnly: true,
+  });
 });
 
 describe("direct native conversion", () => {

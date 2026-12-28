@@ -293,18 +293,21 @@ Both app Compose files forward all seven `RPC_URL_<id>` overrides. The API liste
 
 `quotes.ts` ranks every successful provider together with exact integer arithmetic and configuration-order ties. It starts trade quotes and native-token valuation concurrently after sharing token metadata. It uses canonical wrapped native tokens for conversion rates. Missing gas or rate data causes an explicit raw-amount comparison. The quote endpoint uses `quote-response.ts`; OpenAPI and the generated frontend client share that contract.
 
-The frontend chooses whether to include `sender` using a matching raw sell-token
-balance. Exact Input requests omit it when the balance is insufficient or unknown.
-Disconnected and wrong-network wallets also use previews. Balance reads are scoped
-to account, provider, chain, and token, cached for 30 seconds, and refreshed during
-comparison cycles; manual comparisons bypass that cache. Unknown balances are not
-reported as zero.
+Connecting a wallet refreshes the balance and quotes for the selected trade.
+Disconnected and wrong-network wallets use previews without a sender. Balance
+reads are scoped to account, provider, chain, and token. The browser caches them
+for 30 seconds. Manual comparisons bypass that cache.
 
-Exact Output comparisons first request previews to learn each route's required
-input. If at least one route is affordable, the browser automatically makes one
-wallet request. Both passes share one comparison lifecycle. The final response
-prefers wallet quotes and retains same-cycle preview prices for providers that
-cannot quote the wallet. No additional provider fallback requests are made.
+For Exact Input with insufficient or unknown balance, the browser sends
+`sender` and `approvalOnly=true`. The API checks the wallet's allowance for each
+known spender and estimates the gas for any required token approval. This check
+works with zero sell tokens. The response has no swap simulation, execution
+data, total gas cost or recommendation. Missing approval data stays unknown.
+
+Exact Output starts with the same approval check. If the balance covers at least
+one route's maximum input, the browser makes one wallet simulation request.
+Both passes share one comparison lifecycle. The final response prefers wallet
+quotes and retains same-cycle prices for providers that cannot quote the wallet.
 
 CDR simulates each Flashprofits Exact Output candidate and ranks executable
 candidates by verified debit plus gas. A failed simulation leaves the price

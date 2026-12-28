@@ -684,6 +684,8 @@ export interface operations {
         to: string;
         /** @description Human-readable amount. For exactIn: input amount. For exactOut: desired output amount. */
         amount: string;
+        /** @description With sender, check route allowances and estimate required approval gas without simulating the swap or returning execution data. */
+        approvalOnly?: boolean;
         /** @description Keep an existing approval spender for the Flashprofits wallet workflow. */
         approvalSpender?: string;
         /** @description Quote mode. exactIn: specify input amount, get output amount. exactOut: specify desired output amount, get required input amount. */
@@ -747,6 +749,8 @@ export interface operations {
         maxHops?: number;
         /** @description Account bound to execution data. Omit for a preview with no execution data. */
         sender?: string;
+        /** @description With sender, check route allowances and estimate required approval gas without simulating the swap or returning execution data. */
+        approvalOnly?: boolean;
         /** @description Keep an existing approval spender for the Flashprofits wallet workflow. */
         approvalSpender?: string;
         /** @description Quote mode. exactIn: specify input amount, get output amount. exactOut: specify desired output amount, get required input amount. */

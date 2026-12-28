@@ -80,11 +80,13 @@ export async function priceVeloraBuy(
   {
     config,
     client,
+    simulationReason,
     comparison,
     spender,
     signal,
   }: {
     config: Config;
+    simulationReason: string | null;
     client?: PublicClient;
     comparison?: AccessListComparisonOptions;
     spender?: string;
@@ -105,12 +107,7 @@ export async function priceVeloraBuy(
     };
   }
   const price = { ...quote, maxInputAmount: trade.maxInputAmount, preview: !client };
-  if (!client)
-    return {
-      ...price,
-      simulation: null,
-      simulationReason: "Preview quote; wallet simulation not run.",
-    };
+  if (!client || simulationReason) return { ...price, simulation: null, simulationReason };
   const simulate = async (
     candidate: VeloraQuote,
     { tx, maxInputAmount }: ReturnType<typeof buyTransaction>

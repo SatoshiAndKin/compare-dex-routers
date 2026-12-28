@@ -28,6 +28,9 @@ function gasCostField(
   const cost = quote.gas_cost_native;
   if (preview && cost === null) return providerCard ? ["Gas cost", "Requires simulation"] : null;
 
+  if (cost === null && quote.simulation_status === "not_run" && quote.sender)
+    return ["Swap gas cost", "Requires simulation"];
+
   const label =
     basis === "raw_amount" ? "Estimated gas cost (excluded from ranking)" : "Estimated gas cost";
   if (cost === null) return [label, "Unavailable"];
@@ -41,6 +44,8 @@ function approvalCostField(quote: Quote, preview: boolean): CostField | null {
   const label = "Required approval gas cost";
   if (quote.approval_gas_used === "0") return [label, "None needed"];
   if (quote.approval_gas_cost_native == null) return preview ? null : [label, "Unavailable"];
+  if (quote.approval_gas_cost_usd == null)
+    return [label, `${quote.approval_gas_cost_native} ${quote.native_currency}`];
   const usd = formatUsd(quote.approval_gas_cost_usd);
   return [label, quote.gas_cost_native === null ? usd : `${usd} (included above)`];
 }

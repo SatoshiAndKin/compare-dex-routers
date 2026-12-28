@@ -26,23 +26,27 @@ export function mergePreview(preview: QuoteResponse, wallet: QuoteResponse): Quo
   for (const quote of preview.quotes) {
     if (quotes.some((candidate) => candidate.provider === quote.provider)) continue;
     const failure = wallet.failures.find((failure) => failure.provider === quote.provider);
+    // Keep the first pass's allowance check only for this wallet and this route.
+    const checked =
+      quote.simulation_status === "not_run" &&
+      quote.sender?.toLowerCase() === wallet.simulation_account.toLowerCase();
     quotes.push({
       ...quote,
-      sender: null,
+      sender: checked ? quote.sender : null,
       execution: null,
       simulation_status: "not_run",
       simulation_reason: failure
         ? `Wallet quote unavailable: ${failure.error.message}. Showing a preview price.`
         : "Wallet quote unavailable. Showing a preview price.",
       gas_used: null,
-      approval_gas_used: null,
-      gas_price_gwei: wallet.gas_price_gwei,
+      approval_gas_used: checked ? quote.approval_gas_used : null,
+      gas_price_gwei: checked ? quote.gas_price_gwei : wallet.gas_price_gwei,
       gas_cost_native: null,
-      approval_gas_cost_native: null,
+      approval_gas_cost_native: checked ? quote.approval_gas_cost_native : null,
       trade_value_native: null,
       net_value_native: null,
       gas_cost_usd: null,
-      approval_gas_cost_usd: null,
+      approval_gas_cost_usd: checked ? quote.approval_gas_cost_usd : null,
       trade_value_usd: null,
       net_value_usd: null,
     });
