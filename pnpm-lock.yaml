@@ -238,8 +238,8 @@ importers:
         specifier: ^11.28.0
         version: 11.28.0
       '@spandex/core':
-        specifier: github:SatoshiAndKin/spandex#780257ac915ca379330f3f648bf19d0d63093d7b&path:/packages/core
-        version: https://codeload.github.com/SatoshiAndKin/spandex/tar.gz/780257ac915ca379330f3f648bf19d0d63093d7b#path:/packages/core(@typescript/typescript6@6.0.2)(bufferutil@4.1.0)(utf-8-validate@6.0.6)(viem@2.58.14(@typescript/typescript6@6.0.2)(bufferutil@4.1.0)(utf-8-validate@6.0.6)(zod@4.6.7))
+        specifier: github:SatoshiAndKin/spandex#4967bbc6c8245201c0848ccdd75cdd37de83ad61&path:/packages/core
+        version: https://codeload.github.com/SatoshiAndKin/spandex/tar.gz/4967bbc6c8245201c0848ccdd75cdd37de83ad61#path:/packages/core(@typescript/typescript6@6.0.2)(bufferutil@4.1.0)(utf-8-validate@6.0.6)(viem@2.58.14(@typescript/typescript6@6.0.2)(bufferutil@4.1.0)(utf-8-validate@6.0.6)(zod@4.6.7))
       openapi3-ts:
         specifier: ^4.6.3
         version: 4.6.3
@@ -1697,8 +1697,8 @@ packages:
       typescript:
         optional: true
 
-  '@spandex/core@https://codeload.github.com/SatoshiAndKin/spandex/tar.gz/780257ac915ca379330f3f648bf19d0d63093d7b#path:/packages/core':
-    resolution: {gitHosted: true, integrity: sha512-opNi+PSbbz6+s6lPzKo2VhWbcqL7YCUXSqyp1dgdPltbQxJU0HZR2IOkO/W/XIj5jwk1PshfGQke75qvOZHb4A==, path: /packages/core, tarball: https://codeload.github.com/SatoshiAndKin/spandex/tar.gz/780257ac915ca379330f3f648bf19d0d63093d7b}
+  '@spandex/core@https://codeload.github.com/SatoshiAndKin/spandex/tar.gz/4967bbc6c8245201c0848ccdd75cdd37de83ad61#path:/packages/core':
+    resolution: {gitHosted: true, integrity: sha512-F8jN9nGJdMMklxtdzw8yWnXLuFzr9HvtO66AwHnfvFSdMLqWV40BxNPVWB/pCuouG5bp/GkMWaD1o8MxKzv+tQ==, path: /packages/core, tarball: https://codeload.github.com/SatoshiAndKin/spandex/tar.gz/4967bbc6c8245201c0848ccdd75cdd37de83ad61}
     version: 0.11.1
     peerDependencies:
       typescript: '>=5.0.4'
@@ -5469,7 +5469,7 @@ snapshots:
       - fastestsmallesttextencoderdecoder
     optional: true
 
-  '@spandex/core@https://codeload.github.com/SatoshiAndKin/spandex/tar.gz/780257ac915ca379330f3f648bf19d0d63093d7b#path:/packages/core(@typescript/typescript6@6.0.2)(bufferutil@4.1.0)(utf-8-validate@6.0.6)(viem@2.58.14(@typescript/typescript6@6.0.2)(bufferutil@4.1.0)(utf-8-validate@6.0.6)(zod@4.6.7))':
+  '@spandex/core@https://codeload.github.com/SatoshiAndKin/spandex/tar.gz/4967bbc6c8245201c0848ccdd75cdd37de83ad61#path:/packages/core(@typescript/typescript6@6.0.2)(bufferutil@4.1.0)(utf-8-validate@6.0.6)(viem@2.58.14(@typescript/typescript6@6.0.2)(bufferutil@4.1.0)(utf-8-validate@6.0.6)(zod@4.6.7))':
     dependencies:
       '@curvefi/api': 2.72.5(bufferutil@4.1.0)(utf-8-validate@6.0.6)
       viem: 2.58.14(@typescript/typescript6@6.0.2)(bufferutil@4.1.0)(utf-8-validate@6.0.6)(zod@4.6.7)

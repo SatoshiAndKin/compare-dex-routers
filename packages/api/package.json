@@ -14,7 +14,7 @@
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "^9.3.0",
     "@sentry/node": "^11.28.0",
-    "@spandex/core": "github:SatoshiAndKin/spandex#780257ac915ca379330f3f648bf19d0d63093d7b&path:/packages/core",
+    "@spandex/core": "github:SatoshiAndKin/spandex#4967bbc6c8245201c0848ccdd75cdd37de83ad61&path:/packages/core",
     "openapi3-ts": "^4.6.3",
     "pino": "^10.4.0",
     "pino-pretty": "^13.2.0",
