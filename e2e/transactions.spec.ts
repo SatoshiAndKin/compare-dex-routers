@@ -430,7 +430,10 @@ for (const native of [false, true]) {
   });
 }
 
-test("zero balances keep prices visible and block an unfunded wallet", async ({ page }) => {
+test("zero balances keep prices visible and block an unfunded wallet", async ({
+  page,
+  isMobile,
+}) => {
   await fixture(page);
   await installWallet(page, 1, SENDER, async (method) => {
     if (method === "eth_getBalance" || method === "eth_call") return "0x0";
@@ -438,7 +441,11 @@ test("zero balances keep prices visible and block an unfunded wallet", async ({ 
   });
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
   const providers = page.locator("details.provider-list");
-  await providers.locator("summary").click();
+  await expect(page.locator(".venue-card .amounts > strong")).toHaveText("99.98 USDT");
+  const summary = providers.locator("summary");
+  if (isMobile) await summary.tap();
+  else await summary.click();
+  await expect(providers).toHaveAttribute("open", "");
   await expect(providers.locator(".provider-entry")).toHaveCount(2);
   const refresh = page.waitForRequest((request) => {
     const url = new URL(request.url());
