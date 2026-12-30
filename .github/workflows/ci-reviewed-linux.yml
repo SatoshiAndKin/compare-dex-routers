@@ -79,7 +79,7 @@ jobs:
           echo "$directory" >> "$GITHUB_PATH"
       - name: Verify full overfills and positive refunds on Anvil
         run: pnpm run test:wallet-amount-flow
-      - run: node --import tsx --test scripts/audit-runtime-dependencies.test.ts
+      - run: node --import tsx --test scripts/audit-runtime-dependencies.test.ts scripts/read-spandex-head.test.mjs
       - name: Dead code check
         run: pnpm run dead-code
       - name: Duplicate code check
