@@ -236,11 +236,12 @@ For wallet quotes, CDR requests execution
 classification before resolving any proxy. A venue-direct response is
 simulated as a transaction from the connected wallet. CDR resolves the
 Flashprofits execution account only for an AmountFlow route and requests a plan
-bound to the original quote head and route ID. Both wallet paths use the
-registered AmountFlow interpreter. For a proxy trade, CDR verifies the factory,
-the proxy owner and the interpreter. The wallet approves its own proxy for
-the input cap. With a verified FlashAccount delegation, the wallet runs the
-plan at its own address. CDR keeps indicative prices
+bound to the original quote head and route ID. When the registry advertises
+YoLo, CDR uses the owner-only YoLo proxy, including for wallets with an existing
+FlashAccount delegation. The proxy runs its embedded AmountFlow interpreter.
+CDR verifies the factory, proxy owner and shared interpreter. The wallet
+approves its own proxy for the ERC-20 input cap. With an older registry, CDR
+still uses a verified FlashAccount delegation at the wallet address. CDR keeps indicative prices
 visible when no usable wallet transaction is available. An ERC-20 Uniswap V4
 router trade requires existing Permit2 permission for the router. CDR can
 prepare the token approval to Permit2 when needed. When approval starts, the

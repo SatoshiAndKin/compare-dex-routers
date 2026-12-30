@@ -47,7 +47,7 @@ const registry = z.object({
   flashAccount: address,
   flashAccountHash: hash,
   flashAccounts: z.array(flashAccountSpec).min(1),
-  walletFactory: contract.extend({ interpreter: address }),
+  walletFactory: contract.extend({ interpreter: address, execution: z.literal("yolo").optional() }),
   sharedContracts: z.array(contract.extend({ label: z.string().min(1) })).min(1),
 });
 
@@ -235,7 +235,7 @@ export async function bindFlashprofitsWallet(
   if (!interpreterSpec)
     throw new FlashprofitsSetupError("The AmountFlow interpreter is not configured.");
   const [code, hasInterpreter] = await Promise.all([
-    client.getCode({ address: wallet }),
+    walletFactory.execution === "yolo" ? undefined : client.getCode({ address: wallet }),
     contractExists(client, interpreterSpec),
   ]);
   const missingShared = hasInterpreter ? [] : [interpreterSpec];

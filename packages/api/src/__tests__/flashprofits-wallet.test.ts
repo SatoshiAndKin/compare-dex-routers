@@ -194,6 +194,30 @@ describe("Flashprofits contract setup", () => {
     expect(client.getCode).not.toHaveBeenCalledWith({ address: walletFactory.address });
   });
 
+  it.each([flashAccount, historical.address])(
+    "uses the YoLo proxy for a wallet delegated to %s",
+    async (delegatedTo) => {
+      const client = fixture(factoryCodeFixture, deployerCode, true, delegatedTo);
+      const executor = "0x9999999999999999999999999999999999999999";
+      vi.mocked(client.readContract)
+        .mockResolvedValueOnce(walletFactory.interpreter)
+        .mockResolvedValueOnce(executor);
+      const contracts = parseWalletContracts({
+        ...registry,
+        walletFactory: { ...walletFactory, execution: "yolo" },
+      });
+
+      await expect(bindFlashprofitsWallet(client, wallet, contracts)).resolves.toMatchObject({
+        kind: "setup",
+        action: { to: walletFactory.address, contract: { kind: "executor", address: executor } },
+      });
+      expect(client.readContract).toHaveBeenCalledWith(
+        expect.objectContaining({ address: walletFactory.address, functionName: "executorOf" })
+      );
+      expect(client.getCode).not.toHaveBeenCalledWith({ address: delegatedTo });
+    }
+  );
+
   it("recognizes an additional implementation by its execution format", async () => {
     const extra = {
       ...historical,
