@@ -98,6 +98,8 @@ test("approval retains its provider through refresh, then cancellation follows t
 test("missing and worse DeFiLlama prices warn before the wallet receives the swap", async ({
   page,
 }) => {
+  // This scenario repeats connected quote refresh and confirmation across a reload.
+  test.setTimeout(60_000);
   let shortfallBps: number | null = 0;
   let sends = 0;
   await fixture(
