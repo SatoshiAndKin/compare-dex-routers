@@ -48,8 +48,10 @@ kubectl -n compare-dex-routers get pods -o \
   'custom-columns=POD:.metadata.name,CONTAINERS:.status.containerStatuses[*].name,READY:.status.containerStatuses[*].ready,RESTARTS:.status.containerStatuses[*].restartCount,IMAGE:.status.containerStatuses[*].imageID'
 ```
 
-From a client connected to Tailscale, check the homepage, `/api/health`, and
-`/api/chains`. Check the application behavior affected by the release.
+On `https://swap.satoshiandkin.com`, check the homepage and `/api/chains`
+to verify the frontend and API. Check `/healthz` for the public gateway's
+JSON health response. Use the release record above to verify backend health
+and the running revision. Check the application behavior affected by the release.
 
 ## Request a new deployment
 
