@@ -26,18 +26,26 @@ export interface CompareParams {
   approvalOnly?: boolean;
 }
 
-type RefreshedRoute = {
-  previous: Quote;
+type PricedRoute = {
   quote: Quote;
-  requestedAt: number;
   rate: QuoteResponse["gas_adjusted_rate"];
+};
+
+type RefreshedRoute = PricedRoute & {
+  previous: Quote;
+  requestedAt: number;
   approved: boolean;
 };
 
-function bestRefreshedRoute(
-  routes: RefreshedRoute[],
-  exactOut: boolean
-): RefreshedRoute | undefined {
+type QuoteAllowance = "approved" | "approval" | "unavailable";
+type ApprovalCheck = (quotes: Quote[]) => Promise<QuoteAllowance[]>;
+type ApprovalWorkflow = { quote: Quote; check: ApprovalCheck };
+type ApprovedComparison = {
+  data: QuoteResponse;
+  upgrade: Quote | null;
+};
+
+function bestRefreshedRoute<T extends PricedRoute>(routes: T[], exactOut: boolean): T | undefined {
   const rate = routes.every(({ quote, rate }) => rate && quote.gas_cost_native !== null)
     ? routes[0]?.rate
     : undefined;
@@ -53,7 +61,7 @@ function bestRefreshedRoute(
         : 0n;
     return exactOut ? value + gas : value - gas;
   };
-  return routes.reduce<{ route: RefreshedRoute; amount: bigint } | undefined>((best, route) => {
+  return routes.reduce<{ route: T; amount: bigint } | undefined>((best, route) => {
     const value = amount(route.quote);
     return !best || (exactOut ? value < best.amount : value > best.amount)
       ? { route, amount: value }
@@ -145,7 +153,8 @@ class ComparisonStore {
   gasAdjustedRate = $state<QuoteResponse["gas_adjusted_rate"]>();
   selectedProvider = $state<string | null>(null);
   workflowProvider = $state<string | null>(null);
-  private approvalLock: { quote: Quote; spender: string } | null = null;
+  private approvalWorkflow = $state.raw<ApprovalWorkflow | null>(null);
+  approvalUpgrade = $state<{ quote: Quote; requestedAt: number } | null>(null);
   routeChoiceRequired = $state(false);
   activeProvider = $derived(this.workflowProvider ?? this.selectedProvider ?? this.recommendation);
   // A wallet can connect before the new request starts. Never publish a retained
@@ -201,10 +210,15 @@ class ComparisonStore {
     this.selectedProvider = provider;
   }
 
+  get comparingApprovedTrades(): boolean {
+    return this.approvalWorkflow !== null;
+  }
+
   releaseWorkflow(retainDisplay = false): void {
     this.selectedProvider = retainDisplay ? this.activeProvider : null;
     this.workflowProvider = null;
-    this.approvalLock = null;
+    this.approvalWorkflow = null;
+    this.approvalUpgrade = null;
     this.routeChoiceRequired = false;
   }
 
@@ -285,23 +299,119 @@ class ComparisonStore {
     return this.hasMatchingRefresh(quote) ? (this.refresh?.walletResult ?? null) : null;
   }
 
-  lockApproval(quote: Quote, spender: string): void {
-    this.approvalLock = { quote, spender: spender.toLowerCase() };
+  async compareAfterApproval(quote: Quote, check: ApprovalCheck): Promise<void> {
+    const params = this.params;
+    const approval = quote.execution?.approval;
+    if (!params || !approval || !this.isCurrent(quote))
+      throw new Error("Wallet or quote changed. Refresh quotes.");
+    this.approvalWorkflow = { quote, check };
+    await this.compare(params);
   }
 
-  approvalSpender(params: CompareParams, provider: string | null): string | undefined {
-    const lock = this.approvalLock;
-    if (!lock) return undefined;
-    const { quote, spender } = lock;
-    return provider === quote.provider &&
-      params.chainId === quote.chainId &&
+  selectApprovalUpgrade(): void {
+    const upgrade = this.approvalUpgrade;
+    if (!upgrade || this.isLoading || this.isStale || this.error) return;
+    const previous = this.quotes.find(({ provider }) => provider === upgrade.quote.provider);
+    if (!previous) return;
+    this.replaceQuote(previous, upgrade.quote, upgrade.requestedAt);
+    this.selectProvider(upgrade.quote.provider);
+  }
+
+  private approvalFor(params: CompareParams): ApprovalWorkflow | null {
+    const workflow = this.approvalWorkflow;
+    if (!workflow) return null;
+    const { quote } = workflow;
+    return params.chainId === quote.chainId &&
       params.sender?.toLowerCase() === quote.sender?.toLowerCase() &&
       params.from.toLowerCase() === quote.from.toLowerCase() &&
       params.to.toLowerCase() === quote.to.toLowerCase() &&
       params.amount === quote.amount &&
       params.mode === quote.mode
-      ? spender
-      : undefined;
+      ? workflow
+      : null;
+  }
+
+  private async compareExistingAllowances(
+    data: QuoteResponse,
+    previous: Quote[],
+    workflow: ApprovalWorkflow,
+    params: CompareParams,
+    signal: AbortSignal
+  ): Promise<ApprovedComparison> {
+    const rate = data.recommendation_basis === "gas_adjusted" ? data.gas_adjusted_rate : undefined;
+    const exactOut = params.mode === "exactOut";
+    const seen = new Set<string>();
+    const earlier = [workflow.quote, ...previous].filter((quote) => {
+      const spender = quote.execution?.approval?.spender.toLowerCase();
+      if (!spender || !quote.execution?.wallet_simulation) return false;
+      const key = JSON.stringify([quote.provider, spender]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    const states = await workflow.check(data.quotes);
+    const ready = new Map<string, PricedRoute>();
+    const needsApproval: PricedRoute[] = [];
+    data.quotes.forEach((quote, i) => {
+      if (states[i] === "approved") ready.set(quote.provider, { quote, rate });
+      if (states[i] === "approval") needsApproval.push({ quote, rate });
+    });
+
+    // The all-provider response publishes one route per provider. When it
+    // changes spender, ask the provider for a fresh route under the old allowance.
+    const fallbacks = await Promise.all(
+      earlier.map(async (quote) => {
+        const approvalSpender = quote.execution?.approval?.spender.toLowerCase();
+        if (!approvalSpender || ready.has(quote.provider)) return null;
+        const current = data.quotes.find((candidate) => candidate.provider === quote.provider);
+        if (current?.execution?.approval?.spender.toLowerCase() === approvalSpender) return null;
+        const response = await requestQuotes(
+          { ...params, provider: quote.provider, approvalSpender },
+          signal
+        ).catch(() => null);
+        return (
+          response?.quotes.find(
+            (candidate) =>
+              candidate.provider === quote.provider &&
+              candidate.execution?.approval?.spender.toLowerCase() === approvalSpender
+          ) ?? null
+        );
+      })
+    );
+    const alternatives = fallbacks.filter((quote) => quote !== null);
+    const alternativeStates = await workflow.check(alternatives);
+    alternatives.forEach((quote, i) => {
+      if (alternativeStates[i] !== "approved") return;
+      const previous = ready.get(quote.provider);
+      const route = { quote, rate };
+      ready.set(
+        quote.provider,
+        bestRefreshedRoute(previous ? [previous, route] : [route], exactOut) ?? route
+      );
+    });
+
+    const approved = [...ready.values()];
+    const winner = bestRefreshedRoute(approved, exactOut);
+    const best = bestRefreshedRoute([...approved, ...needsApproval], exactOut);
+    const quotes = new Map(data.quotes.map((quote) => [quote.provider, quote]));
+    for (const { quote } of approved) quotes.set(quote.provider, quote);
+    return {
+      data: {
+        ...data,
+        quotes: [...quotes.values()],
+        recommendation: winner?.quote.provider ?? null,
+        recommendation_reason: winner
+          ? "Best fresh trade with your existing allowances."
+          : "No fresh route can swap with your existing allowances.",
+      },
+      upgrade: best && needsApproval.includes(best) ? best.quote : null,
+    };
+  }
+
+  private applyApprovedComparison(result: ApprovedComparison, requestedAt: number): void {
+    this.workflowProvider = result.data.recommendation;
+    this.routeChoiceRequired = !this.workflowProvider;
+    this.approvalUpgrade = result.upgrade ? { quote: result.upgrade, requestedAt } : null;
   }
 
   cancelProviderRefresh(): void {
@@ -362,22 +472,15 @@ class ComparisonStore {
 
   refreshProvider(quote: Quote): Promise<Quote> {
     return this.withProviderRefresh(quote, async (params, signal, assertCurrent) => {
-      const approvalSpender = this.approvalSpender(params, quote.provider);
       const requestedAt = Date.now();
-      const data = await requestQuotes(
-        { ...params, provider: quote.provider, approvalSpender },
-        signal
-      );
+      const data = await requestQuotes({ ...params, provider: quote.provider }, signal);
       assertCurrent();
       const fresh = data.quotes.find((candidate) => candidate.provider === quote.provider);
       const failure = data.failures.find(
         (item) => item.provider === quote.provider && item.stage === "simulation"
       );
       if (!fresh && failure) this.removeFailedQuote(failure);
-      if (
-        !fresh ||
-        (approvalSpender && fresh.execution?.approval?.spender.toLowerCase() !== approvalSpender)
-      )
+      if (!fresh)
         throw new Error(
           `${quote.provider} is unavailable after refreshing. Select and review another route.`
         );
@@ -390,17 +493,33 @@ class ComparisonStore {
     hasApproval: (quote: Quote, refreshed: boolean) => Promise<boolean>
   ): Promise<Quote> {
     return this.withProviderRefresh(anchor, async (params, signal, assertCurrent) => {
+      const workflow = this.approvalFor(params);
+      if (workflow) {
+        const requestedAt = Date.now();
+        const data = await requestQuotes(params, signal);
+        const result = await this.compareExistingAllowances(
+          data,
+          this.quotes,
+          workflow,
+          params,
+          signal
+        );
+        assertCurrent();
+        this.applyApprovedComparison(result, requestedAt);
+        this.publishQuotes(result.data, requestedAt, false, false);
+        if (!this.activeQuote)
+          throw new Error("No refreshed route can swap with your existing approvals.");
+        return this.activeQuote;
+      }
       const attempts = await Promise.allSettled(
         this.quotes
           .filter((quote) => this.isCurrent(quote))
           .map(async (previous): Promise<RefreshedRoute | ProviderFailure | null> => {
             if (!(await hasApproval(previous, false))) return null;
             assertCurrent();
-            const approvalSpender =
-              this.approvalSpender(params, previous.provider) ??
-              (previous.execution?.wallet_simulation
-                ? previous.execution.approval?.spender
-                : undefined);
+            const approvalSpender = previous.execution?.wallet_simulation
+              ? previous.execution.approval?.spender
+              : undefined;
             const requestedAt = Date.now();
             const data = await requestQuotes(
               { ...params, provider: previous.provider, approvalSpender },
@@ -485,6 +604,35 @@ class ComparisonStore {
     return this.loadQuotes(params, { ...params, sender: address }, undefined, true);
   }
 
+  private publishQuotes(
+    data: QuoteResponse,
+    requestedAt: number,
+    watching: boolean,
+    balanceOnly: boolean
+  ): void {
+    this.balanceOnly = balanceOnly;
+    // A watched account's simulation provides prices and costs only.
+    this.quotes = watching
+      ? data.quotes.map((quote) => ({
+          ...quote,
+          sender: null,
+          execution: null,
+          wallet_setup: undefined,
+        }))
+      : data.quotes;
+    for (const quote of this.quotes) this.quoteRequestTimes.set(quote, requestedAt);
+    this.failures = data.failures;
+    this.gasPriceGwei = data.gas_price_gwei;
+    this.usdConversion = data.usd_conversion ?? null;
+    this.recommendation = data.recommendation;
+    this.recommendationReason = data.recommendation_reason;
+    this.recommendationBasis = data.recommendation_basis;
+    this.gasAdjustedRate = data.gas_adjusted_rate;
+    this.mode = data.mode;
+    this.selectedProvider =
+      balanceOnly && !data.recommendation ? (data.quotes[0]?.provider ?? null) : null;
+  }
+
   private async loadQuotes(
     params: CompareParams,
     initial: CompareParams,
@@ -500,12 +648,9 @@ class ComparisonStore {
     const controller = new AbortController();
     this.abortController = controller;
     try {
-      const approvalSpender = this.approvalSpender(params, this.workflowProvider);
-      const keepSpender = approvalSpender
-        ? { approvalSpender, provider: this.workflowProvider ?? undefined }
-        : {};
+      const workflow = watching ? null : this.approvalFor(params);
       let requestedAt = Date.now();
-      let data = await requestQuotes({ ...initial, ...keepSpender }, controller.signal);
+      let data = await requestQuotes(initial, controller.signal);
       if (sequence !== this.sequence || controller.signal.aborted) return;
       if (
         watching &&
@@ -531,7 +676,7 @@ class ComparisonStore {
         balanceOnly = false;
         try {
           requestedAt = Date.now();
-          data = await requestQuotes({ ...params, ...keepSpender }, controller.signal);
+          data = await requestQuotes(params, controller.signal);
         } catch (error) {
           if (sequence !== this.sequence || controller.signal.aborted) return;
           this.error = `Wallet verification failed: ${error instanceof Error ? error.message : "Quote request failed"}`;
@@ -539,27 +684,21 @@ class ComparisonStore {
         }
       }
       if (sequence !== this.sequence || controller.signal.aborted) return;
-      this.balanceOnly = balanceOnly;
-      // A watched account's simulation provides prices and costs only.
-      this.quotes = watching
-        ? data.quotes.map((quote) => ({
-            ...quote,
-            sender: null,
-            execution: null,
-            wallet_setup: undefined,
-          }))
-        : data.quotes;
-      for (const quote of this.quotes) this.quoteRequestTimes.set(quote, requestedAt);
-      this.failures = data.failures;
-      this.gasPriceGwei = data.gas_price_gwei;
-      this.usdConversion = data.usd_conversion ?? null;
-      this.recommendation = data.recommendation;
-      this.recommendationReason = data.recommendation_reason;
-      this.recommendationBasis = data.recommendation_basis;
-      this.gasAdjustedRate = data.gas_adjusted_rate;
-      this.mode = data.mode;
-      this.selectedProvider =
-        balanceOnly && !data.recommendation ? (data.quotes[0]?.provider ?? null) : null;
+      if (workflow && !balanceOnly) {
+        const result = await this.compareExistingAllowances(
+          data,
+          this.quotes,
+          workflow,
+          params,
+          controller.signal
+        );
+        if (sequence !== this.sequence || controller.signal.aborted) return;
+        if (this.approvalWorkflow === workflow) {
+          this.applyApprovedComparison(result, requestedAt);
+          data = result.data;
+        }
+      }
+      this.publishQuotes(data, requestedAt, watching, balanceOnly);
       if (
         this.workflowProvider &&
         !data.quotes.some((quote) => quote.provider === this.workflowProvider)

@@ -107,8 +107,9 @@ factory and proxy. Confirm the approval spender after each quote refresh.
 
 In a disposable fork, verify a direct quote and an AmountFlow trade. Check the
 recipient balance, input cap, unused funding, and setup gas. Confirm that a
-failed simulation disables execution. Check that the spender stays fixed
-during approval refreshes.
+failed simulation disables execution. After an approval, check that the best
+fresh route with sufficient allowance appears first. Check that a better
+route which needs another approval requires a separate choice.
 
 Deploy the Flashprofits blocked-list endpoint before enabling the CDR mirror.
 CDR reads `/api/v1/blocked-tokenlist.json` from `FLASHPROFITS_BASE_URL`.

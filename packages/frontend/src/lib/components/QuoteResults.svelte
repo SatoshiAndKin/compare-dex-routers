@@ -30,6 +30,7 @@
       : []
   );
   const route = $derived(comparisonStore.activeQuote ?? comparisonStore.activeSetup);
+  const approvalUpgrade = $derived(comparisonStore.approvalUpgrade?.quote);
   const recommendation = $derived(
     comparisonStore.pricedQuotes.some((quote) => quote.provider === comparisonStore.recommendation)
       ? comparisonStore.recommendation
@@ -81,6 +82,16 @@
 
   async function reviewSetup(provider: string): Promise<void> {
     selectProvider(provider);
+    await focusRouteActions();
+  }
+
+  async function reviewApprovalUpgrade(): Promise<void> {
+    if (transactionStore.busy) return;
+    comparisonStore.selectApprovalUpgrade();
+    await focusRouteActions();
+  }
+
+  async function focusRouteActions(): Promise<void> {
     await tick();
     const target = document.getElementById("selected-dex-actions");
     target?.focus({ preventScroll: true });
@@ -195,6 +206,21 @@
   {#if comparisonStore.error}<div class="quote-error" role="alert">
       {comparisonStore.error}. Refresh quotes to retry.
     </div>{/if}
+  {#if approvalUpgrade && !comparisonStore.error}
+    <div class="route-choice">
+      <span>
+        {comparisonStore.activeQuote ? "Better trade" : "Trade available"} with another approval · {approvalUpgrade.provider}
+      </span>
+      <button
+        class="trade-button"
+        type="button"
+        disabled={transactionStore.busy || comparisonStore.isLoading || comparisonStore.isStale}
+        onclick={reviewApprovalUpgrade}
+      >
+        Review route needing approval
+      </button>
+    </div>
+  {/if}
   {#if recommendation && (comparisonStore.activeProvider !== recommendation || comparisonStore.routeChoiceRequired)}
     <div class="route-choice">
       {#if recommendation !== displayedProvider}
@@ -213,7 +239,7 @@
       </button>
     </div>
   {/if}
-  {#if comparisonStore.workflowProvider}
+  {#if comparisonStore.workflowProvider && !comparisonStore.comparingApprovedTrades}
     <div class="route-choice">
       <button
         class="trade-button"
