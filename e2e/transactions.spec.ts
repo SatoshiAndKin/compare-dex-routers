@@ -10,7 +10,7 @@ import {
   ROUTER,
 } from "../packages/frontend/src/__tests__/quote-fixture.js";
 
-test("approval retains its provider through refresh, then cancellation follows the recommendation", async ({
+test("keeps the approved trade and approval choice after canceling swap review", async ({
   page,
 }) => {
   let approved = false;
@@ -65,7 +65,7 @@ test("approval retains its provider through refresh, then cancellation follows t
   await expect(dex.getByRole("button", { name: "Already approved" })).toHaveText("Approved ✓");
   await expect(dex.locator(".wallet-check")).toBeEmpty();
   await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Use recommended route" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review route needing approval" })).toBeVisible();
   await page.getByRole("button", { name: "Compare Quotes", exact: true }).click();
   await expect(page.getByRole("button", { name: "Execute swap" })).toBeEnabled();
   await expect(page.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
@@ -87,12 +87,12 @@ test("approval retains its provider through refresh, then cancellation follows t
   await expect(dialog.getByRole("link", { name: curveSpender })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(dialog.getByRole("link", { name: ROUTER })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Use recommended route" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Review route needing approval" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Select curve" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page.getByRole("group", { name: "Quote from curve", exact: true })).toBeVisible();
-  await expect(dex.getByRole("heading")).toContainText("curve");
-  await expect(dex.getByRole("heading").getByRole("img")).toBeVisible();
+  await expect(dex.getByRole("group", { name: "Quote from 0x", exact: true })).toBeVisible();
+  await expect(dex.getByRole("button", { name: "Execute swap" })).toBeEnabled();
+  await expect(dex.getByRole("button", { name: "Review route needing approval" })).toBeEnabled();
 });
 
 test("missing and worse DeFiLlama prices warn before the wallet receives the swap", async ({

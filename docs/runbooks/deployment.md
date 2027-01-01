@@ -48,8 +48,10 @@ kubectl -n compare-dex-routers get pods -o \
   'custom-columns=POD:.metadata.name,CONTAINERS:.status.containerStatuses[*].name,READY:.status.containerStatuses[*].ready,RESTARTS:.status.containerStatuses[*].restartCount,IMAGE:.status.containerStatuses[*].imageID'
 ```
 
-From a client connected to Tailscale, check the homepage, `/api/health`, and
-`/api/chains`. Check the application behavior affected by the release.
+On `https://swap.satoshiandkin.com`, check the homepage and `/api/chains`
+to verify the frontend and API. Check `/healthz` for the public gateway's
+JSON health response. Use the release record above to verify backend health
+and the running revision. Check the application behavior affected by the release.
 
 ## Request a new deployment
 
@@ -99,7 +101,7 @@ deployed code and refreshes the quote after each step. A successful wallet
 simulation is required before approval or swap.
 
 Release the Flashprofits quote API with wallet execution classification before
-updating CDR. Verify Exact Input and Exact Output at `/api/v2/swap-quote`.
+updating CDR. Verify Exact Input and Exact Output at `/api/v3/swap-quote`.
 CDR sends qualified single-call routes to the venue and requests a guarded
 AmountFlow plan for composite Exact Output. All wallet plans use the same interpreter. CDR verifies the existing FlashAccount
 delegation or the factory and the owner’s proxy. A new interpreter requires a new
@@ -107,8 +109,9 @@ factory and proxy. Confirm the approval spender after each quote refresh.
 
 In a disposable fork, verify a direct quote and an AmountFlow trade. Check the
 recipient balance, input cap, unused funding, and setup gas. Confirm that a
-failed simulation disables execution. Check that the spender stays fixed
-during approval refreshes.
+failed simulation disables execution. After an approval, check that the best
+fresh route with sufficient allowance appears first. Check that a better
+route which needs another approval requires a separate choice.
 
 Deploy the Flashprofits blocked-list endpoint before enabling the CDR mirror.
 CDR reads `/api/v1/blocked-tokenlist.json` from `FLASHPROFITS_BASE_URL`.
@@ -124,7 +127,7 @@ and that the API creates the cache file. The browser outage regression stops a
 Flashprofits fixture, restarts CDR with the same cache, and checks the picker
 in a fresh browser session.
 
-Deploy Flashprofits with `GET /api/v2/wallet-contracts` before deploying CDR.
+Deploy Flashprofits with `GET /api/v3/wallet-contracts` before deploying CDR.
 The CDR API caches the validated data for one hour per Flashprofits origin.
 The next connected quote refreshes an expired entry. Use **Refresh Flashprofits
 contracts** in Settings to update the shared cache immediately and clear old

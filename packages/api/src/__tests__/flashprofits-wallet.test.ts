@@ -29,7 +29,8 @@ const registry = parseWalletContracts(
 );
 const { flashAccount, flashAccountHash, sharedContracts, walletFactory } = registry;
 const [current, previous] = registry.flashAccounts;
-if (!current || !previous) throw new Error("Missing FlashAccount versions");
+if (!current || !previous || !flashAccount || !flashAccountHash)
+  throw new Error("Missing FlashAccount versions");
 const historical = previous;
 const deployer = "0x4e59b44847b379578588920cA78FbF26c0B4956C";
 const wallet = "0x1111111111111111111111111111111111111111";
@@ -140,7 +141,7 @@ describe("Flashprofits wallet contracts", () => {
       action: { data: nextInterpreter.deploymentData },
     });
     expect(fetch).toHaveBeenCalledTimes(3);
-    expect(String(fetch.mock.calls[0]?.[0])).toBe(origin + "/api/v2/wallet-contracts");
+    expect(String(fetch.mock.calls[0]?.[0])).toBe(origin + "/api/v3/wallet-contracts");
   });
 
   it.each([
@@ -203,7 +204,8 @@ describe("Flashprofits contract setup", () => {
         .mockResolvedValueOnce(walletFactory.interpreter)
         .mockResolvedValueOnce(executor);
       const contracts = parseWalletContracts({
-        ...registry,
+        chainId: 1,
+        sharedContracts,
         walletFactory: { ...walletFactory, execution: "yolo" },
       });
 

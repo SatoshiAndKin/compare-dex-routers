@@ -44,9 +44,9 @@ const flashAccountSpec = z.object({
 });
 const registry = z.object({
   chainId: z.literal(1),
-  flashAccount: address,
-  flashAccountHash: hash,
-  flashAccounts: z.array(flashAccountSpec).min(1),
+  flashAccount: address.optional(),
+  flashAccountHash: hash.optional(),
+  flashAccounts: z.array(flashAccountSpec).default([]),
   walletFactory: contract.extend({ interpreter: address, execution: z.literal("yolo").optional() }),
   sharedContracts: z.array(contract.extend({ label: z.string().min(1) })).min(1),
 });
@@ -61,10 +61,11 @@ export function parseWalletContracts(data: unknown): WalletContracts {
     result.data;
   const current = flashAccounts[0];
   if (
-    !current?.deploymentData ||
-    current.address !== flashAccount ||
-    current.codeHash !== flashAccountHash ||
-    new Set(flashAccounts.map(({ version }) => version)).size !== flashAccounts.length
+    walletFactory.execution !== "yolo" &&
+    (!current?.deploymentData ||
+      current.address !== flashAccount ||
+      current.codeHash !== flashAccountHash ||
+      new Set(flashAccounts.map(({ version }) => version)).size !== flashAccounts.length)
   )
     throw new FlashprofitsSetupError("Invalid FlashAccount versions.");
   const addresses = new Set<Address>();
@@ -198,7 +199,7 @@ async function downloadContracts(url: URL): Promise<WalletContracts> {
 }
 
 export function refreshWalletContracts(baseUrl: string): Promise<WalletContracts> {
-  const url = new URL("/api/v2/wallet-contracts", baseUrl);
+  const url = new URL("/api/v3/wallet-contracts", baseUrl);
   const existing = pending.get(url.href);
   if (existing) return existing;
   const request = downloadContracts(url).finally(() => pending.delete(url.href));
@@ -207,7 +208,7 @@ export function refreshWalletContracts(baseUrl: string): Promise<WalletContracts
 }
 
 export async function walletContracts(baseUrl: string): Promise<WalletContracts> {
-  const url = new URL("/api/v2/wallet-contracts", baseUrl);
+  const url = new URL("/api/v3/wallet-contracts", baseUrl);
   const entry = cached.get(url.href);
   return entry && entry.expiresAt > Date.now() ? entry.contracts : refreshWalletContracts(baseUrl);
 }

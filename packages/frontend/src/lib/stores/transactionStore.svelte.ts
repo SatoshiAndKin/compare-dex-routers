@@ -425,9 +425,10 @@ class TransactionStore {
   }
 
   cancelSwap(): void {
+    const reviewing = this.swapConfirmation !== null;
     if (this.swapConfirmation?.refreshing) comparisonStore.cancelProviderRefresh();
     this.finishConfirmation(false);
-    comparisonStore.releaseWorkflow();
+    if (!reviewing || !comparisonStore.comparingApprovedTrades) comparisonStore.releaseWorkflow();
   }
   private finishConfirmation(confirmed: boolean): void {
     const resolve = this.confirmationResolve;
@@ -513,8 +514,7 @@ class TransactionStore {
   private async refreshQuote(
     quote: Quote,
     provider: EIP1193Provider,
-    pendingRefresh: Promise<void> | null = null,
-    force = false
+    pendingRefresh: Promise<void> | null = null
   ): Promise<Quote> {
     if (!this.canStartTrade(quote) || walletStore.provider !== provider)
       throw new Error("Wallet or quote changed. Refresh quotes.");
@@ -530,14 +530,10 @@ class TransactionStore {
         throw new Error(
           `${quote.provider} is unavailable after refreshing. Select and review another route.`
         );
+      if (allowanceKey(updated) !== allowanceKey(quote))
+        throw new Error("Approval contract changed. Review the refreshed quote.");
       fresh = updated;
-    } else if (force) {
-      fresh = await comparisonStore.refreshProvider(quote);
     }
-    const params = comparisonStore.params;
-    const spender = params && comparisonStore.approvalSpender(params, quote.provider);
-    if (spender && fresh.execution?.approval?.spender.toLowerCase() !== spender)
-      fresh = await comparisonStore.refreshProvider(fresh);
     if (epoch !== this.epoch) throw new Error("Wallet or trade changed. Review a fresh quote.");
     await this.assertContext(fresh, provider);
     return fresh;
@@ -632,6 +628,22 @@ class TransactionStore {
     return this.matches(quote) && approved.some(Boolean);
   }
 
+  private compareAfterApproval(quote: Quote, provider: EIP1193Provider): Promise<void> {
+    return comparisonStore.compareAfterApproval(quote, async (candidates) => {
+      const reads = new Map<string, Promise<bigint | null>>();
+      return Promise.all(
+        candidates.map(async (candidate) => {
+          if (!this.isWalletRoute(candidate, provider)) return "unavailable";
+          const key = allowanceKey(candidate);
+          if (!key) return "approved";
+          const amount = await this.routeAllowance(candidate, provider, key, reads);
+          if (amount === null) return "unavailable";
+          return amount >= maximumSpend(candidate) ? "approved" : "approval";
+        })
+      );
+    });
+  }
+
   async approve(_routerName: string, quote: Quote): Promise<void> {
     const provider = walletStore.provider;
     if (!walletStore.isConnected || !provider) {
@@ -647,13 +659,13 @@ class TransactionStore {
       trade.progress.message = "Checking allowance, balance, and gas…";
       const approval = quote.execution?.approval;
       if (!key || !approval) return;
-      if (quote.execution?.wallet_simulation) comparisonStore.lockApproval(quote, approval.spender);
       // Supersede a display-only allowance read that may still be in flight.
       this.allowanceRequests.set(key, (this.allowanceRequests.get(key) ?? 0) + 1);
       const amount = await this.readAllowance(quote, provider);
       if (amount >= maximumSpend(quote)) {
         await this.assertContext(quote, provider);
         this.allowances[key] = { amount, status: "idle" };
+        await this.compareAfterApproval(quote, provider);
         return;
       }
       const cap = quote.execution?.wallet_simulation
@@ -700,8 +712,8 @@ class TransactionStore {
         this.allowances[key] = { amount: confirmedAmount, status: "idle" };
         walletStore.setMessage("Approval confirmed", false, transaction);
       }
-      trade.progress.message = "Approval confirmed. Refreshing quote…";
-      await this.refreshQuote(quote, provider, null, true);
+      trade.progress.message = "Approval confirmed. Comparing trades with existing allowances…";
+      await this.compareAfterApproval(quote, provider);
       balanceStore.clearCache();
     } catch (error) {
       if (rejected(error)) comparisonStore.releaseWorkflow();
@@ -1003,7 +1015,8 @@ class TransactionStore {
     } catch (error) {
       if (preparing && !this.swapConfirmation) return;
       this.quoteAllowanceReads = new WeakMap();
-      if (rejected(error)) comparisonStore.releaseWorkflow();
+      if (rejected(error) && !comparisonStore.comparingApprovedTrades)
+        comparisonStore.releaseWorkflow();
       this.swapStatus[key] = rejected(error) ? "idle" : "failed";
       walletStore.setMessage(
         rejected(error) ? "Swap canceled" : error instanceof Error ? error.message : "Swap failed",

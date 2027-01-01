@@ -525,7 +525,7 @@ export async function fetchFlashprofitsPrices(
         ? account
         : undefined;
     signal?.throwIfAborted();
-    const url = new URL("/api/v2/swap-quote", baseUrl);
+    const url = new URL("/api/v3/swap-quote", baseUrl);
     url.searchParams.set("inputToken", swap.inputToken);
     url.searchParams.set("outputToken", swap.outputToken);
     if (swap.mode === "targetOut") {

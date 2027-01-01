@@ -244,9 +244,13 @@ approves its own proxy for the ERC-20 input cap. With an older registry, CDR
 still uses a verified FlashAccount delegation at the wallet address. CDR keeps indicative prices
 visible when no usable wallet transaction is available. An ERC-20 Uniswap V4
 router trade requires existing Permit2 permission for the router. CDR can
-prepare the token approval to Permit2 when needed. When approval starts, the
-wallet workflow retains the spender during refreshes. CDR can simulate and
-request an allowance reset before raising an existing allowance. Verified
+prepare the token approval to Permit2 when needed. After approval, CDR refreshes
+all enabled providers and checks the wallet's allowances against each fresh
+route's maximum spend. It shows the best route the wallet can execute with
+those allowances. A provider that changes its spender may also supply a fresh
+route for its previous spender. The wallet can review a better route that
+needs another approval as a separate choice. CDR can simulate and request an
+allowance reset before raising an existing allowance. Verified
 Exact Output quotes display the simulated debit and rank by that debit plus
 gas. The wallet checks the execution deadline on the connected chain before
 submission.

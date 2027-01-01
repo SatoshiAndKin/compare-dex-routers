@@ -50,12 +50,12 @@ Flashprofits plans through CDR's quote and simulation entry point. The test
 checks the actual wallet and venue balances after submitting the resulting
 transactions. It covers a full V2 overfill, a larger ERC-4626 deposit, a
 positive refund from a capped venue and Exact Output with unused funding.
-The test runs each trade through the owner’s proxy and the same wallet with
-both FlashAccount delegations. The test installs the verified historical runtime
-from Ethereum and deploys the current account using the API's CREATE2 payload.
-It checks both hashes and verifies `version()` returns `2.0.0` for the current
-delegation. Flashprofits tests its live plan encoder
-in the private backend's required validation suite.
+The test runs each trade through the owner's Yolo proxy with three wallet
+states. It uses a plain wallet and wallets that still carry the v0 and v2
+FlashAccount delegations. The test checks the historical and current runtime
+hashes before it installs those delegations on Anvil. All three wallet states
+use the same owner-only proxy. Flashprofits validates the live plan encoder
+in its protected backend suite.
 
 ## Local fork trades
 

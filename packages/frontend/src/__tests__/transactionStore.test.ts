@@ -609,42 +609,92 @@ describe("quote-bound wallet actions", () => {
     expect(request.mock.calls.some(([args]) => args.method === "eth_call")).toBe(false);
     expect(sent()[0]?.[0].params).toEqual([expect.objectContaining({ value: "0x64" })]);
   });
-  it("refreshes only the selected provider after its approval receipt", async () => {
-    await transactions.approve("0x", current());
-    expect(get).toHaveBeenCalledTimes(1);
-    for (const [path, options] of get.mock.calls) {
-      expect(path).toBe("/quote");
-      expect(options.params.query.sender).toBe(SENDER);
-      expect(options.params.query.provider).toBe("0x");
-    }
-    expect(comparisonStore.workflowProvider).toBe("0x");
-  });
-  it("keeps the approved provider through ordinary refreshes and swap confirmation despite a new recommendation", async () => {
+  it("refreshes every provider after approval and selects the best trade with allowance", async () => {
     const quote = current({ provider: "curve" });
-    get.mockResolvedValue({ data: makeComparison(), response: new Response() });
+    const better = makeQuote({ provider: "0x", output_amount_raw: "101000000" });
+    get.mockResolvedValue({ data: makeComparison({ quotes: [better, quote] }) });
+
     await transactions.approve("curve", quote);
-    expect(comparisonStore.recommendation).toBe("curve");
-    expect(comparisonStore.activeQuote?.provider).toBe("curve");
+
+    expect(get).toHaveBeenCalledTimes(1);
+    const [path, options] = get.mock.calls[0]!;
+    expect(path).toBe("/quote");
+    expect(options.params.query.sender).toBe(SENDER);
+    expect(options.params.query.provider).toBeUndefined();
+    expect(comparisonStore.activeQuote?.provider).toBe("0x");
     expect(transactions.getApproveStatus(comparisonStore.activeQuote!)).toBe("confirmed");
-    await comparisonStore.compare({
-      chainId: 1,
-      from: FROM,
-      to: TO,
-      amount: "100",
-      slippageBps: 50,
-      mode: "exactIn",
-      sender: SENDER,
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("keeps a better route requiring a new allowance as a separate choice across refreshes", async () => {
+    const quote = current({ provider: "curve" });
+    const better = makeQuote({
+      provider: "0x",
+      output_amount_raw: "101000000",
+      execution: {
+        ...makeQuote().execution!,
+        approval: { token: FROM, spender: TO },
+      },
     });
-    expect(comparisonStore.activeQuote?.provider).toBe("curve");
+    const approved = makeQuote({ ...quote, execution: { ...quote.execution!, data: "0x1234" } });
+    const wallet = request.getMockImplementation()!;
+    request.mockImplementation((args) => {
+      const call = (args.params as { data?: string }[] | undefined)?.[0];
+      if (args.method === "eth_call" && call?.data?.endsWith(TO.slice(2).toLowerCase()))
+        return Promise.resolve("0x0");
+      return wallet(args);
+    });
+    get.mockResolvedValue({ data: makeComparison({ quotes: [better, approved] }) });
+    const params = { ...comparisonStore.params! };
+
+    await transactions.approve("curve", quote);
+    await comparisonStore.compare(params);
+
+    expect(comparisonStore.activeQuote?.execution?.data).toBe("0x1234");
+    expect(comparisonStore.approvalUpgrade?.quote).toEqual(better);
+    expect(sent()).toHaveLength(1);
+
     const pending = transactions.swap("curve", comparisonStore.activeQuote!);
     await confirmation();
-    expect(transactions.swapConfirmation?.quote.provider).toBe("curve");
-    expect(comparisonStore.workflowProvider).toBe("curve");
-    transactions.confirmSwap();
+    transactions.cancelSwap();
     await pending;
-    expect(sent()).toHaveLength(2);
-    expect(comparisonStore.workflowProvider).toBeNull();
-    expect(comparisonStore.activeQuote?.provider).toBe("0x");
+    expect(comparisonStore.activeQuote?.execution?.data).toBe("0x1234");
+    expect(comparisonStore.approvalUpgrade?.quote).toEqual(better);
+
+    comparisonStore.selectApprovalUpgrade();
+    expect(comparisonStore.activeQuote?.execution?.approval?.spender).toBe(TO);
+    expect(sent()).toHaveLength(1);
+  });
+  it("offers another approval when a fresh exact-output cap exceeds the allowance", async () => {
+    formStore.mode = "exactOut";
+    formStore.receiveAmount = "100";
+    const quote = current({
+      mode: "exactOut",
+      input_amount_raw: "98000000",
+      max_input_amount_raw: "99000000",
+      execution: {
+        ...makeQuote().execution!,
+        wallet_simulation: { effects: "verified", gas: "144000", gas_price: "10000000000" },
+      },
+    });
+    const refreshed = makeQuote({ ...quote, max_input_amount_raw: "100000000" });
+    const wallet = request.getMockImplementation()!;
+    request.mockImplementation((args) => {
+      if (args.method === "eth_sendTransaction") {
+        allowance = 99000000n;
+        return Promise.resolve(HASH);
+      }
+      return wallet(args);
+    });
+    get.mockResolvedValue({
+      data: makeComparison({ mode: "exactOut", quotes: [refreshed] }),
+    });
+
+    await transactions.approve(quote.provider, quote);
+
+    expect(comparisonStore.activeQuote).toBeNull();
+    expect(comparisonStore.approvalUpgrade?.quote).toEqual(refreshed);
+    expect(sent()).toHaveLength(1);
   });
   it("keeps the selected quote usable after canceling its pending refresh", async () => {
     allowance = 100000000n;
@@ -774,7 +824,7 @@ it("blocks sending after the venue contract deadline", async () => {
   expect(transactions.getSwapStatus(quote)).toBe("failed");
 });
 
-it("refreshes under the approved spender and sends both zero-first approvals", async () => {
+it("finds a fresh route under the original spender after both zero-first approvals", async () => {
   allowance = 1n;
   const quote = current({
     provider: "Flashprofits Direct",
@@ -784,6 +834,25 @@ it("refreshes under the approved spender and sends both zero-first approvals", a
       wallet_simulation: { effects: "verified", gas: "144000", gas_price: "10000000000" },
     },
   });
+  const better = makeQuote({
+    ...quote,
+    output_amount_raw: "101000000",
+    execution: { ...quote.execution!, approval: { token: FROM, spender: TO } },
+  });
+  const approved = makeQuote({ ...quote, execution: { ...quote.execution!, data: "0x4321" } });
+  const wallet = request.getMockImplementation()!;
+  request.mockImplementation((args) => {
+    const call = (args.params as { data?: string }[] | undefined)?.[0];
+    if (args.method === "eth_call" && call?.data?.endsWith(TO.slice(2).toLowerCase()))
+      return Promise.resolve("0x0");
+    return wallet(args);
+  });
+  get.mockImplementation(async (_url, options) => ({
+    data: makeComparison({
+      quotes: [options.params.query.approvalSpender ? approved : better],
+    }),
+  }));
+
   await transactions.approve(quote.provider, quote);
   expect(sent()).toHaveLength(2);
   expect(sent()[0]?.[0].params).toEqual([
@@ -798,4 +867,6 @@ it("refreshes under the approved spender and sends both zero-first approvals", a
     })
   );
   expect(comparisonStore.activeQuote?.execution?.approval?.spender).toBe(ROUTER);
+  expect(comparisonStore.activeQuote?.execution?.data).toBe("0x4321");
+  expect(comparisonStore.approvalUpgrade?.quote).toEqual(better);
 });

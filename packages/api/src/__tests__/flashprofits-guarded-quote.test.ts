@@ -76,7 +76,7 @@ it("uses the common wallet quote endpoint for exact output", async () => {
   });
   expect(fetch).toHaveBeenCalledWith(
     new URL(
-      `https://flashprofits.example/api/v2/swap-quote?inputToken=${input}&outputToken=${output}&outputAmount=101&slippageBps=50`
+      `https://flashprofits.example/api/v3/swap-quote?inputToken=${input}&outputToken=${output}&outputAmount=101&slippageBps=50`
     ),
     expect.any(Object)
   );

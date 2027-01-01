@@ -88,7 +88,7 @@ describe("HTTP boundaries", () => {
     ]);
     expect(upstream).toHaveBeenCalledTimes(2);
     expect(String(upstream.mock.calls[1]?.[0])).toBe(
-      "https://flashprofits.example/api/v2/wallet-contracts"
+      "https://flashprofits.example/api/v3/wallet-contracts"
     );
   });
 

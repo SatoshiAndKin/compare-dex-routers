@@ -2,7 +2,13 @@ import { test, expect, type Locator } from "@playwright/test";
 import { formatUnits, parseUnits } from "viem";
 import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
-import { FROM, TO, SENDER, deferred } from "../packages/frontend/src/__tests__/quote-fixture.js";
+import {
+  FROM,
+  TO,
+  SENDER,
+  ROUTER,
+  deferred,
+} from "../packages/frontend/src/__tests__/quote-fixture.js";
 
 for (const [mode, provider, amount] of [
   ["exactIn", "curve", "99.98 USDT"],
@@ -378,6 +384,69 @@ for (const wallet of ["preview", "approved", "needs approval"]) {
     await expect(providers).toHaveAttribute("open", "");
   });
 }
+
+test("shows a fresh approved trade and offers a better trade needing approval", async ({
+  page,
+}) => {
+  const newSpender = "0x3333333333333333333333333333333333333333";
+  const approvals: string[] = [];
+  await fixture(page, ({ quotes }) => {
+    const [zeroX, curve] = quotes;
+    if (!zeroX?.execution?.approval || !curve?.execution?.approval) return;
+    zeroX.execution.approval.spender = newSpender;
+    if (approvals.length > 0) {
+      zeroX.output_amount = "101";
+      zeroX.output_amount_raw = "101000000";
+      curve.output_amount = "99.97";
+      curve.output_amount_raw = "99970000";
+    }
+  });
+  await installWallet(page, 1, SENDER, async (method, params) => {
+    switch (method) {
+      case "eth_call": {
+        const { data } = params[0] as { data: string };
+        if (data.startsWith("0x70a08231")) return "0x5f5e100";
+        return approvals.length > 0 && data.endsWith(ROUTER.slice(2))
+          ? `0x${"f".repeat(64)}`
+          : "0x0";
+      }
+      case "eth_getBalance":
+        return "0x8ac7230489e80000";
+      case "eth_gasPrice":
+        return "0x4a817c800";
+      case "eth_estimateGas":
+        return "0x1d4c0";
+      case "eth_sendTransaction": {
+        const { data } = params[0] as { data: string };
+        expect(data).toMatch(/^0x095ea7b3/);
+        approvals.push(data);
+        return `0x${"a".repeat(64)}`;
+      }
+      case "eth_getTransactionReceipt":
+        return { status: "0x1" };
+      default:
+        throw new Error(`Unexpected wallet method: ${method}`);
+    }
+  });
+  await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100&slippageBps=50`);
+  await page.getByRole("button", { name: "Connect wallet", exact: true }).first().click();
+  await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
+
+  const dex = page.getByRole("region", { name: "DEX router quotes" });
+  const approve = dex.getByRole("button", { name: "Approve token spending" });
+  await expect(dex.getByRole("heading")).toContainText("curve");
+  await approve.click();
+
+  await expect(dex.getByRole("button", { name: "Execute swap" })).toBeEnabled();
+  await expect(dex.getByRole("heading")).toContainText("curve");
+  await expect(dex.locator(".amounts > strong")).toHaveText("99.97 USDT");
+  await expect(dex.getByText("Better trade with another approval · 0x")).toBeVisible();
+  await dex.getByRole("button", { name: "Review route needing approval" }).click();
+  await expect(dex.getByRole("heading")).toContainText("0x");
+  await expect(dex.locator(".amounts > strong")).toHaveText("101 USDT");
+  await expect(approve).toBeEnabled();
+  expect(approvals).toHaveLength(1);
+});
 
 for (const action of ["Approve", "Swap"] as const) {
   const testName =
