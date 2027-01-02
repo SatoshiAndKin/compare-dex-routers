@@ -99,7 +99,9 @@ const word = (value: bigint) => toHex(value, { size: 32 });
 const byte = (value: number) => toHex(value, { size: 1 });
 
 const compactNumber = (value: bigint): Hex => {
-  const magnitude = word(value).slice(2).replace(/^(00)+/, "");
+  const magnitude = word(value)
+    .slice(2)
+    .replace(/^(00)+/, "");
   return concatHex([byte(magnitude.length / 2), `0x${magnitude}`]);
 };
 const HAS_INPUT_CAP = 0x40;
