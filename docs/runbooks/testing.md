@@ -6,6 +6,11 @@ Use the same tool versions as CI. Get the Node.js version from
 the [CI workflow](../../.github/workflows/ci.yml). Install dependencies with
 `pnpm install --frozen-lockfile`.
 
+On macOS, install the [Brewfile tools](../../Brewfile) from the repository root
+with `brew bundle --no-upgrade`. Use `actionlint` to check the GitHub Actions
+workflows locally. Use the CI-pinned Bun release when reproducing CI. Install
+the documented Foundry version separately for the Anvil tests.
+
 ## Repository checks
 
 Run `pnpm run typecheck`, `pnpm run lint`, `pnpm run format:check`, `pnpm test`,
