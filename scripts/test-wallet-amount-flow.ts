@@ -98,6 +98,15 @@ type Case = (typeof cases)[number];
 const word = (value: bigint) => toHex(value, { size: 32 });
 const byte = (value: number) => toHex(value, { size: 1 });
 
+const compactNumber = (value: bigint): Hex => {
+  const magnitude = word(value)
+    .slice(2)
+    .replace(/^(00)+/, "");
+  return concatHex([byte(magnitude.length / 2), `0x${magnitude}`]);
+};
+const HAS_INPUT_CAP = 0x40;
+const HAS_RATE_FLOOR = 0x80;
+
 function callStep(leg: {
   from: number;
   target: Address;
@@ -125,15 +134,15 @@ function callStep(leg: {
     return [
       concatHex(["0x0a", leg.token, leg.target]),
       concatHex([
-        "0x0d",
-        byte(leg.from),
-        byte(leg.from + 1),
-        toHex(leg.rate, { size: 16 }),
-        toHex(leg.minimum, { size: 16 }),
-        leg.capped ? "0x04" : "0x00",
-        ...(leg.capped ? [toHex(funding, { size: 16 })] : []),
+        "0x13",
+        byte((leg.from << 4) | (leg.from + 1)),
+        "0xff00", // Inline target, patch at ABI word zero.
+        byte(2 | HAS_RATE_FLOOR | (leg.capped ? HAS_INPUT_CAP : 0)),
+        compactNumber(leg.minimum),
         leg.target,
-        "0x00040201",
+        ...(leg.capped ? [compactNumber(funding)] : []),
+        compactNumber(leg.rate),
+        "0x01", // Observe an ERC-20 balance change.
         leg.account,
         leg.output,
         toHex(0x800000 + size(packed), { size: 3 }),
