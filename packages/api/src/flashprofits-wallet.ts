@@ -55,7 +55,7 @@ export function parseWalletContracts(data: unknown): WalletContracts {
   if (!result.success) throw new FlashprofitsSetupError("Invalid Flashprofits wallet contracts.");
   const { walletFactory, sharedContracts } = result.data;
   if (
-    getContractAddress({ from: walletFactory.address, nonce: 2n }) !== walletFactory.implementation
+    getContractAddress({ from: walletFactory.address, nonce: 1n }) !== walletFactory.implementation
   )
     throw new FlashprofitsSetupError("Invalid YOLO factory child addresses.");
   const addresses = new Set<Address>([walletFactory.implementation]);

@@ -19,6 +19,7 @@ import {
   maxUint256,
   parseAbi,
   size,
+  slice,
   toHex,
   type Address,
   type Hex,
@@ -108,30 +109,65 @@ function callStep(leg: {
   minimum: bigint;
   capped?: boolean;
   curve?: boolean;
-}): Hex {
+}): Hex[] {
+  if (!leg.curve) {
+    const payload = [slice(leg.calldata, 0, 4)];
+    const words = (size(leg.calldata) - 36) / 32;
+    payload.push(byte(words));
+    for (let i = 0; i < words; i++) {
+      const start = 36 + 32 * i;
+      const value = slice(leg.calldata, start, start + 32)
+        .slice(2)
+        .replace(/^(00)+/, "");
+      payload.push(byte(value.length / 2), `0x${value}`);
+    }
+    const packed = concatHex(payload);
+    return [
+      concatHex(["0x0a", leg.token, leg.target]),
+      concatHex([
+        "0x0d",
+        byte(leg.from),
+        byte(leg.from + 1),
+        toHex(leg.rate, { size: 16 }),
+        toHex(leg.minimum, { size: 16 }),
+        leg.capped ? "0x04" : "0x00",
+        ...(leg.capped ? [toHex(funding, { size: 16 })] : []),
+        leg.target,
+        "0x00040201",
+        leg.account,
+        leg.output,
+        toHex(0x800000 + size(packed), { size: 3 }),
+        packed,
+      ]),
+    ];
+  }
   // Replay the Flashprofits v4 wallet wire format against the registered interpreter.
-  const operation = leg.curve
-    ? concatHex(["0x07", leg.token, ...[1_000_000n, 2_000_000n, 997n, 1000n, 50n].map(word)])
-    : "0x01";
-  return concatHex([
-    operation,
-    byte(leg.from),
-    byte(leg.from + 1),
-    word(SCALE),
-    word(leg.rate),
-    word(leg.minimum),
-    leg.target,
-    leg.capped ? "0x0600" : "0x0200",
-    ...(leg.capped ? [word(funding)] : []),
-    "0x010004", // One patch at calldata offset 4.
+  const operation = concatHex([
+    "0x07",
     leg.token,
-    "0x0201",
-    leg.account,
-    leg.output, // Measure the ERC-20 balance change.
-    "0x00",
-    toHex(size(leg.calldata), { size: 3 }),
-    leg.calldata,
+    ...[1_000_000n, 2_000_000n, 997n, 1000n, 50n].map(word),
   ]);
+  return [
+    concatHex([
+      operation,
+      byte(leg.from),
+      byte(leg.from + 1),
+      word(SCALE),
+      word(leg.rate),
+      word(leg.minimum),
+      leg.target,
+      leg.capped ? "0x0600" : "0x0200",
+      ...(leg.capped ? [word(funding)] : []),
+      "0x010004", // One patch at calldata offset 4.
+      leg.token,
+      "0x0201",
+      leg.account,
+      leg.output, // Measure the ERC-20 balance change.
+      "0x00",
+      toHex(size(leg.calldata), { size: 3 }),
+      leg.calldata,
+    ]),
+  ];
 }
 
 function walletPlan(
@@ -156,7 +192,7 @@ function walletPlan(
     checkpoint(0, scenario.output, owner),
     ...(proxy ? [checkpoint(1, scenario.output, account)] : []),
     ...(proxy && scenario.refund ? [checkpoint(2, intermediate, account)] : []),
-    callStep({
+    ...callStep({
       from: 0,
       target: intermediate,
       token: input,
@@ -167,7 +203,7 @@ function walletPlan(
       minimum: exactOutput ? 110_000n : 99_500n,
       capped: exactOutput,
     }),
-    callStep({
+    ...callStep({
       from: 1,
       target: scenario.target,
       token: intermediate,
