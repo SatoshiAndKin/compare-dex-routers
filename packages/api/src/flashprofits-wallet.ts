@@ -189,7 +189,7 @@ export function refreshWalletContracts(baseUrl: string): Promise<WalletContracts
   return request;
 }
 
-export async function walletContracts(baseUrl: string): Promise<WalletContracts> {
+async function walletContracts(baseUrl: string): Promise<WalletContracts> {
   const url = new URL("/api/v3/wallet-contracts", baseUrl);
   const entry = cached.get(url.href);
   return entry && entry.expiresAt > Date.now() ? entry.contracts : refreshWalletContracts(baseUrl);
