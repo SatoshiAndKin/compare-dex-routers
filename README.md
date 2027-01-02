@@ -172,17 +172,17 @@ If the project uses an origin allowlist, add the URL where users open the app.
 For the Tank deployment, set the variable in the protected API environment
 before deploying. The browser receives the project ID from `/api/config`.
 
-| Variable              | Required         | Description                                     |
-| --------------------- | ---------------- | ----------------------------------------------- |
-| `ALCHEMY_API_KEY`     | conditional      | Required only for chains without `RPC_URL_<id>` |
-| `ZEROX_API_KEY`       | no               | 0x API key                                      |
-| `RPC_URL_<id>`        | no               | Per-chain RPC override (e.g. `RPC_URL_8453`)    |
-| `CURVE_ENABLED`       | no               | Enable Curve Finance quotes (all 7 chains)      |
-| `METRICS_ENABLED`     | no               | Enable the `/metrics` endpoint                  |
-| `SENTRY_DSN`          | no               | Sentry DSN for error tracking                   |
-| `VITE_SENTRY_DSN`     | no               | Public browser Sentry DSN, set at build time    |
-| `VITE_SENTRY_RELEASE` | with browser DSN | Full checked-out Git commit, set at build time  |
-| `LOG_LEVEL`           | no               | Log level (default `info`)                      |
+| Variable          | Required    | Description                                     |
+| ----------------- | ----------- | ----------------------------------------------- |
+| `ALCHEMY_API_KEY` | conditional | Required only for chains without `RPC_URL_<id>` |
+| `ZEROX_API_KEY`   | no          | 0x API key                                      |
+| `RPC_URL_<id>`    | no          | Per-chain RPC override (e.g. `RPC_URL_8453`)    |
+| `CURVE_ENABLED`   | no          | Enable Curve Finance quotes (all 7 chains)      |
+| `METRICS_ENABLED` | no          | Enable the `/metrics` endpoint                  |
+| `SENTRY_DSN`      | no          | Sentry DSN for error tracking                   |
+| `VITE_SENTRY_DSN` | no          | Public browser Sentry DSN, set at build time    |
+| `VITE_SENTRY_RELEASE` | with browser DSN | Full checked-out Git commit, set at build time |
+| `LOG_LEVEL`       | no          | Log level (default `info`)                      |
 
 Browser reporting uses the separate `compare-dex-routers-frontend` project.
 The Svelte SDK captures unhandled errors and promise rejections. It sends only
