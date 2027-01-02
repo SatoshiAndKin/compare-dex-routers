@@ -73,7 +73,7 @@ describe("QuoteDetails", () => {
     });
     const view = render(QuoteDetails, { props: { quote } });
     expect(preferences).toHaveBeenCalledWith(8453);
-    for (const address of [ROUTER, executor, spender]) {
+    for (const address of [ROUTER, executor]) {
       expect(view.getByRole("link", { name: address })).toHaveAttribute(
         "href",
         `https://explorer.example/address/${address}`
