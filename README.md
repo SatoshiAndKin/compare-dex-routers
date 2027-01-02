@@ -48,6 +48,11 @@ and [Coinbase One benefits](https://help.coinbase.com/en/coinbase/other-topics/c
 
 ## Quick start
 
+On macOS, run `brew bundle --no-upgrade` from the repository root to install the
+tools in the [Brewfile](Brewfile). Configure fnm for your shell, then run
+`fnm install` and `fnm use` to select the Node.js version in `.node-version`.
+Corepack can run the repository's pinned pnpm version with `corepack pnpm`.
+
 Use Node.js 26.15.1, pnpm 12.10.0, and Bun 1.4.4. Bun builds the pinned Spandex Git dependency during installation. Docker and CI install these versions.
 
 ```sh
