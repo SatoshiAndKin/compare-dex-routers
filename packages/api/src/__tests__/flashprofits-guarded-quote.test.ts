@@ -16,6 +16,8 @@ vi.mock("../wallet-simulation.js", () => ({ simulateWalletTrade: vi.fn() }));
 
 vi.mocked(flashprofitsRouteSetups).mockResolvedValue([]);
 
+const guardedPlan = `0x04${"00".repeat(68)}67`;
+
 const input = "0x1111111111111111111111111111111111111111";
 const output = "0x2222222222222222222222222222222222222222";
 const request = {
@@ -76,7 +78,7 @@ it("uses the common wallet quote endpoint for exact output", async () => {
   });
   expect(fetch).toHaveBeenCalledWith(
     new URL(
-      `https://flashprofits.example/api/v2/swap-quote?inputToken=${input}&outputToken=${output}&outputAmount=101&slippageBps=50`
+      `https://flashprofits.example/api/v3/swap-quote?inputToken=${input}&outputToken=${output}&outputAmount=101&slippageBps=50`
     ),
     expect.any(Object)
   );
@@ -204,7 +206,7 @@ it.each([
       const response = await first.json();
       response["amount-flow-highs"].route.execution = {
         account: proxy,
-        plan: `0x04${"00".repeat(69)}1107`,
+        plan: `${guardedPlan}1107`,
         nativeExecutionCost: "0",
         approvals: [],
         requiredContracts: [mismatched ? output : venue],
@@ -270,7 +272,7 @@ it.each(["retiredHead", "stagedRouteUnavailable"])(
       fresh["amount-flow-highs"].route.maxInputAmount = "204";
       fresh["amount-flow-highs"].route.execution = {
         account: proxy,
-        plan: "0x04",
+        plan: guardedPlan,
         nativeExecutionCost: "0",
         approvals: [],
         requiredContracts: [venue],
@@ -304,7 +306,7 @@ it("binds and simulates alternatives from the refreshed staged quote", async () 
   const alternativeId = `0x${"02".repeat(32)}`;
   const execution = {
     account: proxy,
-    plan: "0x04",
+    plan: guardedPlan,
     nativeExecutionCost: "0",
     approvals: [],
     requiredContracts: [venue],
@@ -502,7 +504,7 @@ it("rejects an approval refresh for a different proxy before offering a transact
   mockQuote({
     execution: {
       account: proxy,
-      plan: "0x04",
+      plan: guardedPlan,
       nativeExecutionCost: "0",
       approvals: [],
       requiredContracts: [venue],
@@ -532,7 +534,7 @@ it("sends the execution account on the initial request when the wallet binding i
   const fetch = mockQuote({
     execution: {
       account: proxy,
-      plan: "0x04",
+      plan: guardedPlan,
       nativeExecutionCost: "0",
       approvals: [],
       requiredContracts: [venue],
@@ -558,7 +560,7 @@ it("sends the execution account on the initial request when the wallet binding i
   expect(result).toMatchObject({ walletExecution: { to: proxy } });
 });
 
-it.each(["0x04", "0x03"])(
+it.each([guardedPlan, "0x03"])(
   "binds an Aero split with standard wallet parameters and rejects a downgraded plan (%s)",
   async (plan) => {
     const exactInput = { ...request, mode: "exactIn", inputAmount: 200n } as const;
@@ -619,7 +621,7 @@ it.each(["0x04", "0x03"])(
     );
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(result).toMatchObject({ success: true });
-    if (plan === "0x04") {
+    if (plan === guardedPlan) {
       expect(result).toMatchObject({ walletExecution: { to: proxy, deadline_block: 103 } });
       expect(simulateWalletTrade).toHaveBeenCalledOnce();
     } else {
@@ -649,7 +651,7 @@ it("deploys the shared interpreter once when both wallet and route require it", 
   mockQuote({
     execution: {
       account: proxy,
-      plan: "0x04",
+      plan: guardedPlan,
       nativeExecutionCost: "0",
       approvals: [],
       requiredContracts: [venue, output],

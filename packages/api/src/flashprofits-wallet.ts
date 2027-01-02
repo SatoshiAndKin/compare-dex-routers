@@ -1,5 +1,6 @@
 import {
-  decodeFunctionResult,
+  concatHex,
+  getContractAddress,
   encodeFunctionData,
   encodeAbiParameters,
   getCreate2Address,
@@ -35,19 +36,14 @@ const contract = z.object({
     (value) => typeof value === "string" && /^0x(?:[0-9a-fA-F]{2}){33,}$/.test(value)
   ),
 });
-const flashAccountSpec = z.object({
-  version: z.string().regex(/^\d+(?:\.\d+){0,2}$/),
-  execution: z.enum(["legacy", "guarded"]),
-  address,
-  codeHash: hash,
-  deploymentData: contract.shape.deploymentData.optional(),
-});
 const registry = z.object({
   chainId: z.literal(1),
-  flashAccount: address,
-  flashAccountHash: hash,
-  flashAccounts: z.array(flashAccountSpec).min(1),
-  walletFactory: contract.extend({ interpreter: address }),
+  walletFactory: contract.extend({
+    execution: z.literal("yolo-wallet"),
+    interpreter: address,
+    implementation: address,
+    implementationCodeHash: hash,
+  }),
   sharedContracts: z.array(contract.extend({ label: z.string().min(1) })).min(1),
 });
 
@@ -57,22 +53,16 @@ type SharedContract = WalletContracts["sharedContracts"][number];
 export function parseWalletContracts(data: unknown): WalletContracts {
   const result = registry.safeParse(data);
   if (!result.success) throw new FlashprofitsSetupError("Invalid Flashprofits wallet contracts.");
-  const { walletFactory, sharedContracts, flashAccounts, flashAccount, flashAccountHash } =
-    result.data;
-  const current = flashAccounts[0];
+  const { walletFactory, sharedContracts } = result.data;
   if (
-    !current?.deploymentData ||
-    current.address !== flashAccount ||
-    current.codeHash !== flashAccountHash ||
-    new Set(flashAccounts.map(({ version }) => version)).size !== flashAccounts.length
+    getContractAddress({ from: walletFactory.address, nonce: 1n }) !== walletFactory.implementation
   )
-    throw new FlashprofitsSetupError("Invalid FlashAccount versions.");
-  const addresses = new Set<Address>();
-  for (const spec of [...flashAccounts, walletFactory, ...sharedContracts]) {
+    throw new FlashprofitsSetupError("Invalid YOLO factory child addresses.");
+  const addresses = new Set<Address>([walletFactory.implementation]);
+  for (const spec of [walletFactory, ...sharedContracts]) {
     if (addresses.has(spec.address))
       throw new FlashprofitsSetupError("Duplicate Flashprofits contract address.");
     addresses.add(spec.address);
-    if (!spec.deploymentData) continue;
     const predicted = getCreate2Address({
       from: deployer,
       salt: slice(spec.deploymentData, 0, 32),
@@ -93,24 +83,17 @@ export function parseWalletContracts(data: unknown): WalletContracts {
 const factoryAbi = parseAbi([
   "function executorOf(address wallet) view returns (address)",
   "function interpreter() view returns (address)",
+  "function implementation() view returns (address)",
   "function create() returns (address)",
 ]);
-const executorAbi = parseAbi([
-  "function owner() view returns (address)",
-  "function interpreter() view returns (address)",
+const executorAbi = parseAbi(["function owner() view returns (address)"]);
+const walletTradeAbi = parseAbi([
   "function execute(address inputToken,uint256 inputAmount,address outputToken,bytes plan) payable returns (uint256)",
 ]);
-const legacyAbi = parseAbi(["function transientExecute(address target,bytes data)"]);
-const delegatedAbi = parseAbi([
-  "function transientExecute(uint256 tip,uint256 deadline,address target,bytes data) returns (bytes)",
-]);
-const amountFlowAbi = parseAbi(["function execute(bytes plan) payable returns (uint256)"]);
 
 type WalletSetup = NonNullable<QuoteResult["wallet_setup"]>;
-export type ExecutionWallet = (
-  | { kind: "delegation"; execution: z.infer<typeof flashAccountSpec>["execution"] }
-  | { kind: "executor" }
-) & {
+export type ExecutionWallet = {
+  kind: "executor";
   account: Address;
   interpreter: Address;
   sharedContracts: SharedContract[];
@@ -198,7 +181,7 @@ async function downloadContracts(url: URL): Promise<WalletContracts> {
 }
 
 export function refreshWalletContracts(baseUrl: string): Promise<WalletContracts> {
-  const url = new URL("/api/v2/wallet-contracts", baseUrl);
+  const url = new URL("/api/v3/wallet-contracts", baseUrl);
   const existing = pending.get(url.href);
   if (existing) return existing;
   const request = downloadContracts(url).finally(() => pending.delete(url.href));
@@ -206,8 +189,8 @@ export function refreshWalletContracts(baseUrl: string): Promise<WalletContracts
   return request;
 }
 
-export async function walletContracts(baseUrl: string): Promise<WalletContracts> {
-  const url = new URL("/api/v2/wallet-contracts", baseUrl);
+async function walletContracts(baseUrl: string): Promise<WalletContracts> {
+  const url = new URL("/api/v3/wallet-contracts", baseUrl);
   const entry = cached.get(url.href);
   return entry && entry.expiresAt > Date.now() ? entry.contracts : refreshWalletContracts(baseUrl);
 }
@@ -234,150 +217,84 @@ export async function bindFlashprofitsWallet(
   const interpreterSpec = sharedContracts.find((spec) => spec.address === interpreter);
   if (!interpreterSpec)
     throw new FlashprofitsSetupError("The AmountFlow interpreter is not configured.");
-  const [code, hasInterpreter] = await Promise.all([
-    client.getCode({ address: wallet }),
+  const factory = { ...walletFactory, label: "YOLO wallet factory" };
+  const [hasInterpreter, hasFactory] = await Promise.all([
     contractExists(client, interpreterSpec),
+    contractExists(client, factory),
   ]);
   const missingShared = hasInterpreter ? [] : [interpreterSpec];
-
-  const delegated = contracts.flashAccounts.find(
-    ({ address }) => code?.toLowerCase() === `0xef0100${address.slice(2).toLowerCase()}`
-  );
-  if (delegated) {
-    const runtime = await client.getCode({ address: delegated.address });
-    if (!runtime || runtime === "0x" || keccak256(runtime) !== delegated.codeHash)
-      throw new FlashprofitsSetupError("The delegated FlashAccount code could not be verified.");
-    const steps = missingShared.length ? await deploySharedContracts(client, missingShared) : [];
-    return withSetup(
-      {
-        kind: "delegation",
-        execution: delegated.execution,
-        account: wallet,
-        interpreter,
-        sharedContracts,
-      },
-      steps
-    );
-  }
-
-  const factory = { ...walletFactory, label: "shared wallet factory" };
-  const hasFactory = await contractExists(client, factory);
   if (!hasFactory) missingShared.push(factory);
   const steps = missingShared.length ? await deploySharedContracts(client, missingShared) : [];
-  if (hasFactory) return walletExecutor(client, contracts, wallet, steps);
 
-  const first = steps[0];
-  if (!first) throw new FlashprofitsSetupError("Flashprofits factory deployment is unavailable.");
-  // The factory address is deterministic. Read its executor address after
-  // deploying it in RPC simulation, without changing on-chain state.
-  const account = await executorAfterDeploy(client, wallet, factory.address, steps).catch(
-    () => undefined
-  );
-  if (!account) return { kind: "setup", action: first };
-  steps.push(createExecutor(factory.address, account, interpreter));
-  return withSetup({ kind: "executor", account, interpreter, sharedContracts }, steps);
-}
-
-function withSetup(wallet: ExecutionWallet, steps: WalletSetup[]): WalletBinding {
-  return steps[0] ? { kind: "setup", action: steps[0], planned: { wallet, steps } } : wallet;
-}
-
-function createExecutor(factory: Address, account: Address, interpreter: Address): WalletSetup {
-  return {
-    to: factory,
-    data: encodeFunctionData({ abi: factoryAbi, functionName: "create" }),
-    contract: { kind: "executor", address: account, interpreter },
+  // LibClone's 45-byte runtime with a 20-byte immutable owner suffix.
+  const code = concatHex([
+    "0x363d3d373d3d3d363d73",
+    factory.implementation,
+    "0x5af43d82803e903d91602b57fd5bf3",
+    wallet,
+  ]);
+  const account = getCreate2Address({
+    from: factory.address,
+    salt: zeroHash,
+    bytecode: concatHex(["0x6100413d81600a3d39f3", code]),
+  });
+  const execution: ExecutionWallet = {
+    kind: "executor",
+    account,
+    interpreter,
+    sharedContracts,
   };
-}
+  const create = {
+    to: factory.address,
+    data: encodeFunctionData({ abi: factoryAbi, functionName: "create" }),
+    contract: { kind: "executor" as const, address: account, code_hash: keccak256(code) },
+  };
+  if (!hasFactory) return withSetup(execution, [...steps, create]);
 
-async function executorAfterDeploy(
-  client: PublicClient,
-  wallet: Address,
-  factory: Address,
-  steps: WalletSetup[]
-): Promise<Address> {
-  const deployments = steps.map(({ to, data }) => ({
-    from: wallet,
-    to: to as Address,
-    data: data as Hex,
-  }));
-  const [block] = await client.simulateBlocks({
-    blocks: [
-      {
-        calls: [
-          ...deployments,
-          {
-            from: wallet,
-            to: factory,
-            data: encodeFunctionData({
-              abi: factoryAbi,
-              functionName: "executorOf",
-              args: [wallet],
-            }),
-          },
-        ],
-      },
-    ],
-  });
-  const calls = block?.calls;
-  const prediction = calls?.at(-1);
-  if (
-    !calls ||
-    !prediction ||
-    calls.length !== deployments.length + 1 ||
-    calls.some((call) => call.status !== "success")
-  ) {
-    throw new FlashprofitsSetupError("Flashprofits deployments could not be simulated.");
-  }
-  const account = decodeFunctionResult({
-    abi: factoryAbi,
-    functionName: "executorOf",
-    data: prediction.data,
-  });
-  if (account === zeroAddress)
-    throw new FlashprofitsSetupError("The predicted Flashprofits executor is invalid.");
-  return account;
-}
-
-async function walletExecutor(
-  client: PublicClient,
-  contracts: WalletContracts,
-  wallet: Address,
-  steps: WalletSetup[]
-): Promise<WalletBinding> {
-  const { address: factory, interpreter: expectedInterpreter } = contracts.walletFactory;
-  const [interpreter, account] = await Promise.all([
-    client.readContract({ address: factory, abi: factoryAbi, functionName: "interpreter" }),
+  const [
+    reportedAccount,
+    reportedInterpreter,
+    reportedImplementation,
+    implementationCode,
+    executorCode,
+  ] = await Promise.all([
     client.readContract({
-      address: factory,
+      address: factory.address,
       abi: factoryAbi,
       functionName: "executorOf",
       args: [wallet],
     }),
-  ]);
-  if (interpreter.toLowerCase() !== expectedInterpreter.toLowerCase())
-    throw new FlashprofitsSetupError("The Flashprofits factory uses a different interpreter.");
-  const execution: ExecutionWallet = {
-    kind: "executor",
-    account,
-    interpreter: expectedInterpreter,
-    sharedContracts: contracts.sharedContracts,
-  };
-  const executorCode = await client.getCode({ address: account });
-  if (!executorCode || executorCode === "0x") {
-    const create = createExecutor(factory, account, expectedInterpreter);
-    return withSetup(execution, [...steps, create]);
-  }
-  const [owner, executorInterpreter] = await Promise.all([
-    client.readContract({ address: account, abi: executorAbi, functionName: "owner" }),
-    client.readContract({ address: account, abi: executorAbi, functionName: "interpreter" }),
+    client.readContract({ address: factory.address, abi: factoryAbi, functionName: "interpreter" }),
+    client.readContract({
+      address: factory.address,
+      abi: factoryAbi,
+      functionName: "implementation",
+    }),
+    client.getCode({ address: factory.implementation }),
+    client.getCode({ address: account }),
   ]);
   if (
-    owner.toLowerCase() !== wallet.toLowerCase() ||
-    executorInterpreter.toLowerCase() !== expectedInterpreter.toLowerCase()
+    getAddress(reportedAccount) !== account ||
+    getAddress(reportedInterpreter) !== interpreter ||
+    getAddress(reportedImplementation) !== factory.implementation ||
+    !implementationCode ||
+    keccak256(implementationCode) !== factory.implementationCodeHash
   )
-    throw new FlashprofitsSetupError("The Flashprofits wallet executor could not be verified.");
+    throw new FlashprofitsSetupError("The YOLO factory children could not be verified.");
+
+  if (!executorCode || executorCode === "0x") return withSetup(execution, [...steps, create]);
+  const owner = await client.readContract({
+    address: account,
+    abi: executorAbi,
+    functionName: "owner",
+  });
+  if (executorCode.toLowerCase() !== code.toLowerCase() || getAddress(owner) !== getAddress(wallet))
+    throw new FlashprofitsSetupError("The YOLO wallet account could not be verified.");
   return withSetup(execution, steps);
+}
+
+function withSetup(wallet: ExecutionWallet, steps: WalletSetup[]): WalletBinding {
+  return steps[0] ? { kind: "setup", action: steps[0], planned: { wallet, steps } } : wallet;
 }
 
 export function flashprofitsTransaction(
@@ -388,37 +305,17 @@ export function flashprofitsTransaction(
   plan: Hex,
   deadlineBlock: bigint
 ) {
-  if (wallet.kind === "delegation") {
-    const data = encodeFunctionData({ abi: amountFlowAbi, functionName: "execute", args: [plan] });
-    // The legacy call relies on the guarded AmountFlow header for the block deadline.
-    if (
-      wallet.execution === "legacy" &&
-      (!plan.startsWith("0x04") ||
-        plan.length < 142 ||
-        BigInt(slice(plan, 38, 70)) !== deadlineBlock)
-    )
-      throw new FlashprofitsSetupError(
-        "The legacy FlashAccount plan has no matching block deadline."
-      );
-    const call =
-      wallet.execution === "legacy"
-        ? encodeFunctionData({
-            abi: legacyAbi,
-            functionName: "transientExecute",
-            args: [wallet.interpreter, data],
-          })
-        : encodeFunctionData({
-            abi: delegatedAbi,
-            functionName: "transientExecute",
-            args: [0n, deadlineBlock, wallet.interpreter, data],
-          });
-    return { to: wallet.account, data: call, value: 0n, approval: null };
-  }
+  if (
+    !plan.startsWith("0x04") ||
+    plan.length < 142 ||
+    BigInt(slice(plan, 38, 70)) !== deadlineBlock
+  )
+    throw new FlashprofitsSetupError("The YOLO wallet plan has no matching block deadline.");
   const nativeInput = isNativeToken(swap.inputToken);
   return {
     to: wallet.account,
     data: encodeFunctionData({
-      abi: executorAbi,
+      abi: walletTradeAbi,
       functionName: "execute",
       args: [
         nativeInput ? zeroAddress : swap.inputToken,

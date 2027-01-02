@@ -101,10 +101,9 @@ deployed code and refreshes the quote after each step. A successful wallet
 simulation is required before approval or swap.
 
 Release the Flashprofits quote API with wallet execution classification before
-updating CDR. Verify Exact Input and Exact Output at `/api/v2/swap-quote`.
+updating CDR. Verify Exact Input and Exact Output at `/api/v3/swap-quote`.
 CDR sends qualified single-call routes to the venue and requests a guarded
-AmountFlow plan for composite Exact Output. All wallet plans use the same interpreter. CDR verifies the existing FlashAccount
-delegation or the factory and the owner’s proxy. A new interpreter requires a new
+AmountFlow plan for composite Exact Output. All wallet plans use the same interpreter. CDR verifies YoloFactory, YoloProxyImplementation, and the owner’s YoloProxy. A new interpreter requires a new
 factory and proxy. Confirm the approval spender after each quote refresh.
 
 In a disposable fork, verify a direct quote and an AmountFlow trade. Check the
@@ -127,7 +126,7 @@ and that the API creates the cache file. The browser outage regression stops a
 Flashprofits fixture, restarts CDR with the same cache, and checks the picker
 in a fresh browser session.
 
-Deploy Flashprofits with `GET /api/v2/wallet-contracts` before deploying CDR.
+Deploy Flashprofits with `GET /api/v3/wallet-contracts` before deploying CDR.
 The CDR API caches the validated data for one hour per Flashprofits origin.
 The next connected quote refreshes an expired entry. Use **Refresh Flashprofits
 contracts** in Settings to update the shared cache immediately and clear old

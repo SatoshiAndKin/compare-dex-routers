@@ -71,23 +71,23 @@ alive.
 
 ### API endpoints
 
-| Method | Path                      | Description                                         |
-| ------ | ------------------------- | --------------------------------------------------- |
-| `GET`  | `/health`                 | Health check                                        |
-| `GET`  | `/chains`                 | Supported chains list                               |
-| `GET`  | `/config`                 | Feature flags and runtime config                    |
-| `GET`  | `/quote`                  | All provider results, failures, and recommendation  |
-| `GET`  | `/tokenlist`              | Token lists                                         |
-| `GET`  | `/token-metadata`         | On-chain token metadata lookup                      |
-| `GET` | `/flashprofits/flash-accounts` | Ethereum FlashAccount versions, current first |
-| `POST` | `/flashprofits/wallet-contracts/refresh` | Refresh the API’s one-hour wallet contract cache |
-| `GET`  | `/allowed-tokenlist.json` | Flashprofits routing graph tokens for the selectors |
-| `GET`  | `/blocked-tokenlist.json` | Public mirror of the Flashprofits blocked list      |
-| `GET`  | `/metrics`                | Prometheus-compatible metrics                       |
-| `GET`  | `/analytics`              | Quote analytics summary                             |
-| `GET`  | `/errors`                 | Error pattern insights                              |
-| `GET`  | `/docs`                   | API documentation UI (Swagger)                      |
-| `GET`  | `/openapi.json`           | OpenAPI spec (also at `/openapi.yaml`)              |
+| Method | Path                                     | Description                                         |
+| ------ | ---------------------------------------- | --------------------------------------------------- |
+| `GET`  | `/health`                                | Health check                                        |
+| `GET`  | `/chains`                                | Supported chains list                               |
+| `GET`  | `/config`                                | Feature flags and runtime config                    |
+| `GET`  | `/quote`                                 | All provider results, failures, and recommendation  |
+| `GET`  | `/tokenlist`                             | Token lists                                         |
+| `GET`  | `/token-metadata`                        | On-chain token metadata lookup                      |
+| `GET`  | `/flashprofits/flash-accounts`           | Ethereum FlashAccount versions, current first       |
+| `POST` | `/flashprofits/wallet-contracts/refresh` | Refresh the API’s one-hour wallet contract cache    |
+| `GET`  | `/allowed-tokenlist.json`                | Flashprofits routing graph tokens for the selectors |
+| `GET`  | `/blocked-tokenlist.json`                | Public mirror of the Flashprofits blocked list      |
+| `GET`  | `/metrics`                               | Prometheus-compatible metrics                       |
+| `GET`  | `/analytics`                             | Quote analytics summary                             |
+| `GET`  | `/errors`                                | Error pattern insights                              |
+| `GET`  | `/docs`                                  | API documentation UI (Swagger)                      |
+| `GET`  | `/openapi.json`                          | OpenAPI spec (also at `/openapi.yaml`)              |
 
 ### USD display values
 
@@ -166,24 +166,24 @@ A Svelte 5 SPA built with Vite. In production it is served as static files by ng
 
 ### Components (`src/lib/components/`)
 
-| Component                       | Purpose                                                   |
-| ------------------------------- | --------------------------------------------------------- |
-| `CompareForm.svelte`            | Main form — ties together chain, token, and amount inputs |
-| `ChainSelector.svelte`          | Chain picker dropdown                                     |
-| `TokenInput.svelte`             | Token address input with metadata lookup                  |
-| `AmountFields.svelte`           | Swap amount and mode (exactIn / exactOut)                 |
-| `SlippagePresets.svelte`        | Slippage tolerance selector                               |
-| `QuoteResults.svelte`           | Container for quote comparison results                    |
-| `QuoteCard.svelte`              | Individual quote summary card                             |
+| Component                       | Purpose                                                          |
+| ------------------------------- | ---------------------------------------------------------------- |
+| `CompareForm.svelte`            | Main form — ties together chain, token, and amount inputs        |
+| `ChainSelector.svelte`          | Chain picker dropdown                                            |
+| `TokenInput.svelte`             | Token address input with metadata lookup                         |
+| `AmountFields.svelte`           | Swap amount and mode (exactIn / exactOut)                        |
+| `SlippagePresets.svelte`        | Slippage tolerance selector                                      |
+| `QuoteResults.svelte`           | Container for quote comparison results                           |
+| `QuoteCard.svelte`              | Individual quote summary card                                    |
 | `QuoteDetails.svelte`           | DEX info popover content (gas, route, explorer links, approvals) |
-| `WalletButton.svelte`           | Wallet connect/disconnect button                          |
-| `WalletProviderMenu.svelte`     | Wallet provider selection menu                            |
-| `SwapConfirmationModal.svelte`  | Swap confirmation dialog                                  |
-| `SettingsModal.svelte`          | Token-list management and wallet RPC guidance             |
-| `UnrecognizedTokenModal.svelte` | Warning for unknown token addresses                       |
-| `ChainMismatchWarning.svelte`   | Warning when wallet chain differs from selected chain     |
-| `QuoteRefresh.svelte`           | Manual refresh control and quote age                      |
-| `ThemeToggle.svelte`            | Light/dark theme toggle                                   |
+| `WalletButton.svelte`           | Wallet connect/disconnect button                                 |
+| `WalletProviderMenu.svelte`     | Wallet provider selection menu                                   |
+| `SwapConfirmationModal.svelte`  | Swap confirmation dialog                                         |
+| `SettingsModal.svelte`          | Token-list management and wallet RPC guidance                    |
+| `UnrecognizedTokenModal.svelte` | Warning for unknown token addresses                              |
+| `ChainMismatchWarning.svelte`   | Warning when wallet chain differs from selected chain            |
+| `QuoteRefresh.svelte`           | Manual refresh control and quote age                             |
+| `ThemeToggle.svelte`            | Light/dark theme toggle                                          |
 
 Transaction status links carry the submitted chain ID and full hash. Explorer
 defaults come from viem chain metadata; users can save a per-chain HTTPS explorer
@@ -227,20 +227,21 @@ each result by its ID and uses its display name for provider selection.
 The router ID identifies the search. The route's `walletExecution.kind`
 determines how the wallet executes the trade.
 
-| Flashprofits result field | CDR provider | Search |
-| --- | --- | --- |
-| `amount-flow-highs` | Flashprofits HiGHS | Routes within the requested hop limit |
-| `single-hop-direct` | Flashprofits Direct | One hop |
+| Flashprofits result field | CDR provider        | Search                                |
+| ------------------------- | ------------------- | ------------------------------------- |
+| `amount-flow-highs`       | Flashprofits HiGHS  | Routes within the requested hop limit |
+| `single-hop-direct`       | Flashprofits Direct | One hop                               |
 
 For wallet quotes, CDR requests execution
 classification before resolving any proxy. A venue-direct response is
 simulated as a transaction from the connected wallet. CDR resolves the
 Flashprofits execution account only for an AmountFlow route and requests a plan
-bound to the original quote head and route ID. Both wallet paths use the
-registered AmountFlow interpreter. For a proxy trade, CDR verifies the factory,
-the proxy owner and the interpreter. The wallet approves its own proxy for
-the input cap. With a verified FlashAccount delegation, the wallet runs the
-plan at its own address. CDR keeps indicative prices
+bound to the original quote head and route ID. When the registry advertises
+YOLO, CDR uses an owner-only YoloProxy, including for wallets with an existing
+FlashAccount delegation. Each clone uses YoloProxyImplementation and stores its
+own immutable owner in its code. CDR verifies YoloFactory, the implementation,
+the clone code, and its owner. The wallet approves its own clone for the ERC-20 input cap. With an older registry, CDR
+still uses a verified FlashAccount delegation at the wallet address. CDR keeps indicative prices
 visible when no usable wallet transaction is available. An ERC-20 Uniswap V4
 router trade requires existing Permit2 permission for the router. CDR can
 prepare the token approval to Permit2 when needed. After approval, CDR refreshes

@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QuoteResponseSchema } from "../quote-response.js";
 import type { Quote, SimulatedQuote, SwapParams } from "@spandex/core";
 
+const guardedPlan = `0x04${"00".repeat(68)}67`;
+
 const mocks = vi.hoisted(() => ({
   quotes: vi.fn(),
   filterProviders: vi.fn(),
@@ -203,7 +205,7 @@ describe("Velora BUY through Spandex", () => {
         a.name()
       )
     ).toEqual(["velora"]);
-    expect(upstream.mock.calls.some(([url]) => String(url).includes("/api/v2/swap-quote"))).toBe(
+    expect(upstream.mock.calls.some(([url]) => String(url).includes("/api/v3/swap-quote"))).toBe(
       false
     );
     expect(body.quotes).toMatchObject([
@@ -576,7 +578,7 @@ describe("unified quote contract", () => {
       });
       const original = globalThis.fetch;
       vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
-        String(input).startsWith(`${base}/api/v2/swap-quote?`)
+        String(input).startsWith(`${base}/api/v3/swap-quote?`)
           ? Promise.resolve(remote(new URL(String(input))))
           : original(input, init)
       );
@@ -632,7 +634,7 @@ describe("unified quote contract", () => {
     });
     const original = globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
-      String(input).startsWith(`${base}/api/v2/swap-quote?`)
+      String(input).startsWith(`${base}/api/v3/swap-quote?`)
         ? Promise.resolve(remote(new URL(String(input))))
         : original(input, init)
     );
@@ -704,7 +706,7 @@ describe("unified quote contract", () => {
       const original = globalThis.fetch;
       vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
         const url = new URL(String(input));
-        if (!String(url).startsWith(`${base}/api/v2/swap-quote?`)) return original(input, init);
+        if (!String(url).startsWith(`${base}/api/v3/swap-quote?`)) return original(input, init);
         expect(url.searchParams.get("walletExecution")).toBe("true");
         expect(url.searchParams.get("walletOwner")).toBe(SENDER);
         const followUp = url.searchParams.has("executeRoute");
@@ -724,7 +726,7 @@ describe("unified quote contract", () => {
                 ...(followUp && {
                   execution: {
                     account: ROUTER,
-                    plan: "0x04",
+                    plan: guardedPlan,
                     requiredContracts: [TO],
                     nativeExecutionCost: "0",
                     approvals: [],
@@ -768,7 +770,7 @@ describe("unified quote contract", () => {
     const setup = {
       to: TO,
       data: "0x1234",
-      contract: { kind: "executor" as const, address: ROUTER, interpreter: TO },
+      contract: { kind: "executor" as const, address: ROUTER, code_hash: `0x${"a".repeat(64)}` },
     };
     vi.spyOn(wallet, "flashprofitsWallet").mockResolvedValue({
       kind: "setup",
@@ -809,7 +811,7 @@ describe("unified quote contract", () => {
             deadlineBlock: 103,
             execution: {
               account: ROUTER,
-              plan: "0x04",
+              plan: guardedPlan,
               nativeExecutionCost: "0",
               approvals: [],
               requiredContracts: [TO],
@@ -821,7 +823,7 @@ describe("unified quote contract", () => {
     });
     const original = globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
-      String(input).startsWith(`${base}/api/v2/swap-quote?`)
+      String(input).startsWith(`${base}/api/v3/swap-quote?`)
         ? Promise.resolve(remote(new URL(String(input))))
         : original(input, init)
     );
@@ -879,7 +881,7 @@ describe("unified quote contract", () => {
     };
     const original = globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
-      String(input).startsWith(`${base}/api/v2/swap-quote?`)
+      String(input).startsWith(`${base}/api/v3/swap-quote?`)
         ? Promise.resolve(
             Response.json({
               blockNumber: 100,
@@ -915,7 +917,7 @@ describe("unified quote contract", () => {
     vi.stubEnv("FLASHPROFITS_BASE_URL", base);
     const original = globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
-      String(input).startsWith(`${base}/api/v2/swap-quote?`)
+      String(input).startsWith(`${base}/api/v3/swap-quote?`)
         ? Promise.resolve(new Response(null, { status: 503 }))
         : original(input, init)
     );
@@ -1448,7 +1450,7 @@ describe("unified quote contract", () => {
     const base = "https://flashprofits.example";
     vi.stubEnv("FLASHPROFITS_BASE_URL", base);
     const upstream = vi.fn((url: URL) => {
-      expect(url.pathname).toBe("/api/v2/swap-quote");
+      expect(url.pathname).toBe("/api/v3/swap-quote");
       expect(url.searchParams.get("outputAmount")).toBe("1000000000000000000");
       expect(url.searchParams.get("slippageBps")).toBe("50");
       expect(url.searchParams.has("walletExecution")).toBe(false);

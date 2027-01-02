@@ -30,7 +30,7 @@ import { recordFlashprofitsRequest } from "./metrics.js";
 
 type WalletSetup = NonNullable<QuoteResult["wallet_setup"]>;
 function executionWallet(wallet?: WalletBinding | null): ExecutionWallet | undefined {
-  if (wallet?.kind === "executor" || wallet?.kind === "delegation") return wallet;
+  if (wallet?.kind === "executor") return wallet;
   return wallet?.kind === "setup" ? wallet.planned?.wallet : undefined;
 }
 
@@ -525,7 +525,7 @@ export async function fetchFlashprofitsPrices(
         ? account
         : undefined;
     signal?.throwIfAborted();
-    const url = new URL("/api/v2/swap-quote", baseUrl);
+    const url = new URL("/api/v3/swap-quote", baseUrl);
     url.searchParams.set("inputToken", swap.inputToken);
     url.searchParams.set("outputToken", swap.outputToken);
     if (swap.mode === "targetOut") {

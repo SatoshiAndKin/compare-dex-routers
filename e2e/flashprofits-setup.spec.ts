@@ -5,47 +5,43 @@ import { fixture } from "./fixtures.js";
 import { installWallet } from "./wallet.js";
 
 const interpreter = "0x1111111111111111111111111111111111111111";
+const legacyFlashAccount = "0x2222222222222222222222222222222222222222";
 const executor = "0x3333333333333333333333333333333333333333";
 const code = "0xabcd";
 const hash = `0x${"a".repeat(64)}`;
 
-test("offers an upgrade for a verified delegation and checks the wallet after the change", async ({
-  page,
-}) => {
-  const target = { version: "2.0.0", address: interpreter, codeHash: keccak256(code) };
-  const old = { version: "0", address: executor, codeHash: keccak256("0x01") };
-  let delegated = old;
-  let deployed = false;
-  let sent = false;
+test("refreshes Flashprofits contracts without changing the connected wallet", async ({ page }) => {
+  let refreshes = 0;
+  const walletMutations: string[] = [];
   await fixture(page);
-  await page.route("**/api/flashprofits/flash-accounts", (route) =>
-    route.fulfill({ json: [target, old] })
-  );
+  await page.route("**/api/flashprofits/wallet-contracts/refresh", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    refreshes++;
+    await route.fulfill({ status: refreshes === 1 ? 503 : 200, json: {} });
+  });
   await installWallet(page, 1, SENDER, async (method, params) => {
-    if (method === "eth_sendTransaction") sent = true;
-    if (method !== "eth_getCode") return "0x0";
-    if (params[0] === SENDER) return `0xef0100${delegated.address.slice(2)}`;
-    if (params[0] === old.address) return "0x01";
-    return deployed ? code : "0x";
+    if (method.includes("sign") || method === "eth_sendTransaction") {
+      walletMutations.push(method);
+    }
+    if (method === "eth_getCode" && params[0] === SENDER) {
+      return `0xef0100${legacyFlashAccount.slice(2)}`;
+    }
+    return "0x0";
   });
   await page.goto(`/?chainId=1&from=${FROM}&to=${TO}&amount=100`);
   await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
   await page.getByRole("button", { name: "Connect with Local fork wallet" }).click();
   await page.getByRole("button", { name: "Open settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
-  const button = dialog.getByRole("button", { name: "Upgrade Flash Account" });
-  await button.click();
-  await expect(dialog.getByText(/not deployed on Ethereum/)).toBeVisible();
-  await expect(dialog.getByText(target.address)).toHaveCount(0);
-  deployed = true;
-  await button.click();
-  await expect(dialog.getByText(target.address)).toBeVisible();
+  const refresh = dialog.getByRole("button", { name: "Refresh Flashprofits contracts" });
+  await expect(dialog.getByRole("button", { name: "Upgrade Flash Account" })).toHaveCount(0);
+  await refresh.click();
+  await expect(dialog.getByText("Could not refresh Flashprofits contracts.")).toBeVisible();
+  await refresh.click();
+  await expect(dialog.getByText("Flashprofits contracts updated.")).toBeVisible();
   await expect(dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).resolves.toBe(true);
-  delegated = target;
-  await dialog.getByRole("button", { name: "Check delegation" }).click();
-  await expect(dialog.getByText(/FlashAccount 2.0.0 verified/)).toBeVisible();
-  await expect(button).toHaveCount(0);
-  expect(sent).toBe(false);
+  expect(refreshes).toBe(2);
+  expect(walletMutations).toEqual([]);
 });
 
 test("reviews Future Routing setup without an unverified price and resumes deployment", async ({
@@ -84,7 +80,7 @@ test("reviews Future Routing setup without an unverified price and resumes deplo
                   code_hash: keccak256(code),
                   deployer_code_hash: keccak256(code),
                 }
-              : { kind: "executor", address: executor, interpreter },
+              : { kind: "executor", address: executor, code_hash: keccak256(code) },
         };
     }
     comparison.quotes = [nordstern, highs];
@@ -96,6 +92,8 @@ test("reviews Future Routing setup without an unverified price and resumes deplo
     async (method, params) => {
       switch (method) {
         case "eth_getCode":
+          if (params[0] === SENDER) return `0xef0100${legacyFlashAccount.slice(2)}`;
+          if (params[0] === legacyFlashAccount) return "0x01";
           if (params[0] === interpreter) return step > 0 ? code : "0x";
           if (params[0] === executor) return step > 1 ? code : "0x";
           return code;
@@ -103,8 +101,6 @@ test("reviews Future Routing setup without an unverified price and resumes deplo
           const { data } = params[0] as { data: string };
           if (data === toFunctionSelector("owner()"))
             return encodeAbiParameters([{ type: "address" }], [SENDER]);
-          if (data === toFunctionSelector("interpreter()"))
-            return encodeAbiParameters([{ type: "address" }], [interpreter]);
           return "0x" + "0".repeat(56) + "5f5e100".padStart(8, "0");
         }
         case "eth_getBalance":
@@ -113,6 +109,8 @@ test("reviews Future Routing setup without an unverified price and resumes deplo
         case "eth_estimateGas":
           return "0x1";
         case "eth_sendTransaction":
+          expect(params[0]).toMatchObject({ to: ROUTER });
+          expect(params[0]).not.toHaveProperty("authorizationList");
           transactions++;
           return hash;
         case "eth_getTransactionReceipt":

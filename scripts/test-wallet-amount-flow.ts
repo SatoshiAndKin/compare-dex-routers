@@ -19,6 +19,7 @@ import {
   maxUint256,
   parseAbi,
   size,
+  slice,
   toHex,
   type Address,
   type Hex,
@@ -31,12 +32,17 @@ import {
 } from "../packages/api/src/flashprofits-wallet.js";
 const fixture = fileURLToPath(new URL("../e2e/wallet-amount-flow/", import.meta.url));
 const contracts = parseWalletContracts(
-  JSON.parse(readFileSync(join(fixture, "wallet-contracts.json"), "utf8"))
+  JSON.parse(readFileSync(join(fixture, "yolo-wallet-contracts.json"), "utf8"))
 );
-const { flashAccounts, walletFactory } = contracts;
-const [current, historical] = flashAccounts;
+const { walletFactory } = contracts;
+const legacyContracts = JSON.parse(
+  readFileSync(join(fixture, "wallet-contracts.json"), "utf8")
+) as {
+  flashAccounts: { address: Address; codeHash: Hex; deploymentData?: Hex }[];
+};
+const [current, historical] = legacyContracts.flashAccounts;
 const deploymentData = current?.deploymentData;
-assert(deploymentData && historical);
+assert(current && deploymentData && historical);
 const input = "0x1111111111111111111111111111111111111111";
 const intermediate = "0x2222222222222222222222222222222222222222";
 const router = "0x7a250d5630b4cf539739df2c5dacb4c659f2488d";
@@ -103,30 +109,65 @@ function callStep(leg: {
   minimum: bigint;
   capped?: boolean;
   curve?: boolean;
-}): Hex {
+}): Hex[] {
+  if (!leg.curve) {
+    const payload = [slice(leg.calldata, 0, 4)];
+    const words = (size(leg.calldata) - 36) / 32;
+    payload.push(byte(words));
+    for (let i = 0; i < words; i++) {
+      const start = 36 + 32 * i;
+      const value = slice(leg.calldata, start, start + 32)
+        .slice(2)
+        .replace(/^(00)+/, "");
+      payload.push(byte(value.length / 2), `0x${value}`);
+    }
+    const packed = concatHex(payload);
+    return [
+      concatHex(["0x0a", leg.token, leg.target]),
+      concatHex([
+        "0x0d",
+        byte(leg.from),
+        byte(leg.from + 1),
+        toHex(leg.rate, { size: 16 }),
+        toHex(leg.minimum, { size: 16 }),
+        leg.capped ? "0x04" : "0x00",
+        ...(leg.capped ? [toHex(funding, { size: 16 })] : []),
+        leg.target,
+        "0x00040201",
+        leg.account,
+        leg.output,
+        toHex(0x800000 + size(packed), { size: 3 }),
+        packed,
+      ]),
+    ];
+  }
   // Replay the Flashprofits v4 wallet wire format against the registered interpreter.
-  const operation = leg.curve
-    ? concatHex(["0x07", leg.token, ...[1_000_000n, 2_000_000n, 997n, 1000n, 50n].map(word)])
-    : "0x01";
-  return concatHex([
-    operation,
-    byte(leg.from),
-    byte(leg.from + 1),
-    word(SCALE),
-    word(leg.rate),
-    word(leg.minimum),
-    leg.target,
-    leg.capped ? "0x0600" : "0x0200",
-    ...(leg.capped ? [word(funding)] : []),
-    "0x010004", // One patch at calldata offset 4.
+  const operation = concatHex([
+    "0x07",
     leg.token,
-    "0x0201",
-    leg.account,
-    leg.output, // Measure the ERC-20 balance change.
-    "0x00",
-    toHex(size(leg.calldata), { size: 3 }),
-    leg.calldata,
+    ...[1_000_000n, 2_000_000n, 997n, 1000n, 50n].map(word),
   ]);
+  return [
+    concatHex([
+      operation,
+      byte(leg.from),
+      byte(leg.from + 1),
+      word(SCALE),
+      word(leg.rate),
+      word(leg.minimum),
+      leg.target,
+      leg.capped ? "0x0600" : "0x0200",
+      ...(leg.capped ? [word(funding)] : []),
+      "0x010004", // One patch at calldata offset 4.
+      leg.token,
+      "0x0201",
+      leg.account,
+      leg.output, // Measure the ERC-20 balance change.
+      "0x00",
+      toHex(size(leg.calldata), { size: 3 }),
+      leg.calldata,
+    ]),
+  ];
 }
 
 function walletPlan(
@@ -151,7 +192,7 @@ function walletPlan(
     checkpoint(0, scenario.output, owner),
     ...(proxy ? [checkpoint(1, scenario.output, account)] : []),
     ...(proxy && scenario.refund ? [checkpoint(2, intermediate, account)] : []),
-    callStep({
+    ...callStep({
       from: 0,
       target: intermediate,
       token: input,
@@ -162,7 +203,7 @@ function walletPlan(
       minimum: exactOutput ? 110_000n : 99_500n,
       capped: exactOutput,
     }),
-    callStep({
+    ...callStep({
       from: 1,
       target: scenario.target,
       token: intermediate,
@@ -276,7 +317,13 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
   for (const scenario of cases) await install(scenario.output, scenario.artifact);
 
   async function send(to: Address, data: Hex, value = 0n) {
-    const hash = await sender.sendTransaction({ account: owner, to, value, data, gas: 4_000_000n });
+    const hash = await sender.sendTransaction({
+      account: owner,
+      to,
+      value,
+      data,
+      gas: 16_000_000n,
+    });
     assert.equal((await client.waitForTransactionReceipt({ hash })).status, "success");
   }
   const balance = (token: Address, who: Address) =>
@@ -313,7 +360,7 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
   const legacy = readFileSync(join(fixture, "flash-account-v0.hex"), "utf8").trim() as Hex;
   assert.equal(keccak256(legacy), historical.codeHash);
   await control.setCode({ address: historical.address, bytecode: legacy });
-  let account = proxy;
+  const account = proxy;
   let head = await client.getBlock({ blockTag: "latest" });
   let deadline = head.number + 3n;
 
@@ -321,7 +368,7 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
   // The private backend's planner and route bounds are tested in its required Nextest suite.
   const quoteServer = createServer((request, response) => {
     const query = new URL(request.url ?? "/", "http://127.0.0.1");
-    if (query.pathname === "/api/v2/wallet-contracts") {
+    if (query.pathname === "/api/v3/wallet-contracts") {
       response.setHeader("content-type", "application/json");
       response.end(JSON.stringify(contracts));
       return;
@@ -329,7 +376,7 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
     const exactOutput = query.searchParams.has("outputAmount");
     const scenario = cases.find(({ output }) => output === query.searchParams.get("outputToken"));
     if (
-      query.pathname !== "/api/v2/swap-quote" ||
+      query.pathname !== "/api/v3/swap-quote" ||
       query.searchParams.get("inputToken") !== input ||
       !scenario ||
       query.searchParams.get("executionAccount")?.toLowerCase() !== account.toLowerCase() ||
@@ -410,9 +457,9 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
         });
         assert.equal(version, "2.0.0");
       }
-      const delegated = await bindFlashprofitsWallet(client, owner, contracts);
-      assert(delegated.kind === "delegation");
-      account = delegated.account;
+      const boundWallet = await bindFlashprofitsWallet(client, owner, contracts);
+      assert(boundWallet.kind === "executor");
+      assert.equal(boundWallet.account, account);
       head = await client.getBlock({ blockTag: "latest" });
       deadline = head.number + 3n;
     }
@@ -439,7 +486,7 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
               client,
               undefined,
               undefined,
-              kind === "executor" ? account : undefined
+              account
             );
             assert(
               result?.success && result.walletExecution && result.walletSimulation,
@@ -450,10 +497,7 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
             assert.equal(result.walletSimulation.inputAmount, funding);
             assert.equal(result.walletSimulation.outputAmount, scenario.walletOutput);
             const { to, data, value, approval } = result.walletExecution;
-            assert.deepEqual(
-              approval,
-              kind === "executor" ? { token: input, spender: proxy } : null
-            );
+            assert.deepEqual(approval, { token: input, spender: proxy });
             assert.equal(to.toLowerCase(), account.toLowerCase());
             if (approval) {
               await send(
@@ -461,7 +505,7 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
                 encodeFunctionData({
                   abi: erc20Abi,
                   functionName: "approve",
-                  args: [proxy, exactOutput ? cap : funding],
+                  args: [approval.spender, exactOutput ? cap : funding],
                 })
               );
             }
