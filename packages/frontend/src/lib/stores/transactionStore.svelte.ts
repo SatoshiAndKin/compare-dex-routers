@@ -49,10 +49,7 @@ interface WalletCheck {
 const MAX_UINT256 = "f".repeat(64);
 
 type WalletSetup = NonNullable<Quote["wallet_setup"]>;
-const executorAbi = parseAbi([
-  "function owner() view returns (address)",
-  "function interpreter() view returns (address)",
-]);
+const executorAbi = parseAbi(["function owner() view returns (address)"]);
 
 const permit2Address = "0x000000000022d473030f116ddee9f6b43ac78ba3";
 const v4DirectRouter = "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca";
@@ -151,25 +148,26 @@ async function setupIsReady(
       throw new Error(`Unexpected code at the Flashprofits ${contract.label} address.`);
     return true;
   }
-  const read = async (functionName: "owner" | "interpreter"): Promise<Address> => {
-    const data = await provider.request({
-      method: "eth_call",
-      params: [
-        {
-          to: contract.address,
-          data: encodeFunctionData({ abi: executorAbi, functionName }),
-        },
-        "latest",
-      ],
-    });
-    return decodeFunctionResult({ abi: executorAbi, functionName, data: data as Hex });
-  };
-  const [owner, interpreter] = await Promise.all([read("owner"), read("interpreter")]);
+  const data = await provider.request({
+    method: "eth_call",
+    params: [
+      {
+        to: contract.address,
+        data: encodeFunctionData({ abi: executorAbi, functionName: "owner" }),
+      },
+      "latest",
+    ],
+  });
+  const owner = decodeFunctionResult({
+    abi: executorAbi,
+    functionName: "owner",
+    data: data as Hex,
+  });
   if (
     owner.toLowerCase() !== sender(quote).toLowerCase() ||
-    interpreter.toLowerCase() !== contract.interpreter.toLowerCase()
+    keccak256(code) !== contract.code_hash.toLowerCase()
   )
-    throw new Error("The Flashprofits wallet executor could not be verified.");
+    throw new Error("The YOLO wallet account could not be verified.");
   return true;
 }
 

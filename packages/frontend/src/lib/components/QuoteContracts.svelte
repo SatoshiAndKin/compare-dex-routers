@@ -49,7 +49,6 @@
         add(contract.spender, "Approval spender");
       } else if (contract.kind === "executor") {
         add(contract.address, "Wallet executor");
-        add(contract.interpreter, "Interpreter");
       } else add(contract.address, contract.label);
     }
     if (quote.sender) add(quote.sender, "Account");

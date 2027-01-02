@@ -37,7 +37,7 @@ describe("USD display", () => {
       wallet_setup: {
         to: address,
         data: "0x1234",
-        contract: { kind: "executor", address, interpreter: address },
+        contract: { kind: "executor", address, code_hash: `0x${"a".repeat(64)}` },
       },
       setup_gas_used: "300000",
       setup_gas_cost_native: "0.003",

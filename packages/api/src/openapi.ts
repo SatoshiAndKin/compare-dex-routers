@@ -357,26 +357,6 @@ registry.registerPath({
 });
 
 registry.registerPath({
-  method: "get",
-  path: "/flashprofits/flash-accounts",
-  operationId: "getFlashAccounts",
-  summary: "List Ethereum FlashAccount implementations, current first",
-  responses: {
-    200: jsonContent(
-      z.array(
-        z.object({
-          version: z.string(),
-          address: AddressSchema,
-          codeHash: z.string(),
-        })
-      ),
-      "FlashAccount implementations"
-    ),
-    503: errorResponse("Flashprofits wallet contracts are unavailable"),
-  },
-});
-
-registry.registerPath({
   method: "post",
   path: "/flashprofits/wallet-contracts/refresh",
   operationId: "refreshFlashprofitsWalletContracts",

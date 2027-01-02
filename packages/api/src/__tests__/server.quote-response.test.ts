@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QuoteResponseSchema } from "../quote-response.js";
 import type { Quote, SimulatedQuote, SwapParams } from "@spandex/core";
 
+const guardedPlan = `0x04${"00".repeat(68)}67`;
+
 const mocks = vi.hoisted(() => ({
   quotes: vi.fn(),
   filterProviders: vi.fn(),
@@ -724,7 +726,7 @@ describe("unified quote contract", () => {
                 ...(followUp && {
                   execution: {
                     account: ROUTER,
-                    plan: "0x04",
+                    plan: guardedPlan,
                     requiredContracts: [TO],
                     nativeExecutionCost: "0",
                     approvals: [],
@@ -768,7 +770,7 @@ describe("unified quote contract", () => {
     const setup = {
       to: TO,
       data: "0x1234",
-      contract: { kind: "executor" as const, address: ROUTER, interpreter: TO },
+      contract: { kind: "executor" as const, address: ROUTER, code_hash: `0x${"a".repeat(64)}` },
     };
     vi.spyOn(wallet, "flashprofitsWallet").mockResolvedValue({
       kind: "setup",
@@ -809,7 +811,7 @@ describe("unified quote contract", () => {
             deadlineBlock: 103,
             execution: {
               account: ROUTER,
-              plan: "0x04",
+              plan: guardedPlan,
               nativeExecutionCost: "0",
               approvals: [],
               requiredContracts: [TO],

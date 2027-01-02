@@ -103,8 +103,7 @@ simulation is required before approval or swap.
 Release the Flashprofits quote API with wallet execution classification before
 updating CDR. Verify Exact Input and Exact Output at `/api/v3/swap-quote`.
 CDR sends qualified single-call routes to the venue and requests a guarded
-AmountFlow plan for composite Exact Output. All wallet plans use the same interpreter. CDR verifies the existing FlashAccount
-delegation or the factory and the owner’s proxy. A new interpreter requires a new
+AmountFlow plan for composite Exact Output. All wallet plans use the same interpreter. CDR verifies YoloFactory, YoloProxyImplementation, and the owner’s YoloProxy. A new interpreter requires a new
 factory and proxy. Confirm the approval spender after each quote refresh.
 
 In a disposable fork, verify a direct quote and an AmountFlow trade. Check the

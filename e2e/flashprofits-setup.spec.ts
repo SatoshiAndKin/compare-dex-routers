@@ -80,7 +80,7 @@ test("reviews Future Routing setup without an unverified price and resumes deplo
                   code_hash: keccak256(code),
                   deployer_code_hash: keccak256(code),
                 }
-              : { kind: "executor", address: executor, interpreter },
+              : { kind: "executor", address: executor, code_hash: keccak256(code) },
         };
     }
     comparison.quotes = [nordstern, highs];
@@ -101,8 +101,6 @@ test("reviews Future Routing setup without an unverified price and resumes deplo
           const { data } = params[0] as { data: string };
           if (data === toFunctionSelector("owner()"))
             return encodeAbiParameters([{ type: "address" }], [SENDER]);
-          if (data === toFunctionSelector("interpreter()"))
-            return encodeAbiParameters([{ type: "address" }], [interpreter]);
           return "0x" + "0".repeat(56) + "5f5e100".padStart(8, "0");
         }
         case "eth_getBalance":

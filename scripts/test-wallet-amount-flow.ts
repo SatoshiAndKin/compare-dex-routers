@@ -34,12 +34,14 @@ const contracts = parseWalletContracts(
   JSON.parse(readFileSync(join(fixture, "yolo-wallet-contracts.json"), "utf8"))
 );
 const { walletFactory } = contracts;
-const legacyContracts = parseWalletContracts(
-  JSON.parse(readFileSync(join(fixture, "wallet-contracts.json"), "utf8"))
-);
+const legacyContracts = JSON.parse(
+  readFileSync(join(fixture, "wallet-contracts.json"), "utf8")
+) as {
+  flashAccounts: { address: Address; codeHash: Hex; deploymentData?: Hex }[];
+};
 const [current, historical] = legacyContracts.flashAccounts;
 const deploymentData = current?.deploymentData;
-assert(deploymentData && historical);
+assert(current && deploymentData && historical);
 const input = "0x1111111111111111111111111111111111111111";
 const intermediate = "0x2222222222222222222222222222222222222222";
 const router = "0x7a250d5630b4cf539739df2c5dacb4c659f2488d";
@@ -279,7 +281,13 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
   for (const scenario of cases) await install(scenario.output, scenario.artifact);
 
   async function send(to: Address, data: Hex, value = 0n) {
-    const hash = await sender.sendTransaction({ account: owner, to, value, data, gas: 4_000_000n });
+    const hash = await sender.sendTransaction({
+      account: owner,
+      to,
+      value,
+      data,
+      gas: 16_000_000n,
+    });
     assert.equal((await client.waitForTransactionReceipt({ hash })).status, "success");
   }
   const balance = (token: Address, who: Address) =>
@@ -461,7 +469,7 @@ await test("registered AmountFlow wallet on Anvil", { timeout: 120_000 }, async 
                 encodeFunctionData({
                   abi: erc20Abi,
                   functionName: "approve",
-                  args: [proxy, exactOutput ? cap : funding],
+                  args: [approval.spender, exactOutput ? cap : funding],
                 })
               );
             }

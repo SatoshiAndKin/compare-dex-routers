@@ -70,7 +70,10 @@ describe("HTTP boundaries", () => {
         Response.json(
           JSON.parse(
             readFileSync(
-              new URL("../../../../e2e/wallet-amount-flow/wallet-contracts.json", import.meta.url),
+              new URL(
+                "../../../../e2e/wallet-amount-flow/yolo-wallet-contracts.json",
+                import.meta.url
+              ),
               "utf8"
             )
           )
@@ -80,12 +83,6 @@ describe("HTTP boundaries", () => {
     expect((await request(path)).status).toBe(404);
     expect((await request(path, { method: "POST" })).status).toBe(503);
     expect((await request(path, { method: "POST" })).status).toBe(204);
-    const list = await request("/flashprofits/flash-accounts");
-    expect(list.status).toBe(200);
-    expect(JSON.parse(list.body)).toEqual([
-      expect.objectContaining({ version: "2.0.0" }),
-      expect.objectContaining({ version: "0" }),
-    ]);
     expect(upstream).toHaveBeenCalledTimes(2);
     expect(String(upstream.mock.calls[1]?.[0])).toBe(
       "https://flashprofits.example/api/v3/wallet-contracts"

@@ -30,7 +30,7 @@ import { recordFlashprofitsRequest } from "./metrics.js";
 
 type WalletSetup = NonNullable<QuoteResult["wallet_setup"]>;
 function executionWallet(wallet?: WalletBinding | null): ExecutionWallet | undefined {
-  if (wallet?.kind === "executor" || wallet?.kind === "delegation") return wallet;
+  if (wallet?.kind === "executor") return wallet;
   return wallet?.kind === "setup" ? wallet.planned?.wallet : undefined;
 }
 

@@ -68,7 +68,7 @@ describe("QuoteDetails", () => {
       wallet_setup: {
         to: ROUTER,
         data: "0x1234",
-        contract: { kind: "executor", address: executor, interpreter: spender },
+        contract: { kind: "executor", address: executor, code_hash: `0x${"a".repeat(64)}` },
       },
     });
     const view = render(QuoteDetails, { props: { quote } });

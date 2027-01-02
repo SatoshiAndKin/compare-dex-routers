@@ -80,7 +80,11 @@ const QuoteSchema = z.object({
           code_hash: z.string().regex(/^0x[a-f0-9]{64}$/i),
           deployer_code_hash: z.string().regex(/^0x[a-f0-9]{64}$/i),
         }),
-        z.object({ kind: z.literal("executor"), address, interpreter: address }),
+        z.object({
+          kind: z.literal("executor"),
+          address,
+          code_hash: z.string().regex(/^0x[a-f0-9]{64}$/i),
+        }),
         z.object({
           kind: z.literal("permit2"),
           step: z.enum(["reset", "token", "router"]),
